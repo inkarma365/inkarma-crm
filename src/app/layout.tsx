@@ -16,7 +16,10 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "inKarma", statusBarStyle: "default", startupImage: splashStartupImages() },
   icons: {
     // /favicon.ico (src/app/favicon.ico) is linked by the file convention
-    icon: [{ url: "/icons/192.png", type: "image/png", sizes: "192x192" }],
+    icon: [
+      { url: "/icons/mark.svg", type: "image/svg+xml" },
+      { url: "/icons/192.png", type: "image/png", sizes: "192x192" },
+    ],
     apple: [{ url: "/icons/apple-touch-180.png", sizes: "180x180" }],
   },
   formatDetection: { telephone: false },

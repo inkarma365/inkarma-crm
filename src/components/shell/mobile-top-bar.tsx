@@ -1,6 +1,5 @@
 "use client";
 
-import { Database } from "lucide-react";
 import Link from "next/link";
 import type { ShellUser } from "./nav-items";
 import { SearchIconButton } from "./search-command";
@@ -11,8 +10,9 @@ export function MobileTopBar({ user }: { user: ShellUser }) {
   return (
     <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b bg-background/95 px-4 pt-[env(safe-area-inset-top)] backdrop-blur md:hidden">
       <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
-        <span className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
-          <Database className="size-3.5" />
+        <span className="flex size-7 items-center justify-center">
+          {/* eslint-disable-next-line @next/next/no-img-element -- static SVG mark */}
+          <img src="/icons/mark.svg" alt="" width={24} height={26} className="h-[26px] w-auto" />
         </span>
         inKarma
       </Link>

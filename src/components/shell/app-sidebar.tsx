@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronsUpDown, Database } from "lucide-react";
+import { ChevronsUpDown } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -55,8 +55,9 @@ export function AppSidebar({ user }: { user: ShellUser }) {
           <SidebarMenuItem>
             <SidebarMenuButton asChild size="lg" tooltip="inKarma">
               <Link href="/">
-                <span className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                  <Database className="size-4" />
+                <span className="flex aspect-square size-8 items-center justify-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- static SVG mark */}
+                  <img src="/icons/mark.svg" alt="" width={26} height={28} className="h-7 w-auto" />
                 </span>
                 <span className="text-base font-semibold tracking-tight">inKarma</span>
               </Link>

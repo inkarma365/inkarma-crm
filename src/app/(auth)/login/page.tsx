@@ -57,7 +57,9 @@ export default function LoginPage() {
     <main className="flex min-h-svh items-center justify-center p-4">
       <Card className="w-full max-w-sm">
         <form method="post" onSubmit={onSubmit} className="flex flex-col gap-6">
-          <CardHeader>
+          <CardHeader className="items-center text-center">
+            {/* eslint-disable-next-line @next/next/no-img-element -- static SVG mark */}
+            <img src="/icons/mark.svg" alt="" width={37} height={40} className="mb-2 h-10 w-auto justify-self-center" />
             <CardTitle className="text-xl">inKarma CRM</CardTitle>
             <CardDescription>Accedi per continuare</CardDescription>
           </CardHeader>

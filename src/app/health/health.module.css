@@ -101,7 +101,8 @@
   flex-direction: column;
   gap: 0.125rem;
 }
-.brand { margin: 0; font-weight: 600; }
+.brand { margin: 0; font-weight: 600; display: inline-flex; align-items: center; gap: 0.5rem; }
+.mark { height: 22px; width: auto; }
 .checked { margin: 0; color: var(--text-2); font-size: 0.8125rem; }
 .title { margin: 0.25rem 0 0; font-size: 0.9375rem; font-weight: 500; color: var(--text-2); }
 

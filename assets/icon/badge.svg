@@ -1,12 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72">
-  <defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-  <stop offset="0" stop-color="#2456c7"/><stop offset="1" stop-color="#173b8f"/></linearGradient></defs>
   
-  <g transform="translate(7.919999999999998 7.919999999999998) scale(2.3400000000000003)">
-    <g fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-      <ellipse cx="12" cy="5" rx="8.5" ry="3"/>
-      <path d="M3.5 5v14a8.5 3 0 0 0 17 0V5"/>
-      <path d="M3.5 12a8.5 3 0 0 0 17 0"/>
-    </g>
-    </g>
+  <g transform="translate(10.079999999999998 7.919999999999998) scale(1.08)"><path fill="#fff" d="M4 7h10v17L39 3l7 9-24 19 23 17-7 9-24-19v13H4z" transform="scale(.9)"/><circle cx="40" cy="28" r="6" fill="#fff"/></g>
 </svg>

@@ -231,7 +231,11 @@ export default async function HealthPage() {
       <AutoRefresh />
       <main className={css.page}>
         <header className={css.topbar}>
-          <p className={css.brand}>inKarma</p>
+          <p className={css.brand}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- static SVG mark */}
+            <img src="/icons/mark.svg" alt="" width={20} height={22} className={css.mark} />
+            inKarma
+          </p>
           <p className={css.checked}>
             {data.lastCheckAt ? `Ultimo controllo alle ${formatTime(data.lastCheckAt)}` : "Nessun controllo eseguito"}
           </p>

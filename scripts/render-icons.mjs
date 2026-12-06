@@ -1,9 +1,10 @@
-// One-off generator for the PWA icons: renders the SVG sources in Playwright's Chromium (no native
-// image library) and writes the PNGs to public/icons/ and src/app/favicon.ico.
+// One-off generator for the PWA icons: builds them from the official inKarma mark, renders the SVG
+// sources in Playwright's Chromium (no native image library) and writes the PNGs to public/icons/
+// and src/app/favicon.ico.
 // Also renders the iOS launch screens (public/splash/, list in src/lib/splash-screens.ts).
 // Usage: node scripts/render-icons.mjs [icons|splash]   (default: both; the outputs are
 // committed, rerun only to change the design)
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium } from "@playwright/test";
 import { SPLASH_DEVICES, SPLASH_SCHEMES, splashFile } from "../src/lib/splash-screens.ts";
@@ -14,38 +15,25 @@ const OUT = path.join(ROOT, "public/icons");
 const SPLASH_OUT = path.join(ROOT, "public/splash");
 const only = process.argv[2];
 
-// Palette: deep blue (the RD workspace hue, --ws-rd, darkened), white glyph, amber accent (--ws-re).
-const BLUE_TOP = "#2456c7";
-const BLUE_BOTTOM = "#173b8f";
-const AMBER = "#f5a524";
+// Every icon is built from the official inKarma mark (assets/brand/mark.svg, viewBox 48x52): its
+// inner markup is embedded, scaled by height and centred. No other colours are involved.
+const MARK = readFileSync(path.join(ROOT, "assets/brand/mark.svg"), "utf8");
+const MARK_W = 48;
+const MARK_H = 52;
+const MARK_INNER = MARK.replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>[\s\S]*$/, "").trim();
+const MARK_ORANGE = "#ff653b";
 
-/**
- * Database glyph (stacked disks, like the in-app lucide "Database" mark) on a 24-unit grid,
- * plus an amber activity light. `stroke` is in grid units.
- */
-function glyph({ stroke = 1.9, color = "#fff", accent = AMBER } = {}) {
-  return `
-    <g fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round">
-      <ellipse cx="12" cy="5" rx="8.5" ry="3"/>
-      <path d="M3.5 5v14a8.5 3 0 0 0 17 0V5"/>
-      <path d="M3.5 12a8.5 3 0 0 0 17 0"/>
-    </g>
-    ${accent ? `<circle cx="16.6" cy="17.6" r="1.35" fill="${accent}"/>` : ""}`;
-}
-
-const defs = `<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
-  <stop offset="0" stop-color="${BLUE_TOP}"/><stop offset="1" stop-color="${BLUE_BOTTOM}"/></linearGradient></defs>`;
-
-/** `glyphSize` = fraction of the canvas the 24-unit glyph box takes. */
-function iconSvg({ size = 512, radius = 0, glyphSize = 0.56, stroke, transparentBg = false, accent } = {}) {
-  const box = size * glyphSize;
-  const offset = (size - box) / 2;
-  const scale = box / 24;
-  const bg = transparentBg ? "" : `<rect width="${size}" height="${size}" rx="${radius}" fill="url(#bg)"/>`;
+/** `markHeight` = fraction of the canvas height the mark takes; `color` recolours it (badge). */
+function iconSvg({ size = 512, radius = 0, markHeight = 0.6, transparentBg = false, color } = {}) {
+  const h = size * markHeight;
+  const scale = h / MARK_H;
+  const x = (size - MARK_W * scale) / 2;
+  const y = (size - h) / 2;
+  const bg = transparentBg ? "" : `<rect width="${size}" height="${size}" rx="${radius}" fill="#fff"/>`;
+  const mark = color ? MARK_INNER.replaceAll(MARK_ORANGE, color) : MARK_INNER;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-  ${defs}
   ${bg}
-  <g transform="translate(${offset} ${offset}) scale(${scale})">${glyph({ stroke, accent })}</g>
+  <g transform="translate(${x} ${y}) scale(${scale})">${mark}</g>
 </svg>`;
 }
 
@@ -53,16 +41,17 @@ const VARIANTS = [
   // purpose "any": rounded square with transparent corners
   { file: "192.png", size: 192, svg: iconSvg({ size: 192, radius: 192 * 0.22 }) },
   { file: "512.png", size: 512, svg: iconSvg({ size: 512, radius: 512 * 0.22 }) },
-  // maskable: full bleed; the glyph stays well inside the 80% safe zone (circle of radius 0.4)
-  { file: "maskable-512.png", size: 512, svg: iconSvg({ size: 512, glyphSize: 0.46 }) },
+  // maskable: full bleed; the mark stays well inside the 80% safe zone (circle of radius 0.4)
+  { file: "maskable-512.png", size: 512, svg: iconSvg({ size: 512, markHeight: 0.46 }) },
   // iOS: opaque square, the system rounds the corners
-  { file: "apple-touch-180.png", size: 180, svg: iconSvg({ size: 180, glyphSize: 0.54 }) },
-  // Android status bar badge: white on transparent, monochrome, thicker strokes, no accent
-  { file: "badge-72.png", size: 72, svg: iconSvg({ size: 72, glyphSize: 0.78, stroke: 2.4, transparentBg: true, accent: "" }) },
+  { file: "apple-touch-180.png", size: 180, svg: iconSvg({ size: 180, markHeight: 0.56 }) },
+  // Android status bar badge: white on transparent, monochrome
+  { file: "badge-72.png", size: 72, svg: iconSvg({ size: 72, markHeight: 0.78, transparentBg: true, color: "#fff" }) },
 ];
 
 const FAVICON_SIZES = [16, 32, 48];
-const faviconSvg = (size) => iconSvg({ size, radius: size * 0.22, glyphSize: size <= 16 ? 0.78 : 0.66, stroke: size <= 16 ? 2.8 : 2.3 });
+// transparent background, the mark as large as possible so it reads at 16px
+const faviconSvg = (size) => iconSvg({ size, markHeight: 0.92, transparentBg: true });
 
 /** ICO with embedded PNG images (supported by every current browser). */
 function ico(pngs) {
@@ -112,7 +101,7 @@ if (only !== "splash") {
   mkdirSync(OUT, { recursive: true });
   mkdirSync(SRC, { recursive: true });
   writeFileSync(path.join(SRC, "icon.svg"), iconSvg({ size: 512, radius: 512 * 0.22 }));
-  writeFileSync(path.join(SRC, "icon-maskable.svg"), iconSvg({ size: 512, glyphSize: 0.46 }));
+  writeFileSync(path.join(SRC, "icon-maskable.svg"), iconSvg({ size: 512, markHeight: 0.46 }));
   writeFileSync(path.join(SRC, "badge.svg"), VARIANTS.at(-1).svg);
   const page = await browser.newPage({ deviceScaleFactor: 1 });
   for (const v of VARIANTS) {

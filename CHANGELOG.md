@@ -13,6 +13,10 @@ Regole:
 
 ## Non ancora pubblicato
 
+### Logo e favicon ufficiali inKarma
+
+- Logo e favicon ora sono il marchio ufficiale inKarma (`assets/brand/mark.svg`, copia UI in `public/icons/mark.svg`, pubblica): sidebar, barra mobile, `/login`, `/health`, favicon SVG + `favicon.ico`, icone PWA, badge e splash rigenerati da `scripts/render-icons.mjs`. Colori, font e testi invariati.
+
 ### Stato dei server: correzioni e nuova grafica
 
 Prompt: [docs/stato-server/prompts/F-redesign.md](docs/stato-server/prompts/F-redesign.md).
