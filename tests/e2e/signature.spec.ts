@@ -22,11 +22,11 @@ async function openJob(page: Page, job: Created, query = "") {
   await page.goto(job.url + query);
   // not getByRole: with ?firma=1 the dialog may open (hydration) first, and a Radix modal hides the
   // rest of the page from the accessibility tree (aria-hidden), so the h1 has no role match then
-  await expect(page.locator("h1", { hasText: job.code })).toBeVisible();
+  await expect(page.locator("h1", { hasText: job.title })).toBeVisible();
   await expect(page.locator("[data-hydrated=true]").first()).toBeAttached({ timeout: 30_000 });
 }
 
-const card = (page: Page) => page.getByRole("region", { name: "Firma ricevuta" });
+const card = (page: Page) => page.getByRole("region", { name: "Firma scheda progetto" });
 
 /** An operator in a separate browser context (the test's own `page` is the logged-out customer). */
 async function operator(browser: Browser): Promise<Page> {
@@ -35,7 +35,7 @@ async function operator(browser: Browser): Promise<Page> {
   return op;
 }
 
-test("on-screen signature from ?firma=1: receipt PDF and card show the signer", async ({ page }) => {
+test("on-screen signature from ?firma=1: project sheet PDF and card show the signer", async ({ page }) => {
   test.slow();
   await login(page, ADMIN);
   const job = await createJobViaIntake(page);
@@ -66,15 +66,15 @@ test("on-screen signature from ?firma=1: receipt PDF and card show the signer", 
   await expect(confirm).toBeEnabled();
   await confirm.click();
 
-  await expect(dialog.getByText("Ricevuta firmata", { exact: true })).toBeVisible();
-  const print = dialog.getByRole("link", { name: "Stampa ricevuta firmata" });
+  await expect(dialog.getByText("Scheda progetto firmata", { exact: true })).toBeVisible();
+  const print = dialog.getByRole("link", { name: "Stampa scheda firmata" });
   await expect(print).toHaveAttribute("target", "_blank");
-  const receipt = await page.request.get((await print.getAttribute("href"))!);
-  expect(receipt.status()).toBe(200);
-  expect(receipt.headers()["content-type"]).toBe("application/pdf");
-  const pdf = readPdf(Buffer.from(await receipt.body()));
-  expect(pdf.flat).toContain(`Firmato sullo schermo da ${name}`);
-  await expect(dialog.getByRole("button", { name: "Invia ricevuta firmata via email" })).toBeEnabled();
+  const sheet = await page.request.get((await print.getAttribute("href"))!);
+  expect(sheet.status()).toBe(200);
+  expect(sheet.headers()["content-type"]).toBe("application/pdf");
+  const pdf = readPdf(Buffer.from(await sheet.body()));
+  expect(pdf.flat).toContain(name);
+  await expect(dialog.getByRole("button", { name: "Invia scheda firmata via email" })).toBeEnabled();
   await dialog.getByRole("button", { name: "Chiudi" }).first().click();
   await expect(dialog).toBeHidden();
 
@@ -108,14 +108,14 @@ test("remote link: the customer signs logged out; a second visit says it is alre
   await dialog.getByRole("button", { name: "Chiudi" }).first().click();
   await expect(op.getByText(/Link per la firma inviato a/).first()).toBeVisible();
 
-  // the email carries the same link and the customer copy of the receipt
+  // the email carries the same link and the project sheet
   const outbox = path.resolve(process.cwd(), E2E_DATA_DIR, "outbox");
   const mail = readdirSync(outbox)
     .filter((f) => f.endsWith(".json"))
     .map((f) => JSON.parse(readFileSync(path.join(outbox, f), "utf8")) as { to: string; subject: string; text: string; attachments: { filename: string }[] })
-    .find((m) => m.to === job.email && m.subject.startsWith("Firma la ricevuta"))!;
+    .find((m) => m.to === job.email && m.subject.startsWith("Firma la scheda progetto"))!;
   expect(mail.text).toContain(link);
-  expect(mail.attachments).toEqual([expect.objectContaining({ filename: `${job.code}-ricevuta.pdf` })]);
+  expect(mail.attachments).toEqual([expect.objectContaining({ filename: `${job.code}-scheda-progetto.pdf` })]);
 
   // customer, no session
   const linkPath = new URL(link).pathname;
@@ -124,11 +124,12 @@ test("remote link: the customer signs logged out; a second visit says it is alre
   expect(res!.headers()["referrer-policy"]).toBe("no-referrer");
   expect(res!.headers()["x-robots-tag"]).toContain("noindex");
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(job.title);
   await expect(page.getByRole("heading", { level: 1 })).toContainText(job.code);
-  await expect(page.getByRole("region", { name: "Condizioni di servizio" })).toContainText("90 giorni");
-  // public page rule: no serial (nor the secret, contacts or problem) in the HTML or in the RSC payload
-  await expect(page.getByText(job.serial)).toHaveCount(0);
-  const forbidden = ["pin-4321", job.email, "1234567", "Il disco ticchetta", job.serial];
+  await expect(page.getByRole("region", { name: "Condizioni di servizio" })).toContainText("due giri di revisione");
+  // public page rule: no contacts nor the internal brief in the HTML or in the RSC payload
+  await expect(page.getByText(job.brief)).toHaveCount(0);
+  const forbidden = [job.email, "1234567", job.brief];
   const html = await page.content();
   const raw = await (await page.request.get(linkPath)).text();
   const rsc = await (await page.request.get(linkPath, { headers: { RSC: "1" } })).text();
@@ -136,16 +137,16 @@ test("remote link: the customer signs logged out; a second visit says it is alre
   for (const body of [html, raw, rsc]) for (const secret of forbidden) expect(body).not.toContain(secret);
   await expect(page.locator("[data-hydrated=true]").first()).toBeAttached({ timeout: 30_000 });
 
-  const submit = page.getByRole("button", { name: "Firma la ricevuta" });
+  const submit = page.getByRole("button", { name: "Firma la scheda progetto" });
   await expect(submit).toBeDisabled();
   await page.getByLabel("Nome e cognome").fill("Giulia Verdi");
   await draw(page, page.getByRole("img", { name: /Riquadro della firma/ }));
   await submit.click();
-  await expect(page.getByRole("status")).toContainText("Grazie, la ricevuta è firmata");
+  await expect(page.getByRole("status")).toContainText("Grazie, la scheda progetto è firmata");
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Ricevuta già firmata" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Firma la ricevuta" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Scheda progetto già firmata" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Firma la scheda progetto" })).toHaveCount(0);
 
   await openJob(op, job);
   await expect(card(op)).toContainText("Firmata online da Giulia Verdi");
@@ -182,7 +183,7 @@ test("paper signature with a scan; re-signing on screen asks to replace it and a
   await dialog.getByLabel("Nome e cognome del firmatario").fill("Luca Bianchi");
   await draw(page, dialog.getByRole("img", { name: /Riquadro della firma/ }));
   await dialog.getByRole("button", { name: "Conferma" }).click();
-  await expect(dialog.getByText("Ricevuta firmata", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Scheda progetto firmata", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Chiudi" }).first().click();
   await expect(card(page)).toContainText("Firmata su schermo da Luca Bianchi");
   await expect(page.getByText(/Firma precedente sostituita: firmata su carta/)).toBeVisible();

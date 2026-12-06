@@ -13,7 +13,7 @@ const ROWS: { key: keyof Prefs; label: string; hint: string }[] = [
   {
     key: "notifyPush",
     label: "Notifiche push",
-    hint: "Sui dispositivi dove le hai attivate: nuove pratiche assegnate, preventivi approvati o rifiutati, ricevute firmate.",
+    hint: "Sui dispositivi dove le hai attivate: nuovi progetti assegnati, proposte approvate o rifiutate, schede progetto firmate.",
   },
   {
     key: "notifyEmail",

@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { asc, desc, eq, or, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { customer, device, job, jobAssignee, jobDevice, note, statusEvent, user, type QuoteResponse, type SignatureMode } from "@/db/schema";
+import { customer, domainName, job, jobAssignee, note, statusEvent, user, type QuoteResponse, type SignatureMode } from "@/db/schema";
 import type { Workspace } from "@/domain/catalog";
 import { isTerminal, type Status } from "@/domain/status";
 import { listAttachments } from "@/server/attachments";
@@ -12,7 +12,7 @@ import { statusWhatsAppUrl, type EmailStatus } from "@/server/status";
 import { listJobTasks } from "@/server/tasks";
 
 
-export type LinkedJob = { id: string; code: string; workspace: Workspace; status: Status; createdAt: Date };
+export type LinkedJob = { id: string; code: string; title: string; workspace: Workspace; status: Status; createdAt: Date };
 
 export type TimelineItem =
   | { kind: "note"; id: string; at: Date; author: string; body: string }
@@ -28,7 +28,7 @@ export type TimelineItem =
       /** Only on the latest status event: the WhatsApp message for the current status. */
       whatsappUrl?: string | null;
       /**
-       * Events to preventivo_inviato: the quote version they sent (1, 2, …). Every such event comes
+       * Events to proposta_inviata: the quote version they sent (1, 2, …). Every such event comes
        * from sendQuote, so it is the event's ordinal; from === to means "Preventivo aggiornato".
        */
       quoteVersion?: number;
@@ -40,7 +40,7 @@ export type JobQuote = {
   description: string;
   version: number;
   sentAt: Date | null;
-  /** Status preventivo_inviato and no answer for this version yet. */
+  /** Status proposta_inviata and no answer for this version yet. */
   pending: boolean;
   /** The answer to the current version (older answers are not shown). */
   response: {
@@ -73,8 +73,8 @@ export type JobSignatureView = {
 export type JobSignLink = { url: string; expiresAt: Date; expired: boolean; /** The job was closed: the link no longer works. */ closed: boolean };
 
 /**
- * Everything the job page renders, as plain data. The RD secret is reduced to `hasSecret`;
- * nothing here is sent to the customer.
+ * Everything the project page renders, as plain data (nothing here is sent to the customer).
+ * `job.domain` is the linked domain `{ id, name }`, or null.
  */
 export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new Date()) {
   const row = db
@@ -89,38 +89,14 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
   const nameOf = (uid: string | null) =>
     uid === CUSTOMER_ACTOR ? "Cliente" : uid ? (users.get(uid) ?? "Utente rimosso") : "";
 
-  const devices = db
-    .select({
-      id: device.id,
-      type: device.type,
-      brand: device.brand,
-      model: device.model,
-      capacity: device.capacity,
-      serial: device.serial,
-      serialGenerated: device.serialGenerated,
-      printedSerial: device.printedSerial,
-      position: jobDevice.position,
-    })
-    .from(jobDevice)
-    .innerJoin(device, eq(device.id, jobDevice.deviceId))
-    .where(eq(jobDevice.jobId, id))
-    .orderBy(asc(jobDevice.position))
-    .all();
-  const deviceIds = devices.map((d) => d.id);
-  const history = deviceIds.length
-    ? db
-        .select({ deviceId: jobDevice.deviceId, id: job.id, code: job.code, status: job.status, createdAt: job.createdAt })
-        .from(jobDevice)
-        .innerJoin(job, eq(job.id, jobDevice.jobId))
-        .where(and(inArray(jobDevice.deviceId, deviceIds), ne(job.id, id)))
-        .orderBy(desc(job.createdAt))
-        .all()
-    : [];
+  const domain = j.domainId
+    ? (db.select({ id: domainName.id, name: domainName.name }).from(domainName).where(eq(domainName.id, j.domainId)).get() ?? null)
+    : null;
 
   const linkedConds = [eq(job.linkedJobId, id)];
   if (j.linkedJobId) linkedConds.push(eq(job.id, j.linkedJobId));
   const linked: LinkedJob[] = db
-    .select({ id: job.id, code: job.code, workspace: job.workspace, status: job.status, createdAt: job.createdAt })
+    .select({ id: job.id, code: job.code, title: job.title, workspace: job.workspace, status: job.status, createdAt: job.createdAt })
     .from(job)
     .where(or(...linkedConds))
     .orderBy(asc(job.createdAt))
@@ -142,7 +118,7 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
     .all();
   const quoteVersionOf = new Map<string, number>();
   events
-    .filter((e) => e.to === "preventivo_inviato")
+    .filter((e) => e.to === "proposta_inviata")
     .reverse()
     .forEach((e, i) => quoteVersionOf.set(e.id, i + 1));
   const notes = db.select().from(note).where(eq(note.jobId, id)).orderBy(desc(note.createdAt)).all();
@@ -177,7 +153,7 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
           description: j.quoteDescription ?? "",
           version: j.quoteVersion,
           sentAt: j.quoteSentAt,
-          pending: j.status === "preventivo_inviato" && !answer,
+          pending: j.status === "proposta_inviata" && !answer,
           response: answer
             ? {
                 decision: answer.decision,
@@ -215,16 +191,15 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
       : null;
 
   // the signature (with its data URL, up to 300 KB) travels only as `signature`
-  const { secretEnc, publicToken, signToken, signTokenExpiresAt, quoteResponse, signature: rawSignature, ...safeJob } = j;
+  const { publicToken, signToken, signTokenExpiresAt, quoteResponse, signature: rawSignature, ...safeJob } = j;
   void quoteResponse; // exposed only through `quote`
   void publicToken;
   void signToken;
   void signTokenExpiresAt;
   void rawSignature;
   return {
-    job: { ...safeJob, hasSecret: !!secretEnc },
+    job: { ...safeJob, domain },
     customer: row.customer,
-    devices: devices.map((d) => ({ ...d, otherJobs: history.filter((h) => h.deviceId === d.id) })),
     linked,
     assignees,
     createdBy: nameOf(j.createdById),

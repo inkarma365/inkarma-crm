@@ -6,6 +6,7 @@ import { job, jobAssignee, todoOrder, todoPin, user } from "@/db/schema";
 import { createCustomer } from "@/server/customers";
 import { createEvent } from "@/server/events";
 import { createJob, intakeInput } from "@/server/jobs";
+import { projectInput } from "../helpers/project";
 import { addTask, completeTask, deleteTask } from "@/server/tasks";
 import { getTodo, pinItem, reorderTodo, resetTodoOrder, unpinItem } from "@/server/todo";
 import { UserError } from "@/server/errors";
@@ -14,7 +15,7 @@ import { statusWhatsAppUrl } from "@/server/status";
 
 const NOW = new Date("2026-12-02T09:00:00Z");
 
-type Opts = { ws?: "rd" | "re"; urgency?: "standard" | "priorita" | "emergenza"; assignees?: string[]; customerName?: string };
+type Opts = { ws?: "web" | "mkt"; urgency?: "standard" | "priorita" | "emergenza"; assignees?: string[]; customerName?: string; deadline?: string };
 
 function setup() {
   const db = createTestDb();
@@ -30,18 +31,18 @@ function setup() {
   const mk = (o: Opts = {}) => {
     n++;
     const c = createCustomer(db, { name: o.customerName ?? "Mario Rossi", phone: "333 1234567" });
-    const ws = o.ws ?? "rd";
+    const ws = o.ws ?? "web";
     const j = createJob(
       db,
-      intakeInput.parse({
-        workspace: ws,
-        customerId: c.id,
-        devices: [{ type: ws === "rd" ? "hdd" : "console", serial: `S-${n}`, brand: "WD", model: "Blue" }],
-        symptoms: [],
-        description: "Disco non rilevato",
-        intakeMode: "banco",
-        urgency: o.urgency ?? "standard",
-      }),
+      intakeInput.parse(
+        projectInput(c.id, {
+          workspace: ws,
+          title: `Progetto ${n}`,
+          projectType: ws === "web" ? "sito_vetrina" : "seo",
+          urgency: o.urgency ?? "standard",
+          deadline: o.deadline,
+        }),
+      ),
       "u1",
       deps,
     ).job;
@@ -63,7 +64,7 @@ describe("getTodo", () => {
     const mine = mk();
     const theirs = mk({ assignees: ["u2"] });
     const closed = mk();
-    setStatus(closed.id, "riconsegnato");
+    setStatus(closed.id, "chiuso");
     const t1 = addTask(db, { title: "Ordinare testina", jobId: mine.id }, "u1", deps);
     const t2 = addTask(db, { title: "Promemoria mio" }, "u1", deps);
     addTask(db, { title: "Di Bruno", assigneeId: "u2" }, "u1", deps);
@@ -79,7 +80,7 @@ describe("getTodo", () => {
     expect(all.find((x) => x.id === closed.id)).toBeUndefined();
   });
 
-  it("describes job rows: short customer, devices, next step, open tasks", () => {
+  it("describes job rows: short customer, title, next step, open tasks", () => {
     const { db, deps, mk } = setup();
     const j = mk({ customerName: "Maria\tDe Luca" });
     addTask(db, { title: "A", jobId: j.id }, "u1", deps);
@@ -90,9 +91,9 @@ describe("getTodo", () => {
       kind: "job",
       code: j.code,
       customer: "Maria D.",
-      devices: "HDD WD Blue",
-      status: "preso_in_carico",
-      next: "in_diagnosi",
+      title: "Progetto 1",
+      status: "brief",
+      next: "analisi",
       openTasks: 2,
     });
   });
@@ -106,23 +107,23 @@ describe("getTodo", () => {
     expect([...r.todo, ...r.pinned].find((x) => x.id === t.id)).toBeUndefined();
   });
 
-  it("puts preventivo inviato and pronto in waiting", () => {
+  it("puts proposta inviata and in revisione in waiting", () => {
     const { db, mk, setStatus } = setup();
     const q = mk();
     const p = mk();
-    setStatus(q.id, "preventivo_inviato", new Date("2026-11-28T10:00:00Z"));
-    setStatus(p.id, "pronto");
+    setStatus(q.id, "proposta_inviata", new Date("2026-11-28T10:00:00Z"));
+    setStatus(p.id, "in_revisione");
     const r = getTodo(db, "u1", NOW);
     expect(ids(r.waiting)).toEqual([q.id, p.id]);
-    expect(r.waiting[0].reasons).toEqual(["Preventivo inviato da 4 gg"]);
+    expect(r.waiting[0].reasons).toEqual(["Proposta inviata da 4 gg"]);
   });
 
   it("adds the WhatsApp reminder link to waiting jobs when a base url is given", () => {
     const { db, mk, setStatus } = setup();
     const q = mk();
-    setStatus(q.id, "preventivo_inviato");
+    setStatus(q.id, "proposta_inviata");
     const p = mk();
-    setStatus(p.id, "pronto");
+    setStatus(p.id, "in_revisione");
     const r = getTodo(db, "u1", NOW, { baseUrl: "https://crm.example" });
     const url = (id: string) => {
       const row = r.waiting.find((x) => x.id === id)!;
@@ -130,8 +131,8 @@ describe("getTodo", () => {
     };
     expect(url(q.id)).toMatch(/^https:\/\/wa\.me\/39333/);
     // batched, but the same links the job page builds one by one
-    expect(url(q.id)).toBe(statusWhatsAppUrl(db, q.id, "preventivo_inviato", "https://crm.example"));
-    expect(url(p.id)).toBe(statusWhatsAppUrl(db, p.id, "pronto", "https://crm.example"));
+    expect(url(q.id)).toBe(statusWhatsAppUrl(db, q.id, "proposta_inviata", "https://crm.example"));
+    expect(url(p.id)).toBe(statusWhatsAppUrl(db, p.id, "in_revisione", "https://crm.example"));
     expect(url(q.id)).not.toBe(url(p.id));
   });
 
@@ -148,11 +149,11 @@ describe("getTodo", () => {
     expect(r.todo.find((x) => x.id === j.id)!.reasons).toEqual(["Scaduta da 1 giorno"]);
   });
 
-  it("a past consegna, ritiro or appuntamento is history, not an overdue deadline", () => {
+  it("a past consegna or appuntamento is history, not an overdue deadline", () => {
     const { db, deps, mk } = setup();
     const j = mk();
     const base = { allDay: true, workspace: null, jobId: j.id, assigneeIds: ["u1"] };
-    for (const kind of ["consegna", "ritiro", "appuntamento"] as const) {
+    for (const kind of ["consegna", "appuntamento"] as const) {
       createEvent(db, { ...base, title: kind, kind, date: "2026-12-01" }, "u1", deps);
     }
     const r = getTodo(db, "u1", NOW);
@@ -161,8 +162,29 @@ describe("getTodo", () => {
     expect(row.alert).toBe(false);
     expect(r.badgeCount).toBe(0);
     // an upcoming one of any kind is still the due date
-    createEvent(db, { ...base, title: "Ritiro", kind: "ritiro", date: "2026-12-02" }, "u1", deps);
+    createEvent(db, { ...base, title: "Consegna", kind: "consegna", date: "2026-12-02" }, "u1", deps);
     expect(getTodo(db, "u1", NOW).todo.find((x) => x.id === j.id)!.reasons).toEqual(["Scade oggi"]);
+  });
+
+  it("the project's own deadline is its due date, the earlier of it and a linked event", () => {
+    const { db, deps, mk } = setup();
+    const late = mk({ deadline: "2026-12-01" });
+    const today = mk({ deadline: "2026-12-02" });
+    const far = mk({ deadline: "2027-02-01" });
+    const r = getTodo(db, "u1", NOW);
+    const reasons = (id: string) => r.todo.find((x) => x.id === id)!.reasons;
+    expect(reasons(late.id)).toEqual(["Scaduta da 1 giorno"]);
+    expect(reasons(today.id)).toEqual(["Scade oggi"]);
+    expect(reasons(far.id)).toEqual([]);
+    expect(r.badgeCount).toBe(2);
+    // an earlier linked event wins over a later deadline
+    createEvent(
+      db,
+      { title: "Scadenza", kind: "scadenza", allDay: true, date: "2026-12-03", workspace: null, jobId: far.id, assigneeIds: ["u1"] },
+      "u1",
+      deps,
+    );
+    expect(getTodo(db, "u1", NOW).todo.find((x) => x.id === far.id)!.reasons).toEqual(["Scade domani"]);
   });
 
   it("is not capped by the job list limit (more than 200 open jobs)", () => {
@@ -175,7 +197,7 @@ describe("getTodo", () => {
     pinItem(db, "u1", "job", ids[ids.length - 2]);
     const r = getTodo(db, "u1", NOW);
     expect(r.pinned.length + r.todo.length).toBe(LIST_LIMIT + 5);
-    expect(r.counts.rd).toBe(LIST_LIMIT + 5);
+    expect(r.counts.web).toBe(LIST_LIMIT + 5);
     expect(r.todo[0].id).toBe(last);
     expect(r.badgeCount).toBe(1);
   });
@@ -184,10 +206,10 @@ describe("getTodo", () => {
     const { db, deps, mk, setStatus } = setup();
     mk();
     mk();
-    mk({ ws: "re" });
-    const q = mk({ ws: "re" });
-    setStatus(q.id, "pronto");
-    setStatus(mk({ ws: "re" }).id, "riconsegnato");
+    mk({ ws: "mkt" });
+    const q = mk({ ws: "mkt" });
+    setStatus(q.id, "in_revisione");
+    setStatus(mk({ ws: "mkt" }).id, "chiuso");
     mk({ assignees: ["u2"] });
     const base = { kind: "appuntamento" as const, allDay: false, workspace: null, jobId: null };
     createEvent(db, { ...base, title: "Oggi mio", date: "2026-12-02", startTime: "15:00", endTime: "16:00", assigneeIds: ["u1"] }, "u1", deps);
@@ -195,7 +217,7 @@ describe("getTodo", () => {
     createEvent(db, { ...base, title: "Oggi di Bruno", date: "2026-12-02", startTime: "11:00", endTime: "12:00", assigneeIds: ["u2"] }, "u1", deps);
     const r = getTodo(db, "u1", NOW);
     expect(r.todayEvents.map((e) => e.title)).toEqual(["Oggi mio"]);
-    expect(r.counts).toEqual({ rd: 2, re: 2 });
+    expect(r.counts).toEqual({ web: 2, mkt: 2 });
   });
 
   it("counts the badge: overdue, due today or emergency items in pinned + todo", () => {
@@ -207,7 +229,7 @@ describe("getTodo", () => {
     addTask(db, { title: "Domani", dueDate: "2026-12-03" }, "u1", deps);
     // waiting items never count, even emergencies
     const w = mk({ urgency: "emergenza" });
-    setStatus(w.id, "pronto");
+    setStatus(w.id, "in_revisione");
     pinItem(db, "u1", "job", emg.id);
     const r = getTodo(db, "u1", NOW);
     expect(ids(r.pinned)).toEqual([emg.id]);
@@ -252,7 +274,7 @@ describe("pins", () => {
     const c = addTask(db, { title: "C" }, "u1", deps);
     for (const [k, id] of [["job", a.id], ["job", gone.id], ["job", b.id], ["task", c.id]] as const) pinItem(db, "u1", k, id);
     pinItem(db, "u2", "job", a.id);
-    setStatus(gone.id, "riconsegnato"); // orphan between a and b
+    setStatus(gone.id, "chiuso"); // orphan between a and b
     const posOf = (userId: string, refId: string) =>
       db.select().from(todoPin).where(and(eq(todoPin.userId, userId), eq(todoPin.refId, refId))).get()!.position;
     const goneAt = posOf("u1", gone.id);
@@ -340,7 +362,7 @@ describe("pins", () => {
     pinItem(db, "u1", "task", done.id);
     pinItem(db, "u1", "task", deleted.id);
     pinItem(db, "u1", "job", kept.id);
-    setStatus(closed.id, "riconsegnato");
+    setStatus(closed.id, "chiuso");
     db.delete(jobAssignee).where(and(eq(jobAssignee.jobId, unassigned.id), eq(jobAssignee.userId, "u1"))).run();
     completeTask(db, done.id, "u1", NOW);
     deleteTask(db, deleted.id, "u1");

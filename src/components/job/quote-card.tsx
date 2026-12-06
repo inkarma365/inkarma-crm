@@ -3,7 +3,7 @@
 import { Clock, Loader2, Pencil, ReceiptText, Send, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
-import { recordQuoteResponseAction, sendQuoteAction } from "@/app/(app)/pratiche/[id]/actions";
+import { recordQuoteResponseAction, sendQuoteAction } from "@/app/(app)/progetti/[id]/actions";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -59,8 +59,8 @@ function useOpenGeneration(open: boolean): number {
 }
 
 /**
- * Send or revise the quote: amount in euros (Italian comma, stored in cents) and description.
- * The only way to reach "Preventivo inviato" (also opened by the status menu).
+ * Send or revise the proposal (quote): amount in euros (Italian comma, stored in cents) and description.
+ * The only way to reach "Proposta inviata" (also opened by the status menu).
  */
 export function QuoteDialog({
   open,
@@ -115,12 +115,12 @@ function QuoteForm({
   const [pending, start] = useTransition();
   const revision = !!current;
   // a revision from a later status, or over a recorded answer: say exactly what will happen
-  const pastQuote = status === "approvato" || status === "rifiutato" || status === "in_lavorazione" || status === "pronto";
+  const pastQuote = status === "approvato" || status === "rifiutato" || status === "in_sviluppo" || status === "in_revisione" || status === "online";
   const answer = current?.response ?? null;
   const warning =
     revision && (pastQuote || answer)
       ? [
-          pastQuote && `La pratica tornerà da «${STATUS_LABELS[status]}» a «Preventivo inviato».`,
+          pastQuote && `Il progetto tornerà da «${STATUS_LABELS[status]}» a «Proposta inviata».`,
           answer &&
             `La risposta del cliente alla versione ${current!.version} (${answer.decision} il ${formatWhen(answer.at)}) verrà archiviata nella cronologia e il cliente dovrà rispondere di nuovo.`,
         ]
@@ -133,7 +133,7 @@ function QuoteForm({
     const cents = parseEuro(amount);
     if (cents === null) return setError({ field: "amount", message: AMOUNT_INVALID });
     if (cents <= 0) return setError({ field: "amount", message: "L'importo deve essere maggiore di zero" });
-    if (!description.trim()) return setError({ field: "description", message: "Scrivi la descrizione del preventivo" });
+    if (!description.trim()) return setError({ field: "description", message: "Scrivi la descrizione della proposta" });
     setError(null);
     start(async () => {
       const r = await sendQuoteAction(jobId, amount, description, status, current?.version ?? 0);
@@ -143,7 +143,7 @@ function QuoteForm({
         return;
       }
       onDone();
-      showStatusToast(r, r.version > 1 ? `Preventivo aggiornato (versione ${r.version})` : "Preventivo inviato");
+      showStatusToast(r, r.version > 1 ? `Proposta aggiornata (versione ${r.version})` : "Proposta inviata");
     });
   }
 
@@ -151,12 +151,12 @@ function QuoteForm({
   return (
     <form onSubmit={submit} className="grid gap-4" noValidate>
       <DialogHeader>
-        <DialogTitle>{revision ? "Aggiorna preventivo" : "Invia preventivo"}</DialogTitle>
+        <DialogTitle>{revision ? "Aggiorna proposta" : "Invia proposta"}</DialogTitle>
         <DialogDescription>
           {customerEmail
             ? `Il cliente riceve un'email a ${customerEmail} con importo, descrizione e il link per approvare o rifiutare.`
             : "Il cliente non ha un'email: dopo l'invio puoi mandargli il link su WhatsApp."}
-          {revision && ` Il preventivo attuale (versione ${current!.version}) non potrà più essere approvato.`}
+          {revision && ` La proposta attuale (versione ${current!.version}) non potrà più essere approvato.`}
         </DialogDescription>
       </DialogHeader>
       {warning && (
@@ -215,7 +215,7 @@ function QuoteForm({
         </DialogClose>
         <Button type="submit" className="h-11 md:h-9" disabled={pending}>
           {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
-          Invia preventivo
+          Invia proposta
         </Button>
       </DialogFooter>
     </form>
@@ -310,7 +310,7 @@ function RecordForm({
       <DialogHeader>
         <DialogTitle>Registra risposta</DialogTitle>
         <DialogDescription>
-          Preventivo{quote.version > 1 ? ` versione ${quote.version}` : ""} di {formatEuro(quote.amountCents)}: usa questa
+          Proposta{quote.version > 1 ? ` versione ${quote.version}` : ""} di {formatEuro(quote.amountCents)}: usa questa
           funzione quando il cliente risponde per telefono, email o di persona.
         </DialogDescription>
       </DialogHeader>
@@ -413,7 +413,7 @@ export function QuoteCard({
     <Card role="region" aria-labelledby={titleId} data-hydrated={hydrated}>
       <CardHeader className="flex flex-row items-center justify-between gap-2">
         <CardTitle className="flex items-center gap-2 font-semibold">
-          <h2 id={titleId}>Preventivo</h2>
+          <h2 id={titleId}>Proposta</h2>
           {quote && quote.version > 1 && (
             <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
               versione {quote.version}
@@ -430,7 +430,7 @@ export function QuoteCard({
             onClick={() => setSendOpen(true)}
           >
             {quote ? <Pencil aria-hidden /> : <Send aria-hidden />}
-            {quote ? "Aggiorna preventivo" : "Invia preventivo"}
+            {quote ? "Aggiorna proposta" : "Invia proposta"}
           </Button>
         )}
       </CardHeader>
@@ -439,8 +439,8 @@ export function QuoteCard({
           <p className="flex gap-2 text-muted-foreground">
             <ReceiptText className="mt-0.5 size-4 shrink-0" aria-hidden />
             {closed
-              ? "Nessun preventivo inviato."
-              : "Nessun preventivo inviato. Indica importo e descrizione: il cliente li riceve con il link per approvare o rifiutare."}
+              ? "Nessuna proposta inviata."
+              : "Nessuna proposta inviata. Indica importo e descrizione: il cliente li riceve con il link per approvare o rifiutare."}
           </p>
         ) : (
           <>
@@ -479,7 +479,7 @@ export function QuoteCard({
                   In attesa di risposta del cliente
                 </p>
               ) : (
-                <p className="text-muted-foreground">Nessuna risposta registrata per questo preventivo.</p>
+                <p className="text-muted-foreground">Nessuna risposta registrata per questa proposta.</p>
               )}
               {quote.pending && (
                 <Button

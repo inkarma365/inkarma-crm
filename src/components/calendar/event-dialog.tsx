@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { WORKSPACES, type Workspace } from "@/domain/catalog";
+import { projectHref } from "@/domain/paths";
 import { EVENT_KIND_LABELS, EVENT_KINDS, KIND_DURATION, dayLabel, type EventKind } from "@/domain/calendar";
 import { romeDateKey, romeTime } from "@/domain/rome-time";
 import { cn, HIT_44 } from "@/lib/utils";
@@ -253,9 +254,9 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
         <DialogDescription>
           {v.job ? (
             <span className="inline-flex flex-wrap items-center gap-x-1.5">
-              Collegato alla pratica
+              Collegato al progetto
               <Link
-                href={`/pratiche/${v.job.id}`}
+                href={projectHref(v.job.id)}
                 className="inline-flex min-h-11 items-center gap-1 font-mono font-medium text-foreground underline-offset-4 hover:underline md:min-h-0"
               >
                 {v.job.code}
@@ -275,7 +276,7 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
           value={v.title}
           maxLength={120}
           autoComplete="off"
-          placeholder="Es. Ritiro disco, chiamata fornitore…"
+          placeholder="Es. Revisione bozze, chiamata con il cliente…"
           onChange={(e) => set("title", e.target.value)}
           aria-invalid={invalid("title")}
           aria-describedby={[ids.titleHint, describedBy("title")].filter(Boolean).join(" ")}
@@ -283,7 +284,7 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
           disabled={pending}
         />
         <p id={ids.titleHint} className="text-xs text-muted-foreground">
-          Compare nei calendari dei telefoni: non scrivere dati del cliente (il codice pratica basta).
+          Compare nei calendari dei telefoni: non scrivere dati del cliente (il codice progetto basta).
         </p>
       </div>
 
@@ -396,7 +397,7 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
       {!v.job && (
         <div className="grid gap-2">
           <span id={ids.ws} className="text-sm leading-none font-medium">
-            Workspace
+            Linea di lavoro
           </span>
           <ToggleGroup
             type="single"
@@ -408,7 +409,7 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
             className="w-full"
             disabled={pending}
           >
-            {(["both", "rd", "re"] as const).map((w) => (
+            {(["both", "web", "mkt"] as const).map((w) => (
               <ToggleGroupItem
                 key={w}
                 value={w}

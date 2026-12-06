@@ -10,7 +10,7 @@ export function outboxDir(): string {
 }
 
 function mailFrom(): string {
-  return process.env.MAIL_FROM || process.env.SMTP_USER || "Dataflow <noreply@localhost>";
+  return process.env.MAIL_FROM || process.env.SMTP_USER || "inKarma <noreply@localhost>";
 }
 
 /**
@@ -26,6 +26,7 @@ export function outboxMailer(dir: string = outboxDir()): Mailer {
         date: now.toISOString(),
         from: mailFrom(),
         to: msg.to,
+        ...(msg.bcc ? { bcc: msg.bcc } : {}),
         subject: msg.subject,
         text: msg.text,
         ...(msg.html ? { html: msg.html } : {}),
@@ -83,6 +84,7 @@ export function smtpMailer(o: SmtpOptions): Mailer {
       await transporter.sendMail({
         from: o.from,
         to: msg.to,
+        bcc: msg.bcc,
         subject: msg.subject,
         text: msg.text,
         html: msg.html,
@@ -126,7 +128,7 @@ export function mailerFromEnv(env: Record<string, string | undefined>): Mailer {
     port: Number(env.SMTP_PORT) || 587,
     user: env.SMTP_USER || undefined,
     pass: env.SMTP_PASS || undefined,
-    from: env.MAIL_FROM || env.SMTP_USER || "Dataflow <noreply@localhost>",
+    from: env.MAIL_FROM || env.SMTP_USER || "inKarma <noreply@localhost>",
   });
 }
 

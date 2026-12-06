@@ -16,12 +16,12 @@ export type TodoJob = {
   status: Status;
   urgency: Urgency;
   statusChangedAt: Date;
-  /** Rome day of the job's due event (its next linked event, or the latest past one), or null. */
+  /** Rome day of the project's due date: the earlier of its `deadline` and its next linked event (or the latest past one), or null. */
   dueDay: string | null;
   /** Short customer name ("Mario R.", or the company). */
   customer: string;
-  /** Short device description ("HDD WD Blue"). */
-  devices: string;
+  /** Project name. */
+  title: string;
   next: Status | null;
   /** Open tasks on the job, whoever they are assigned to. */
   openTasks: number;
@@ -56,7 +56,7 @@ export const itemKey = (kind: PinKind, refId: string) => `${kind}:${refId}`;
 
 export type Ranked<T extends TodoItem = TodoItem> = T & {
   score: number;
-  /** Why it sits where it does, in Italian: "Emergenza", "Scade oggi", "Ferma da 5 gg"… */
+  /** Why it sits where it does, in Italian: "Urgente", "Scade oggi", "Ferma da 5 gg"… */
   reasons: string[];
   /** Own urgency, or the job's for a linked task. */
   urgency: Urgency;
@@ -80,9 +80,9 @@ export const AGE_POINTS_PER_DAY = 2;
 export const AGE_POINTS_MAX = 30;
 
 /** Jobs waiting on the customer: listed apart, never scored. */
-export const WAITING_STATUSES: readonly Status[] = ["preventivo_inviato", "pronto"];
+export const WAITING_STATUSES: readonly Status[] = ["proposta_inviata", "in_revisione"];
 
-const URGENCY_REASON: Partial<Record<Urgency, string>> = { emergenza: "Emergenza", priorita: "Priorità" };
+const URGENCY_REASON: Partial<Record<Urgency, string>> = { emergenza: "Urgente", priorita: "Alta" };
 
 /** "1 giorno", "4 gg". */
 export function daysLabel(n: number): string {
@@ -164,7 +164,7 @@ function applyOrder(sorted: Ranked[], order: OrderEntry[]): Ranked[] {
 
 /**
  * Splits the list: `pinned` in the user's order (pins without a matching item are ignored),
- * `waiting` (jobs in preventivo inviato / pronto, longest wait first) and `todo` by score
+ * `waiting` (projects in proposta inviata / in revisione, longest wait first) and `todo` by score
  * (urgency, due day, age), ties to the item waiting longest; `order` (drag and drop) overrides it.
  */
 export function rankTodo(items: TodoItem[], pins: Pin[], now: Date, order: OrderEntry[] = []): RankedTodo {

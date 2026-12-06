@@ -16,7 +16,7 @@ test("conditions with unsaved edits: Back, palette and Esci ask; Resta keeps the
   const job = await createJobViaIntake(page); // previous page, and something to find with ⌘K
   await page.goto("/impostazioni/condizioni");
   await hydrated(page);
-  const text = page.getByRole("region", { name: "Recupero dati" }).getByLabel("Condizioni Recupero dati");
+  const text = page.getByRole("region", { name: "Siti ed e-commerce" }).getByLabel("Condizioni Siti ed e-commerce");
   const original = await text.inputValue();
   const edited = `Clausola non salvata ${uid()}`;
   await text.fill(edited);
@@ -111,7 +111,7 @@ test("edit, undo and edit again quickly: no dialog by itself, Back still asks, t
   const job = await createJobViaIntake(page);
   await page.goto("/impostazioni/condizioni");
   await hydrated(page);
-  const text = page.getByRole("region", { name: "Recupero dati" }).getByLabel("Condizioni Recupero dati");
+  const text = page.getByRole("region", { name: "Siti ed e-commerce" }).getByLabel("Condizioni Siti ed e-commerce");
   const original = await text.inputValue();
   const leave = page.getByRole("alertdialog", { name: "Modifiche non salvate" });
 
@@ -143,7 +143,7 @@ test("after Salva, one Back leaves the page normally: no leftover entry, no dial
   const job = await createJobViaIntake(page);
   await page.goto("/impostazioni/condizioni");
   await hydrated(page);
-  const text = page.getByRole("region", { name: "Recupero dati" }).getByLabel("Condizioni Recupero dati");
+  const text = page.getByRole("region", { name: "Siti ed e-commerce" }).getByLabel("Condizioni Siti ed e-commerce");
   const original = await text.inputValue();
   const leave = page.getByRole("alertdialog", { name: "Modifiche non salvate" });
   const save = page.getByRole("button", { name: "Salva", exact: true });
@@ -171,7 +171,7 @@ test("«Esci senza salvare» from the tab's first page goes to the parent page (
   const tab = await page.context().newPage(); // opened from a bookmark: no previous page
   await tab.goto("/impostazioni/condizioni");
   await hydrated(tab);
-  const text = tab.getByRole("region", { name: "Recupero dati" }).getByLabel("Condizioni Recupero dati");
+  const text = tab.getByRole("region", { name: "Siti ed e-commerce" }).getByLabel("Condizioni Siti ed e-commerce");
   const original = await text.inputValue();
   await text.fill(`${original} non salvato`);
   const leave = tab.getByRole("alertdialog", { name: "Modifiche non salvate" });

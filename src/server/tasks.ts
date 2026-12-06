@@ -1,3 +1,4 @@
+import { projectHref } from "@/domain/paths";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { z } from "@/lib/zod-it";
 import type { Db } from "@/db/client";
@@ -60,7 +61,7 @@ function assertActive(db: Db, userId: string) {
 
 function jobRow(db: Db, jobId: string) {
   const j = db.select({ id: job.id, code: job.code, status: job.status }).from(job).where(eq(job.id, jobId)).get();
-  if (!j) throw new UserError("Pratica non trovata");
+  if (!j) throw new UserError("Progetto non trovato");
   return j;
 }
 
@@ -98,7 +99,7 @@ function notifyAssignee(db: Db, t: Task, jobCode: string | null, byUserId: strin
     userIds: [t.assigneeId],
     title: `Nuova attività · ${jobCode ?? "Promemoria"}`,
     body: [t.title, t.dueDate ? `entro il ${dayLabel(t.dueDate)}` : null, `da ${nameOf(db, byUserId)}`].filter(Boolean).join(" · "),
-    url: t.jobId ? `/pratiche/${t.jobId}` : "/",
+    url: t.jobId ? projectHref(t.jobId) : "/",
     // one notification per task: two reminders (url "/") must not replace each other
     tag: `task-${t.id}`,
     ...(badge !== undefined ? { badge } : {}),

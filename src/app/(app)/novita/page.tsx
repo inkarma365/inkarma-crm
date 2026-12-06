@@ -4,7 +4,7 @@ import { PageHeader } from "@/components/shell/page-header";
 import { newsFor } from "@/domain/news";
 import { requireUser } from "@/lib/session";
 
-export const metadata: Metadata = { title: "Novità · Dataflow CRM" };
+export const metadata: Metadata = { title: "Novità · inKarma CRM" };
 
 export default async function NovitaPage() {
   const user = await requireUser();

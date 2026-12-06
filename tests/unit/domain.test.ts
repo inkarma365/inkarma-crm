@@ -1,73 +1,97 @@
 import { describe, expect, it } from "vitest";
-import { normalizeSerial, isNoSerial } from "@/domain/serial";
-import { formatJobCode, formatDeviceCode } from "@/domain/codes";
-import { DEVICE_TYPES, WORKSPACES, symptomsFor } from "@/domain/catalog";
-import { suggestedNext, isTerminal, STATUSES } from "@/domain/status";
+import { formatJobCode } from "@/domain/codes";
+import { PROJECT_TYPES, WORKSPACES, isProjectType, isWorkspace, projectTypeLabel, type Workspace } from "@/domain/catalog";
+import { projectHref } from "@/domain/paths";
+import { suggestedNext, isTerminal, phaseIndex, PROJECT_PHASES, STATUSES, STATUS_LABELS } from "@/domain/status";
 import { toWhatsAppNumber, buildWhatsAppUrl } from "@/domain/phone";
 import { renderTemplate } from "@/domain/templates";
 import { encryptSecret, decryptSecret } from "@/domain/crypto";
 
 const KEY = Buffer.alloc(32, 7).toString("base64");
 
-describe("serial", () => {
-  it("normalizes", () => expect(normalizeSerial("  wd-wx41 a123 ")).toBe("WD-WX41A123"));
-  it.each([
-    ["zero-width space", "WD\u200BWX41", "WDWX41"],
-    ["zero-width joiner / BOM / word joiner", "\uFEFFWD\u200DWX\u206041", "WDWX41"],
-    ["bidi marks", "\u200EWD-WX41\u200F", "WD-WX41"],
-    ["hyphen U+2010", "WD\u2010WX41", "WD-WX41"],
-    ["non-breaking hyphen U+2011", "WD\u2011WX41", "WD-WX41"],
-    ["figure dash U+2012", "WD\u2012WX41", "WD-WX41"],
-    ["en dash", "WD\u2013WX41", "WD-WX41"],
-    ["em dash", "WD\u2014WX41", "WD-WX41"],
-    ["minus sign", "WD\u2212WX41", "WD-WX41"],
-    ["fullwidth letters and digits", "\uFF57\uFF44\uFF0D\uFF37\uFF38\uFF14\uFF11", "WD-WX41"],
-    ["ideographic and no-break spaces", "WD\u3000WX\u00A041", "WDWX41"],
-    ["NFD to NFC", "Se\u0301RIE1", "S\u00C9RIE1"],
-  ])("%s", (_label, raw, out) => expect(normalizeSerial(raw)).toBe(out));
-  it("is idempotent, also when upper-casing leaves a decomposed sequence (ΐ)", () => {
-    for (const raw of ["\u0390-x", "\u03901", "wd\u2013\u0390", "\uFF57\uFF44\u200Bab"]) {
-      const once = normalizeSerial(raw);
-      expect(normalizeSerial(once)).toBe(once);
-      expect(once).toBe(once.normalize("NFC"));
-    }
-    expect(normalizeSerial("\u0390")).toBe("\u03AA\u0301");
-  });
-  it("fullwidth zeros still mean no serial", () => expect(isNoSerial(normalizeSerial("\uFF10\uFF10\uFF10\uFF10"))).toBe(true));
-  it("detects no-serial", () => {
-    expect(isNoSerial("0000")).toBe(true);
-    expect(isNoSerial("000")).toBe(true);
-    expect(isNoSerial("0A00")).toBe(false);
-  });
-});
-
 describe("codes", () => {
   it("formats", () => {
-    expect(formatJobCode("rd", 2026, 1)).toBe("RD-2026-0001");
-    expect(formatJobCode("re", 2026, 12345)).toBe("RE-2026-12345");
-    expect(formatDeviceCode(123)).toBe("DF-000123");
+    expect(formatJobCode("web", 2026, 1)).toBe("WEB-2026-0001");
+    expect(formatJobCode("mkt", 2026, 12345)).toBe("MKT-2026-12345");
   });
 });
 
 describe("catalog", () => {
-  it("has workspaces", () => expect(WORKSPACES.rd.prefix).toBe("RD"));
-  it("each device type has >=4 symptoms", () => {
-    for (const list of Object.values(DEVICE_TYPES))
-      for (const t of list) expect(symptomsFor(t.key).length).toBeGreaterThanOrEqual(4);
-    expect(symptomsFor("zzz")).toEqual([]);
+  it("has the two workspaces", () => {
+    expect(WORKSPACES.web.prefix).toBe("WEB");
+    expect(WORKSPACES.mkt.prefix).toBe("MKT");
+    expect(WORKSPACES.web.label).toBe("Siti ed e-commerce");
+    expect(WORKSPACES.mkt.label).toBe("Marketing e grafica");
+    expect(isWorkspace("web")).toBe(true);
+    expect(isWorkspace("rd")).toBe(false);
   });
+  it("every project type has a key and a label, unique per workspace", () => {
+    for (const ws of Object.keys(WORKSPACES) as Workspace[]) {
+      const list = PROJECT_TYPES[ws];
+      expect(list.length).toBeGreaterThanOrEqual(4);
+      expect(new Set(list.map((t) => t.key)).size).toBe(list.length);
+      for (const t of list) {
+        expect(t.label.length).toBeGreaterThan(0);
+        expect(isProjectType(ws, t.key)).toBe(true);
+        expect(projectTypeLabel(ws, t.key)).toBe(t.label);
+      }
+    }
+  });
+  it("project types belong to their own workspace", () => {
+    const web = PROJECT_TYPES.web[0].key;
+    const mkt = PROJECT_TYPES.mkt[0].key;
+    expect(isProjectType("web", mkt)).toBe(false);
+    expect(isProjectType("mkt", web)).toBe(false);
+    expect(isProjectType("web", "zzz")).toBe(false);
+  });
+  it("projectTypeLabel falls back to the key for an unknown type", () => {
+    expect(projectTypeLabel("web", "zzz")).toBe("zzz");
+  });
+  it("projectHref", () => expect(projectHref("abc")).toBe("/progetti/abc"));
 });
 
 describe("status", () => {
-  it("suggests next", () => {
-    expect(suggestedNext("rifiutato")).toBe("pronto");
-    expect(suggestedNext("riconsegnato")).toBeNull();
-    expect(suggestedNext("preso_in_carico")).toBe("in_diagnosi");
+  it("suggests the next status of the normal flow", () => {
+    expect(suggestedNext("brief")).toBe("analisi");
+    expect(suggestedNext("analisi")).toBe("proposta_inviata");
+    expect(suggestedNext("proposta_inviata")).toBe("approvato");
+    expect(suggestedNext("approvato")).toBe("in_sviluppo");
+    expect(suggestedNext("rifiutato")).toBe("chiuso");
+    expect(suggestedNext("in_sviluppo")).toBe("in_revisione");
+    expect(suggestedNext("in_revisione")).toBe("online");
+    expect(suggestedNext("online")).toBe("chiuso");
+    expect(suggestedNext("chiuso")).toBeNull();
+    expect(suggestedNext("annullato")).toBeNull();
   });
   it("terminal", () => {
+    expect(isTerminal("chiuso")).toBe(true);
     expect(isTerminal("annullato")).toBe(true);
-    expect(isTerminal("pronto")).toBe(false);
-    expect(STATUSES).toHaveLength(9);
+    expect(isTerminal("online")).toBe(false);
+    expect(isTerminal("rifiutato")).toBe(false);
+    expect(STATUSES).toHaveLength(10);
+  });
+  it("labels every status", () => {
+    for (const s of STATUSES) expect(STATUS_LABELS[s.key]).toBe(s.label);
+  });
+  it("phaseIndex maps a status onto the six public phases", () => {
+    expect(PROJECT_PHASES.map((p) => p.key)).toEqual([
+      "brief",
+      "analisi",
+      "proposta_inviata",
+      "in_sviluppo",
+      "in_revisione",
+      "online",
+    ]);
+    expect(phaseIndex("brief")).toBe(0);
+    expect(phaseIndex("analisi")).toBe(1);
+    expect(phaseIndex("proposta_inviata")).toBe(2);
+    expect(phaseIndex("approvato")).toBe(2);
+    expect(phaseIndex("in_sviluppo")).toBe(3);
+    expect(phaseIndex("in_revisione")).toBe(4);
+    expect(phaseIndex("online")).toBe(5);
+    expect(phaseIndex("chiuso")).toBe(5);
+    expect(phaseIndex("rifiutato")).toBe(-1);
+    expect(phaseIndex("annullato")).toBe(-1);
   });
 });
 
@@ -127,8 +151,8 @@ describe("phone", () => {
     expect(buildWhatsAppUrl("39 347 123 4567", "x")).toBe("https://wa.me/393471234567?text=x");
   });
   it("builds url", () =>
-    expect(buildWhatsAppUrl("3471234567", "Ciao è pronto")).toBe(
-      "https://wa.me/393471234567?text=Ciao%20%C3%A8%20pronto",
+    expect(buildWhatsAppUrl("3471234567", "Ciao è online")).toBe(
+      "https://wa.me/393471234567?text=Ciao%20%C3%A8%20online",
     ));
 });
 

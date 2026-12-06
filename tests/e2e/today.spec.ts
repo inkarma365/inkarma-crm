@@ -32,7 +32,7 @@ async function addTaskFromHome(
     await dialog.getByLabel("Data di scadenza").fill(o.date);
   }
   if (o.job) {
-    await dialog.getByLabel("Pratica (facoltativa)").fill(o.job.code);
+    await dialog.getByLabel("Progetto (facoltativo)").fill(o.job.code);
     await dialog.getByRole("button", { name: new RegExp(o.job.code) }).click();
     await expect(dialog.getByTestId("task-job")).toContainText(o.job.code);
   }
@@ -54,10 +54,10 @@ test.beforeEach(() => {
   test.slow(); // intake + server actions + RSC refresh; WebKit emulation on this machine is slow
 });
 
-test("the operator adds a task for today, finds it in Da fare and completes it; the job timeline records it", async ({ page }) => {
+test("the operator adds a task for today, finds it in Da fare and completes it; the project timeline records it", async ({ page }) => {
   await login(page, OPERATOR);
   const job = await createJobViaIntake(page);
-  const title = `Ordinare testina ${uid()}`;
+  const title = `Raccogliere i testi del cliente ${uid()}`;
   await openHome(page);
   await addTaskFromHome(page, { title, due: "Oggi", job });
 
@@ -77,7 +77,7 @@ test("the operator adds a task for today, finds it in Da fare and completes it; 
   await page.goto(job.url);
   const timeline = page.getByRole("list", { name: "Cronologia" });
   await expect(timeline).toContainText(`Attività completata: ${title} (${OPERATOR_NAME})`);
-  // the job's "Attività" card lists it among the completed ones
+  // the project's "Attività" card lists it among the completed ones
   await expect(section(page, "Attività").getByRole("checkbox", { name: title })).toBeChecked();
 });
 
@@ -124,7 +124,7 @@ test("Annulla in the toast reopens the task", async ({ page }) => {
   await expect(section(page, "Da fare").getByRole("checkbox", { name: title })).toHaveCount(0, { timeout: 20_000 });
 });
 
-test("Fissa in cima moves jobs to In cima; the order survives a reload", async ({ page }) => {
+test("Fissa in cima moves projects to In cima; the order survives a reload", async ({ page }) => {
   await login(page, OPERATOR);
   const a = await createJobViaIntake(page);
   const b = await createJobViaIntake(page);
@@ -137,7 +137,7 @@ test("Fissa in cima moves jobs to In cima; the order survives a reload", async (
   }
   await expect(section(page, "Da fare").getByRole("link", { name: new RegExp(a.code) })).toHaveCount(0);
   const order = async () =>
-    (await pinned.getByRole("link").allTextContents()).map((t) => t.match(/R[DE]-\d{4}-\d+/)?.[0]).filter((c) => c === a.code || c === b.code);
+    (await pinned.getByRole("link").allTextContents()).map((t) => t.match(/(?:WEB|MKT)-\d{4}-\d+/)?.[0]).filter((c) => c === a.code || c === b.code);
   await expect.poll(order).toEqual([a.code, b.code]);
 
   await rowMenu(page, b.code, "Sposta su");
@@ -153,18 +153,18 @@ test("Fissa in cima moves jobs to In cima; the order survives a reload", async (
   }
 });
 
-test("a job in Preventivo inviato shows under In attesa del cliente", async ({ page }) => {
+test("a project in Proposta inviata shows under In attesa del cliente", async ({ page }) => {
   await login(page, ADMIN);
   const job = await createJobViaIntake(page);
   await hydrated(page);
-  const card = page.getByRole("region", { name: "Preventivo" });
-  await card.getByRole("button", { name: "Invia preventivo" }).click();
+  const card = page.getByRole("region", { name: "Proposta" });
+  await card.getByRole("button", { name: "Invia proposta" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Importo").fill("180");
-  await dialog.getByLabel("Descrizione").fill("Sostituzione testine e recupero");
-  await dialog.getByRole("button", { name: "Invia preventivo" }).click();
+  await dialog.getByLabel("Descrizione").fill("Realizzazione sito vetrina");
+  await dialog.getByRole("button", { name: "Invia proposta" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByTestId("job-status")).toHaveText("Preventivo inviato");
+  await expect(page.getByTestId("job-status")).toHaveText("Proposta inviata");
 
   await openHome(page);
   await expect(section(page, "Da fare").getByRole("link", { name: new RegExp(job.code) })).toHaveCount(0);
@@ -173,13 +173,13 @@ test("a job in Preventivo inviato shows under In attesa del cliente", async ({ p
   await expect(toggle).toHaveAttribute("aria-expanded", "false"); // closed by default
   await toggle.click();
   const row = waiting.getByRole("listitem").filter({ hasText: job.code });
-  await expect(row).toContainText("Preventivo inviato da oggi");
+  await expect(row).toContainText("Proposta inviata da oggi");
   await expect(row.getByRole("link", { name: "Sollecita su WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\//);
 });
 
 test("the admin assigns a task to the operator, who sees it on their home", async ({ page, browser }: { page: Page; browser: Browser }) => {
   await login(page, ADMIN);
-  const title = `Preparare preventivo RAID ${uid()}`;
+  const title = `Preparare le bozze del logo ${uid()}`;
   await openHome(page);
   await addTaskFromHome(page, { title, assignee: OPERATOR_NAME });
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: `Attività assegnata a ${OPERATOR_NAME}` })).toBeVisible();
@@ -195,12 +195,12 @@ test("the admin assigns a task to the operator, who sees it on their home", asyn
   await ctx.close();
 });
 
-test("the job page Attività card adds a task for someone, read-only once the job is closed", async ({ page }) => {
+test("the project page Attività card adds a task for someone, read-only once the project is closed", async ({ page }) => {
   await login(page, ADMIN);
   await createJobViaIntake(page);
   await hydrated(page);
   const card = section(page, "Attività");
-  const title = `Ordinare PCB donatrice ${uid()}`;
+  const title = `Raccogliere le immagini ${uid()}`;
   await card.getByLabel("Nuova attività").fill(title);
   await card.getByRole("radio", { name: "Domani" }).click();
   await card.getByRole("combobox", { name: "Per chi" }).click();
@@ -210,15 +210,15 @@ test("the job page Attività card adds a task for someone, read-only once the jo
   await expect(box).toBeVisible({ timeout: 20_000 });
   await expect(card.getByRole("listitem").filter({ hasText: title })).toContainText(OPERATOR_NAME);
 
-  // close the job: the card turns read-only
-  const header = page.getByRole("region", { name: "Intestazione pratica" });
+  // close the project: the card turns read-only
+  const header = page.getByRole("region", { name: "Intestazione progetto" });
   await header.getByRole("button", { name: "Cambia stato" }).click();
-  await page.getByRole("menuitem", { name: "Annullato" }).click();
+  await page.getByRole("menuitem", { name: "Annullato", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Conferma" }).click();
   await expect(page.getByTestId("job-status")).toHaveText("Annullato");
   await expect(card.getByRole("checkbox", { name: title })).toBeDisabled({ timeout: 20_000 });
   await expect(card.getByLabel("Nuova attività")).toHaveCount(0);
-  await expect(card).toContainText("Pratica chiusa");
+  await expect(card).toContainText("Progetto chiuso");
 });
 
 /** Positions of the given tasks in a section, as the user reads it (the DB is shared: others may sit in between). */

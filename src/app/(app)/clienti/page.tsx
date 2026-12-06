@@ -1,6 +1,7 @@
 import { Search, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { NewCustomerDialog } from "@/components/customer/new-customer-dialog";
 import { PageHeader } from "@/components/shell/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,16 +11,16 @@ import { formatDate } from "@/lib/format";
 import { requireUser } from "@/lib/session";
 import { listCustomers, type CustomerListRow } from "@/server/customers";
 
-export const metadata: Metadata = { title: "Clienti · Dataflow CRM" };
+export const metadata: Metadata = { title: "Clienti · inKarma CRM" };
 
 const title = (c: CustomerListRow) => (c.kind === "azienda" && c.companyName ? c.companyName : c.name);
 
 function Jobs({ c }: { c: CustomerListRow }) {
-  if (c.jobCount === 0) return <span className="text-muted-foreground">Nessuna pratica</span>;
+  if (c.jobCount === 0) return <span className="text-muted-foreground">Nessun progetto</span>;
   return (
     <span>
-      {c.jobCount} {c.jobCount === 1 ? "pratica" : "pratiche"}
-      {c.openJobs > 0 && <span className="text-muted-foreground"> · {c.openJobs} {c.openJobs === 1 ? "aperta" : "aperte"}</span>}
+      {c.jobCount} {c.jobCount === 1 ? "progetto" : "progetti"}
+      {c.openJobs > 0 && <span className="text-muted-foreground"> · {c.openJobs} {c.openJobs === 1 ? "aperto" : "aperti"}</span>}
     </span>
   );
 }
@@ -33,7 +34,7 @@ export default async function ClientiPage({ searchParams }: { searchParams: Prom
 
   return (
     <>
-      <PageHeader title="Clienti" />
+      <PageHeader title="Clienti" actions={<NewCustomerDialog />} />
       <form role="search" action="/clienti" className="mb-4 flex max-w-xl gap-2">
         <Input
           name="q"
@@ -65,7 +66,7 @@ export default async function ClientiPage({ searchParams }: { searchParams: Prom
               <Users className="size-6" aria-hidden />
             </span>
             <p className="font-medium">Nessun cliente ancora</p>
-            <p className="max-w-xs text-sm text-muted-foreground">I clienti si creano dalla nuova presa in carico.</p>
+            <p className="max-w-xs text-sm text-muted-foreground">Crea il primo con «Nuovo cliente», oppure dal nuovo progetto.</p>
           </div>
         )
       ) : (
@@ -92,7 +93,7 @@ export default async function ClientiPage({ searchParams }: { searchParams: Prom
                   <TableHead>Cliente</TableHead>
                   <TableHead>Telefono</TableHead>
                   <TableHead>Email</TableHead>
-                  <TableHead>Pratiche</TableHead>
+                  <TableHead>Progetti</TableHead>
                   <TableHead className="text-right">Ultima</TableHead>
                 </TableRow>
               </TableHeader>

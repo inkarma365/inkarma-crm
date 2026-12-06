@@ -1,10 +1,9 @@
-import { and, asc, count, desc, eq, inArray, notInArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { customer, device, job, jobAssignee, jobDevice, user } from "@/db/schema";
-import type { Workspace } from "@/domain/catalog";
+import { customer, job, jobAssignee, user } from "@/db/schema";
+import { isProjectType, type Workspace } from "@/domain/catalog";
 import { URGENCY_OPTIONS, type Urgency } from "@/domain/intake";
 import { STATUSES, type Status } from "@/domain/status";
-import { describeDevices } from "@/server/status";
 
 export type { Urgency };
 const URGENCY_KEYS = URGENCY_OPTIONS.map((o) => o.key);
@@ -18,6 +17,10 @@ export type JobListFilter = {
   status?: StatusFilter;
   assigneeId?: string;
   urgency?: Urgency;
+  /** Project type key (`job.category`). */
+  type?: string;
+  /** Text search on code, title and customer name / company (case-insensitive). */
+  q?: string;
 };
 
 export type JobListRow = {
@@ -28,7 +31,11 @@ export type JobListRow = {
   customerName: string;
   /** The customer's raw fields (short forms such as "Mario R." on the home list). */
   customer: { kind: "privato" | "azienda"; name: string; companyName: string | null };
-  devices: string;
+  title: string;
+  /** Project type key. */
+  category: string | null;
+  /** Expected delivery (Rome day `YYYY-MM-DD`), or null. */
+  deadline: string | null;
   status: Status;
   urgency: Urgency;
   assignees: { id: string; name: string }[];
@@ -36,7 +43,7 @@ export type JobListRow = {
   statusChangedAt: Date;
 };
 
-const TERMINAL: Status[] = ["riconsegnato", "annullato"];
+const TERMINAL: Status[] = ["chiuso", "annullato"];
 const STATUS_KEYS = STATUSES.map((s) => s.key) as Status[];
 export const LIST_LIMIT = 200;
 
@@ -44,6 +51,10 @@ export function parseStatusFilter(v: unknown): StatusFilter {
   return typeof v === "string" && (v === "tutte" || v === "aperte" || STATUS_KEYS.includes(v as Status))
     ? (v as StatusFilter)
     : "aperte";
+}
+/** `?tipo=` value: a project type of the work line, otherwise undefined (no filter). */
+export function parseProjectType(ws: Workspace, v: unknown): string | undefined {
+  return typeof v === "string" && isProjectType(ws, v) ? v : undefined;
 }
 export function parseUrgency(v: unknown): Urgency | undefined {
   return typeof v === "string" && URGENCY_KEYS.includes(v as Urgency) ? (v as Urgency) : undefined;
@@ -54,6 +65,13 @@ function baseConds(f: JobListFilter): SQL[] {
   if (f.workspace) c.push(eq(job.workspace, f.workspace));
   if (f.customerId) c.push(eq(job.customerId, f.customerId));
   if (f.urgency) c.push(eq(job.urgency, f.urgency));
+  if (f.type) c.push(eq(job.category, f.type));
+  const q = f.q?.trim().slice(0, 100);
+  if (q) {
+    const pat = `%${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+    const like = (col: SQL | typeof job.code) => sql`${col} like ${pat} escape '\\'`;
+    c.push(or(like(job.code), like(job.title), like(sql`${customer.name}`), like(sql`${customer.companyName}`))!);
+  }
   if (f.assigneeId) {
     c.push(
       inArray(
@@ -92,6 +110,9 @@ export function listJobs(db: Db, f: JobListFilter, limit: number | null = LIST_L
       customerName: customer.name,
       companyName: customer.companyName,
       customerKind: customer.kind,
+      title: job.title,
+      category: job.category,
+      deadline: job.deadline,
       status: job.status,
       urgency: job.urgency,
       createdAt: job.createdAt,
@@ -105,13 +126,6 @@ export function listJobs(db: Db, f: JobListFilter, limit: number | null = LIST_L
     .all();
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
-  const devs = db
-    .select({ jobId: jobDevice.jobId, type: device.type, brand: device.brand, model: device.model })
-    .from(jobDevice)
-    .innerJoin(device, eq(device.id, jobDevice.deviceId))
-    .where(inArray(jobDevice.jobId, ids))
-    .orderBy(asc(jobDevice.position))
-    .all();
   const assignees = db
     .select({ jobId: jobAssignee.jobId, id: user.id, name: user.name })
     .from(jobAssignee)
@@ -123,7 +137,6 @@ export function listJobs(db: Db, f: JobListFilter, limit: number | null = LIST_L
     ...r,
     customerName: companyName ? `${companyName} · ${r.customerName}` : r.customerName,
     customer: { kind: customerKind, name: r.customerName, companyName },
-    devices: describeDevices(devs.filter((d) => d.jobId === r.id)),
     assignees: assignees.filter((a) => a.jobId === r.id).map(({ id, name }) => ({ id, name })),
   }));
 }
@@ -134,6 +147,7 @@ export function statusCounts(db: Db, f: Omit<JobListFilter, "status">): Record<S
   const rows = db
     .select({ status: job.status, n: count() })
     .from(job)
+    .innerJoin(customer, eq(customer.id, job.customerId))
     .where(conds.length ? and(...conds) : undefined)
     .groupBy(job.status)
     .all();

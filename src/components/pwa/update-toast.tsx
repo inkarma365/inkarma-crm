@@ -19,7 +19,7 @@ export function reloadForUpdate() {
 }
 
 /** The single "App aggiornata · Ricarica" toast (deduplicated by id, stays until used). */
-export function showUpdateToast(description = "Ricarica per usare la nuova versione di Dataflow.", title = "App aggiornata") {
+export function showUpdateToast(description = "Ricarica per usare la nuova versione di inKarma.", title = "App aggiornata") {
   if (reloading) return;
   toast(title, {
     id: "sw-update",

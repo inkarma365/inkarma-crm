@@ -176,7 +176,7 @@ function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onC
   if (value) {
     return (
       <div className="grid gap-2">
-        <span className="text-sm leading-none font-medium">Pratica</span>
+        <span className="text-sm leading-none font-medium">Progetto</span>
         <div data-testid="task-job" className="flex min-h-11 items-center gap-2 rounded-lg border bg-muted/40 pr-1 pl-3 md:min-h-9">
           <span className={cn("size-2 shrink-0 rounded-full", WS_DOT[value.workspace])} aria-hidden />
           <span className="flex-1 font-mono text-sm font-medium">{value.code}</span>
@@ -185,7 +185,7 @@ function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onC
             variant="ghost"
             size="icon"
             className="size-11 text-muted-foreground md:size-7"
-            aria-label="Togli la pratica"
+            aria-label="Togli il progetto"
             onClick={() => onChange(null)}
             disabled={disabled}
           >
@@ -198,7 +198,7 @@ function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onC
   const jobs = term.length >= 2 && result.q === term ? result.jobs : [];
   return (
     <div className="grid gap-2">
-      <Label htmlFor={id}>Pratica (facoltativa)</Label>
+      <Label htmlFor={id}>Progetto (facoltativo)</Label>
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <Input
@@ -206,7 +206,7 @@ function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onC
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Codice, cliente o seriale"
+          placeholder="Codice, titolo o cliente"
           autoComplete="off"
           enterKeyHint="search"
           className="h-11 pl-9 md:h-9"
@@ -220,7 +220,7 @@ function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onC
               <Loader2 className="size-4 animate-spin" aria-hidden /> Cerco…
             </p>
           ) : jobs.length === 0 ? (
-            <p className="px-1 text-muted-foreground">Nessuna pratica aperta trovata.</p>
+            <p className="px-1 text-muted-foreground">Nessun progetto aperto trovato.</p>
           ) : (
             <ul className="divide-y overflow-hidden rounded-lg border">
               {jobs.map((j) => (
@@ -236,7 +236,7 @@ function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onC
                     <span className={cn("size-2 shrink-0 rounded-full", WS_DOT[j.workspace])} aria-hidden />
                     <span className="font-mono font-medium">{j.code}</span>
                     <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                      {j.customer} · {j.devices}
+                      {j.title} · {j.customer}
                     </span>
                   </button>
                 </li>
@@ -325,7 +325,7 @@ function TaskForm({ users, meId, onDone }: { users: TaskUser[]; meId: string; on
     <form onSubmit={submit} className="grid gap-5" noValidate>
       <DialogHeader>
         <DialogTitle>Nuova attività</DialogTitle>
-        <DialogDescription>Un promemoria per te o per un collega, anche legato a una pratica.</DialogDescription>
+        <DialogDescription>Un promemoria per te o per un collega, anche legato a un progetto.</DialogDescription>
       </DialogHeader>
       <div className="grid gap-2">
         <Label htmlFor={ids.title}>Cosa c&apos;è da fare</Label>
@@ -335,7 +335,7 @@ function TaskForm({ users, meId, onDone }: { users: TaskUser[]; meId: string; on
           maxLength={TASK_TITLE_MAX}
           autoComplete="off"
           enterKeyHint="done"
-          placeholder="Es. Ordinare testina, richiamare il cliente…"
+          placeholder="Es. Richiamare il cliente, preparare le bozze…"
           onChange={(e) => setTitle(e.target.value)}
           aria-invalid={error && !title.trim() ? true : undefined}
           aria-describedby={error ? ids.error : undefined}

@@ -1,4 +1,4 @@
-/** Pure helpers shared by the receipt / label PDFs, their routes and the job page. */
+/** Pure helpers shared by the project sheet PDF (route `/api/jobs/<id>/receipt`), its emails and the project page. */
 
 export const RECEIPT_COPIES = ["entrambe", "cliente", "laboratorio"] as const;
 export type ReceiptCopies = (typeof RECEIPT_COPIES)[number];
@@ -6,7 +6,7 @@ export type ReceiptCopies = (typeof RECEIPT_COPIES)[number];
 export const COPIES_LABELS: Record<ReceiptCopies, string> = {
   entrambe: "Entrambe",
   cliente: "Cliente",
-  laboratorio: "Laboratorio",
+  laboratorio: "Azienda",
 };
 
 /** `?copie=` value; anything unknown or missing → "entrambe". */
@@ -14,21 +14,19 @@ export function parseCopies(v: string | null | undefined): ReceiptCopies {
   return (RECEIPT_COPIES as readonly string[]).includes(v ?? "") ? (v as ReceiptCopies) : "entrambe";
 }
 
-/** Printed above the signatures on the receipt and shown on the remote signing page. */
+/** Printed above the signatures on the project sheet and shown on the remote signing page. */
 export const DECLARATION = "Dichiaro di aver letto e accettato le condizioni e l'informativa privacy";
 
-/** Why "Invia link per firmare" is refused / disabled on a closed job (riconsegnato / annullato). */
-export const SIGN_LINK_CLOSED = "Pratica chiusa: la firma online non è più disponibile";
+/** Why "Invia link per firmare" is refused / disabled on a closed project (chiuso / annullato). */
+export const SIGN_LINK_CLOSED = "Progetto chiuso: la firma online non è più disponibile";
 
-/** Why "Invia ricevuta via email" is disabled / refused. */
+/** Why "Invia scheda via email" is disabled / refused. */
 export const NO_EMAIL = "Il cliente non ha un'email";
 
-export const receiptFilename = (code: string) => `${code}-ricevuta.pdf`;
-export const labelsFilename = (code: string) => `${code}-etichette.pdf`;
+export const receiptFilename = (code: string) => `${code}-scheda-progetto.pdf`;
 
 export const receiptPath = (jobId: string, copies: ReceiptCopies = "entrambe") =>
   `/api/jobs/${encodeURIComponent(jobId)}/receipt${copies === "entrambe" ? "" : `?copie=${copies}`}`;
-export const labelsPath = (jobId: string) => `/api/jobs/${encodeURIComponent(jobId)}/labels`;
 
 const PARTICLES = new Set(["de", "del", "della", "dei", "degli", "di", "da", "dal", "dalla", "d'", "lo", "la", "le", "van", "von", "mc"]);
 export const LABEL_NAME_MAX = 28;
@@ -38,7 +36,7 @@ function truncate(s: string, max: number): string {
 }
 
 /**
- * Customer as printed on a device label (no phone, no email): "Mario R." for people (first name +
+ * Short customer name (no phone, no email), e.g. on the home list: "Mario R." for people (first name +
  * surname initial, "Maria D." for "Maria De Luca"), the company name for companies, truncated.
  */
 export function labelCustomerName(c: { kind: string; name: string; companyName: string | null }): string {

@@ -1,0 +1,1 @@
+CREATE INDEX `health_check_target_at_idx` ON `health_check` (`targetId`,`at`);

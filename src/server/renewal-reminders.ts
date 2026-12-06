@@ -1,0 +1,325 @@
+import { randomUUID } from "node:crypto";
+import { and, eq, gte, lt, lte, sql } from "drizzle-orm";
+import type { Db } from "@/db/client";
+import { renewalReminder } from "@/db/schema";
+import { daysUntil, effectiveLeadDays } from "@/domain/billing-period";
+import type { RenewalSettings, Settings } from "@/domain/defaults";
+import { addDaysKey, romeDateKey, romeParts } from "@/domain/rome-time";
+import { formatEuro } from "@/lib/format";
+import type { Deps } from "@/server/deps";
+import { brandFromSettings } from "@/server/email/brand";
+import { renewalEmail } from "@/server/email/content";
+import { sendCustomerEmail } from "@/server/email/send";
+import { UserError } from "@/server/errors";
+import { SMTP_MISSING } from "@/server/mailer";
+import { listRenewals, type RenewalItem } from "@/server/renewals";
+import { getSettings } from "@/server/settings";
+
+export type ReminderRunResult = { sent: number; failed: number; noEmail: number };
+export type ReminderRow = typeof renewalReminder.$inferSelect;
+type ReminderGroupKey = Pick<ReminderRow, "customerId" | "dueDate" | "leadDays">;
+type ExistingReminder = ReminderGroupKey & Pick<ReminderRow, "status" | "attempts" | "items">;
+type ReminderGroup = ReminderGroupKey & { items: RenewalItem[] };
+
+const MAX_ATTEMPTS = 3;
+const HOUR_MS = 60 * 60 * 1000;
+const INTERRUPTED = "Invio interrotto: verifica se l'email è partita prima di reinviarla";
+const SEND_FAILED = "Invio del promemoria non riuscito";
+const NO_EMAIL = "Aggiungi l'email del cliente prima di inviare il promemoria";
+const NO_ITEMS = "Nessuna voce di questo promemoria è ancora da rinnovare per questa scadenza";
+
+const groupKey = ({ customerId, dueDate, leadDays }: ReminderGroupKey) =>
+  JSON.stringify([customerId, dueDate, leadDays]);
+
+const itemKey = ({ kind, id }: Pick<RenewalItem, "kind" | "id">) => `${kind}:${id}`;
+
+const snapshotItems = (items: RenewalItem[]): ReminderRow["items"] =>
+  items.map(({ kind, id, label, amountCents }) => ({ kind, id, label, amountCents }));
+
+/** The stage (lead days) an item is in today, or null when no reminder is due for it yet / any more. */
+function currentStage(item: RenewalItem, settings: RenewalSettings, todayKey: string): number | null {
+  const days = daysUntil(todayKey, item.dueDate);
+  if (!item.reminderEnabled || days < 0) return null;
+  const stages = item.kind === "dominio"
+    ? settings.leadDays
+    : settings.leadDays.map((stage) => effectiveLeadDays(stage, item.period, settings.shortPeriodLeadDays));
+  const leadDays = Math.min(...stages.filter((stage) => stage >= days));
+  return Number.isFinite(leadDays) ? leadDays : null;
+}
+
+/** Select each item's current stage and skip items already handled at that stage. */
+export function planReminders(
+  items: readonly RenewalItem[],
+  existingRows: readonly ExistingReminder[],
+  settings: RenewalSettings,
+  todayKey: string,
+): ReminderGroup[] {
+  if (!settings.enabled) return [];
+
+  const handled = new Map<string, Set<string>>();
+  for (const row of existingRows) {
+    if (row.status === "errore" && row.attempts < MAX_ATTEMPTS) continue;
+    const key = groupKey(row);
+    const ids = handled.get(key) ?? new Set<string>();
+    for (const item of row.items) ids.add(itemKey(item));
+    handled.set(key, ids);
+  }
+
+  const groups = new Map<string, ReminderGroup>();
+  for (const item of items) {
+    const leadDays = currentStage(item, settings, todayKey);
+    if (leadDays === null) continue;
+
+    const { customerId, dueDate } = item;
+    const key = groupKey({ customerId, dueDate, leadDays });
+    if (handled.get(key)?.has(itemKey(item))) continue;
+
+    const group = groups.get(key) ?? { customerId, dueDate, leadDays, items: [] };
+    group.items.push(item);
+    groups.set(key, group);
+  }
+
+  return [...groups.values()];
+}
+
+/** Find the first day the worker can send a new reminder. */
+export function nextPlannedReminder(
+  items: RenewalItem[],
+  rows: ReminderRow[],
+  settings: RenewalSettings,
+  now: Date,
+): { date: string; items: RenewalItem[] } | null {
+  if (!settings.enabled || !items.some((item) => item.reminderEnabled)) return null;
+
+  const today = romeDateKey(now);
+  const retryByDay = new Map<string, RenewalItem[]>();
+  for (const row of rows) {
+    if (row.status !== "errore" || row.attempts >= MAX_ATTEMPTS) continue;
+
+    const retryAt = (row.sentAt ?? row.createdAt).getTime() + HOUR_MS;
+    const date = romeDateKey(new Date(Math.max(now.getTime(), retryAt)));
+    if (date > row.dueDate) continue;
+    const active = matchingItems(items, row).filter((item) => item.reminderEnabled);
+    if (active.length) retryByDay.set(date, [...(retryByDay.get(date) ?? []), ...active]);
+  }
+
+  // A tick can still run later today, including when today's send hour has yet to start.
+  for (let offset = 0; offset <= 120; offset++) {
+    const date = addDaysKey(today, offset);
+    const groups = planReminders(items, rows, settings, date);
+    const pending = groups.flatMap((group) => unclaimedItems(group, rows));
+    const scheduled = new Map([...pending, ...(retryByDay.get(date) ?? [])].map((item) => [itemKey(item), item]));
+    if (scheduled.size) return { date, items: [...scheduled.values()] };
+  }
+  return null;
+}
+
+type TemplateItem = Pick<RenewalItem, "label" | "amountCents">;
+
+export function reminderTemplateVars(
+  items: readonly TemplateItem[],
+  context: { customerLabel: string; company: string; todayKey: string; dueDate: string },
+): Record<string, string> {
+  const amounts = items.flatMap((item) => item.amountCents === null ? [] : [item.amountCents]);
+  return {
+    cliente: context.customerLabel,
+    azienda: context.company,
+    scadenza: context.dueDate.split("-").reverse().join("/"),
+    giorni: String(Math.max(0, daysUntil(context.todayKey, context.dueDate))),
+    elenco: items.map(({ label, amountCents }) => `• ${label}${amountCents === null ? "" : `: ${formatEuro(amountCents)}`}`).join("\n"),
+    totale: amounts.length ? formatEuro(amounts.reduce((sum, amount) => sum + amount, 0)) : "da definire",
+  };
+}
+
+export function exampleReminderVars(company: string) {
+  return reminderTemplateVars(
+    [{ label: "Dominio esempio.it", amountCents: 2_500 }, { label: "Hosting — Piano Pro (esempio.it)", amountCents: 12_000 }],
+    { customerLabel: "Rossi S.r.l.", company, todayKey: "2026-12-02", dueDate: "2027-01-01" },
+  );
+}
+
+function sameGroup({ customerId, dueDate, leadDays }: ReminderGroupKey) {
+  return and(
+    eq(renewalReminder.customerId, customerId),
+    eq(renewalReminder.dueDate, dueDate),
+    eq(renewalReminder.leadDays, leadDays),
+  );
+}
+
+function unclaimedItems(group: ReminderGroup, rows: readonly ReminderRow[]): RenewalItem[] {
+  // Retryable rows own their items too; their next attempt must update the original row.
+  const key = groupKey(group);
+  const claimed = new Set(rows.filter((row) => groupKey(row) === key).flatMap((row) => row.items.map(itemKey)));
+  return group.items.filter((item) => !claimed.has(itemKey(item)));
+}
+
+function claimNew(db: Db, candidate: ReminderGroup, settings: RenewalSettings, now: Date) {
+  return db.transaction((tx) => {
+    const t = tx as unknown as Db;
+    const { customerId, dueDate, leadDays } = candidate;
+    const rows = t.select().from(renewalReminder).where(sameGroup(candidate)).all();
+    const current = listRenewals(t, { customerId, fromKey: dueDate, toKey: dueDate });
+    const group = planReminders(current, rows, settings, romeDateKey(now)).find((g) => g.leadDays === leadDays);
+    if (!group) return null;
+
+    // Check item overlap under the write lock even when a concurrent claim has a different itemsKey.
+    const items = unclaimedItems(group, rows);
+    if (!items.length) return null;
+    const to = items[0].customerEmail?.trim() || null;
+    const row = t.insert(renewalReminder).values({
+      id: randomUUID(),
+      customerId,
+      dueDate,
+      leadDays,
+      items: snapshotItems(items),
+      itemsKey: items.map(itemKey).sort().join(","),
+      to,
+      status: to ? "in_invio" : "non_inviata_no_email",
+      createdAt: now,
+      sentAt: to ? now : null,
+      attempts: to ? 1 : 0,
+    }).onConflictDoNothing().returning().get();
+
+    return row ? { row, customerLabel: items[0].customerLabel } : null;
+  }, { behavior: "immediate" });
+}
+
+// While pending or failed, sentAt holds the attempt timestamp. Older rows fall back to createdAt.
+const lastAttempt = sql<number>`coalesce(${renewalReminder.sentAt}, ${renewalReminder.createdAt})`;
+
+function matchingItems(items: readonly RenewalItem[], row: ReminderRow) {
+  const keys = new Set(row.items.map(itemKey));
+  return items.filter((item) => item.customerId === row.customerId && item.dueDate === row.dueDate && keys.has(itemKey(item)));
+}
+
+const SUPERSEDED = "Non reinviato: è già partito, o partirà, il promemoria della scadenza successiva";
+
+function claimRetry(db: Db, id: string, now: Date, manual: boolean, settings: RenewalSettings) {
+  return db.transaction((tx) => {
+    const t = tx as unknown as Db;
+    const cutoff = now.getTime() - HOUR_MS;
+    const allowed = manual
+      ? sql`${renewalReminder.status} in ('errore', 'non_inviata_no_email')`
+      : and(eq(renewalReminder.status, "errore"), lt(renewalReminder.attempts, MAX_ATTEMPTS), lte(lastAttempt, cutoff));
+    const where = and(eq(renewalReminder.id, id), allowed);
+    const row = t.select().from(renewalReminder).where(where).get();
+    if (!row) {
+      if (manual) throw new UserError("Questo promemoria non può essere inviato di nuovo");
+      return null;
+    }
+
+    const { customerId, dueDate } = row;
+    if (!manual && dueDate < romeDateKey(now)) return null;
+
+    const current = listRenewals(t, { customerId, fromKey: dueDate, toKey: dueDate });
+    const today = romeDateKey(now);
+    const enabled = matchingItems(current, row).filter((item) => manual || item.reminderEnabled);
+    // An automatic retry only carries the items still at its stage: those that moved on to a
+    // nearer stage get that stage's own reminder, never a second email in the same run.
+    const items = manual ? enabled : enabled.filter((item) => currentStage(item, settings, today) === row.leadDays);
+    if (!items.length) {
+      if (manual) throw new UserError(NO_ITEMS);
+      if (enabled.length) {
+        t.update(renewalReminder).set({ attempts: MAX_ATTEMPTS, error: SUPERSEDED })
+          .where(and(where, eq(renewalReminder.attempts, row.attempts))).run();
+      }
+      return null;
+    }
+
+    const to = items[0].customerEmail?.trim() || null;
+    if (manual && !to) throw new UserError(NO_EMAIL);
+    const claimed = t.update(renewalReminder).set({
+      to,
+      items: snapshotItems(items),
+      status: to ? "in_invio" : "non_inviata_no_email",
+      attempts: row.attempts + (to ? 1 : 0),
+      sentAt: to ? now : null,
+      error: null,
+    }).where(and(where, eq(renewalReminder.attempts, row.attempts))).returning().get();
+
+    return claimed ? { row: claimed, customerLabel: items[0].customerLabel } : null;
+  }, { behavior: "immediate" });
+}
+
+async function deliver(
+  db: Db,
+  deps: Deps,
+  { renewals, company }: Settings,
+  { row, customerLabel }: { row: ReminderRow; customerLabel: string },
+): Promise<{ outcome: keyof ReminderRunResult; error?: string }> {
+  if (!row.to) return { outcome: "noEmail" };
+
+  const vars = reminderTemplateVars(row.items, {
+    customerLabel, company: company.name, todayKey: romeDateKey(deps.now()), dueDate: row.dueDate,
+  });
+  const copy = company.email.trim();
+  const bcc = renewals.bccCompany && copy && copy.toLowerCase() !== row.to.toLowerCase() ? copy : undefined;
+  let error: string | null = null;
+  try {
+    await sendCustomerEmail(deps, {
+      to: row.to,
+      ...renewalEmail(renewals, vars),
+      brand: brandFromSettings({ company }),
+      ...(bcc ? { bcc } : {}),
+    });
+  } catch (e) {
+    console.error(`[renewal-reminders] ${row.id}`, e);
+    error = e instanceof Error && e.message === SMTP_MISSING ? SMTP_MISSING : SEND_FAILED;
+  }
+  // An expired claim may have been cleared by another process during the send.
+  db.update(renewalReminder).set({ status: error ? "errore" : "inviata", error, sentAt: deps.now() })
+    .where(and(
+      eq(renewalReminder.id, row.id),
+      eq(renewalReminder.status, "in_invio"),
+      eq(renewalReminder.attempts, row.attempts),
+      row.sentAt ? eq(renewalReminder.sentAt, row.sentAt) : undefined,
+    )).run();
+  return error ? { outcome: "failed", error } : { outcome: "sent" };
+}
+
+/** Worker step: sends today's due renewal reminders (idempotent; no-op before sendHour Rome time). */
+export async function runRenewalReminders(db: Db, deps: Deps): Promise<ReminderRunResult> {
+  const settings = getSettings(db);
+  const { renewals } = settings;
+  const now = deps.now();
+  const result = { sent: 0, failed: 0, noEmail: 0 };
+  if (!renewals.enabled || romeParts(now).hour < renewals.sendHour) return result;
+
+  const cutoff = now.getTime() - HOUR_MS;
+  const fromKey = romeDateKey(now);
+  const toKey = addDaysKey(fromKey, Math.max(...renewals.leadDays));
+  result.failed += Number(db.update(renewalReminder)
+    .set({ status: "errore", attempts: MAX_ATTEMPTS, error: INTERRUPTED })
+    .where(and(eq(renewalReminder.status, "in_invio"), lt(lastAttempt, cutoff))).run().changes);
+
+  const retries = db.select({ id: renewalReminder.id }).from(renewalReminder).where(and(
+    eq(renewalReminder.status, "errore"),
+    lt(renewalReminder.attempts, MAX_ATTEMPTS),
+    lte(lastAttempt, cutoff),
+    gte(renewalReminder.dueDate, fromKey),
+  )).all();
+  for (const { id } of retries) {
+    const claim = claimRetry(db, id, deps.now(), false, renewals);
+    if (claim) result[(await deliver(db, deps, settings, claim)).outcome]++;
+  }
+
+  const rows = db.select().from(renewalReminder)
+    .where(and(gte(renewalReminder.dueDate, fromKey), lte(renewalReminder.dueDate, toKey))).all();
+  const groups = planReminders(listRenewals(db, { fromKey, toKey }), rows, renewals, fromKey);
+  for (const group of groups) {
+    if (!unclaimedItems(group, rows).length) continue;
+    const claim = claimNew(db, group, renewals, deps.now());
+    if (claim) result[(await deliver(db, deps, settings, claim)).outcome]++;
+  }
+  return result;
+}
+
+export async function resendReminder(db: Db, reminderId: string, deps: Deps, byUserId: string): Promise<void> {
+  const settings = getSettings(db);
+  const claim = claimRetry(db, reminderId, deps.now(), true, settings.renewals);
+  if (!claim) throw new UserError("Questo promemoria non può essere inviato di nuovo");
+
+  const result = await deliver(db, deps, settings, claim);
+  console.info("[renewal-reminders] manual resend", { byUserId, reminderId, outcome: result.outcome });
+  if (result.error) throw new UserError(result.error);
+}

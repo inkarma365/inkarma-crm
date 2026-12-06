@@ -8,8 +8,8 @@ describe("settings", () => {
     const s = getSettings(createTestDb());
     expect(s.company.vat).toBe("02211980384");
     expect(s.staleDays).toBe(7);
-    expect(s.custodyDays).toBe(90);
-    expect(s.workCopyDays).toBe(30);
+    expect("custodyDays" in s).toBe(false);
+    expect("workCopyDays" in s).toBe(false);
   });
 
   it("deep-merges a patch without touching other fields", () => {
@@ -26,9 +26,9 @@ describe("settings", () => {
 
   it("merges nested templates and replaces primitives", () => {
     const db = createTestDb();
-    const s = updateSettings(db, { templates: { pronto: { subject: "S" } }, staleDays: 3 });
-    expect(s.templates.pronto.subject).toBe("S");
-    expect(s.templates.pronto.body.length).toBeGreaterThan(0);
+    const s = updateSettings(db, { templates: { in_sviluppo: { subject: "S" } }, staleDays: 3 });
+    expect(s.templates.in_sviluppo.subject).toBe("S");
+    expect(s.templates.in_sviluppo.body.length).toBeGreaterThan(0);
     expect(s.staleDays).toBe(3);
   });
 
@@ -49,26 +49,47 @@ describe("settings", () => {
       expect(t.body.length).toBeGreaterThan(0);
       expect(t.whatsapp.length).toBeGreaterThan(0);
     }
-    expect(templates.approvato.emailEnabled).toBe(false);
-    expect(templates.pronto.emailEnabled).toBe(true);
+    for (const k of ["analisi", "approvato", "rifiutato"] as const) expect(templates[k].emailEnabled).toBe(false);
+    for (const k of ["brief", "proposta_inviata", "in_sviluppo", "in_revisione", "online", "chiuso", "annullato"] as const) {
+      expect(templates[k].emailEnabled).toBe(true);
+    }
   });
 
   it("quote template has importo and link", () => {
     const { quoteTemplate, templates } = getSettings(createTestDb());
     expect(quoteTemplate.body).toContain("{{importo}}");
-    expect(quoteTemplate.body).toContain("{{link}}");
-    expect(templates.preventivo_inviato.body).toContain("{{importo}}");
-    expect(templates.preventivo_inviato.body).toContain("{{link}}");
+    // the link is the email button, not part of the text
+    expect(quoteTemplate.body).not.toContain("{{link}}");
+    expect(templates.proposta_inviata.body).toContain("{{importo}}");
+    expect(templates.proposta_inviata.whatsapp).toContain("{{link}}");
   });
 
-  it("draft conditions start with BOZZA and use duration placeholders", () => {
+  it("draft conditions start with BOZZA and only use the company placeholder", () => {
     const { conditions } = getSettings(createTestDb());
-    for (const c of [conditions.rd, conditions.re]) {
+    expect(Object.keys(conditions).sort()).toEqual(["mkt", "web"]);
+    for (const c of [conditions.web, conditions.mkt]) {
       expect(c.split("\n")[0]).toBe("BOZZA — testo da far verificare a un legale");
-      expect(c).toContain("{{custodyDays}}");
+      expect(c).toContain("{{ragioneSociale}}");
+      expect(c).not.toContain("{{custodyDays}}");
     }
-    expect(conditions.rd).toContain("{{workCopyDays}}");
-    expect(conditions.rd).toContain("BOZZA");
+  });
+
+  it("legacy stored keys are ignored on read, without throwing", () => {
+    const db = createTestDb();
+    const put = (key: string, value: unknown) =>
+      db.$client.prepare("INSERT INTO setting (key, value) VALUES (?, ?)").run(key, JSON.stringify(value));
+    put("custodyDays", 90);
+    put("workCopyDays", 30);
+    put("conditions", { rd: "vecchio", re: "vecchio", web: "Condizioni {{ragioneSociale}}" });
+    put("templates", { pronto: { subject: "x" }, in_diagnosi: { subject: "y" }, online: { subject: "Online" } });
+    const s = getSettings(db);
+    expect("custodyDays" in s).toBe(false);
+    expect(Object.keys(s.conditions).sort()).toEqual(["mkt", "web"]);
+    expect(s.conditions.web).toBe("Condizioni {{ragioneSociale}}");
+    expect(Object.keys(s.templates)).not.toContain("pronto");
+    expect(s.templates.online.subject).toBe("Online");
+    // a later update still works on top of the legacy row
+    expect(updateSettings(db, { staleDays: 5 }).staleDays).toBe(5);
   });
 });
 
@@ -88,31 +109,40 @@ describe("settings validation (Task 15)", () => {
 
   it("templates: unknown placeholders are rejected in Italian, known ones pass", () => {
     const db = createTestDb();
-    expect(() => updateSettings(db, { templates: { pronto: { subject: "Ciao {{nome}}" } } })).toThrow(
+    expect(() => updateSettings(db, { templates: { online: { subject: "Ciao {{nome}}" } } })).toThrow(
       "Variabile sconosciuta: {{nome}}",
     );
+    expect(() => updateSettings(db, { templates: { online: { body: "Il {{dispositivo}} è pronto" } } })).toThrow(
+      "Il segnaposto {{dispositivo}} non esiste più: usa {{progetto}}",
+    );
     expect(() => updateSettings(db, { quoteTemplate: { body: "{{ importo }} {{totale}}" } })).toThrow("{{totale}}");
-    expect(() => updateSettings(db, { templates: { pronto: { whatsapp: "{{custodyDays}}" } } })).toThrow();
+    expect(() => updateSettings(db, { templates: { online: { whatsapp: "{{custodyDays}}" } } })).toThrow();
     const s = updateSettings(db, {
-      templates: { pronto: { subject: "{{codice}} {{ cliente }}", body: "{{dispositivo}} {{link}} {{azienda}} {{importo}} {{stato}}" } },
+      templates: {
+        online: {
+          subject: "{{codice}} {{ cliente }}",
+          body: "{{progetto}} {{tipo}} {{linea}} {{link}} {{azienda}} {{importo}} {{stato}} {{consegna}}",
+        },
+      },
       quoteTemplate: { body: "{{preventivo}} {{importo}}" },
     });
-    expect(s.templates.pronto.subject).toBe("{{codice}} {{ cliente }}");
+    expect(s.templates.online.subject).toBe("{{codice}} {{ cliente }}");
   });
 
-  it("conditions: only the duration placeholders, bounded length", () => {
+  it("conditions: only {{ragioneSociale}}, bounded length", () => {
     const db = createTestDb();
-    expect(() => updateSettings(db, { conditions: { rd: "Entro {{giorni}} giorni" } })).toThrow("Variabile sconosciuta: {{giorni}}");
-    expect(() => updateSettings(db, { conditions: { re: "x".repeat(20_001) } })).toThrow();
-    expect(updateSettings(db, { conditions: { rd: "Entro {{custodyDays}} / {{workCopyDays}}" } }).conditions.rd).toContain("{{custodyDays}}");
+    expect(() => updateSettings(db, { conditions: { web: "Entro {{giorni}} giorni" } })).toThrow("Variabile sconosciuta: {{giorni}}");
+    expect(() => updateSettings(db, { conditions: { mkt: "x".repeat(20_001) } })).toThrow();
+    expect(() => updateSettings(db, { conditions: { rd: "x" } } as never)).toThrow();
+    expect(updateSettings(db, { conditions: { web: "Titolare: {{ragioneSociale}}" } }).conditions.web).toContain("{{ragioneSociale}}");
   });
 
   it("durations are bounded", () => {
     const db = createTestDb();
-    expect(() => updateSettings(db, { custodyDays: 0 })).toThrow();
-    expect(() => updateSettings(db, { custodyDays: 4000 })).toThrow();
+    expect(() => updateSettings(db, { staleDays: 0 })).toThrow();
     expect(() => updateSettings(db, { staleDays: 400 })).toThrow();
-    expect(updateSettings(db, { custodyDays: 60, workCopyDays: 15, staleDays: 5 })).toMatchObject({ custodyDays: 60, workCopyDays: 15, staleDays: 5 });
+    expect(() => updateSettings(db, { custodyDays: 60 } as never)).toThrow();
+    expect(updateSettings(db, { staleDays: 5 })).toMatchObject({ staleDays: 5 });
   });
 
   it("updateSettings is transactional: a failing key leaves every key unchanged", () => {
@@ -120,7 +150,7 @@ describe("settings validation (Task 15)", () => {
     db.$client.exec(
       "CREATE TRIGGER no_templates BEFORE INSERT ON setting WHEN NEW.key = 'templates' BEGIN SELECT RAISE(ABORT, 'boom'); END;",
     );
-    expect(() => updateSettings(db, { company: { phone: "000" }, templates: { pronto: { subject: "S" } } })).toThrow();
+    expect(() => updateSettings(db, { company: { phone: "000" }, templates: { online: { subject: "S" } } })).toThrow();
     expect(getSettings(db).company.phone).toBe("+39 351 335 7923");
   });
 });
@@ -132,12 +162,15 @@ describe("placeholders", () => {
     expect(known).toEqual([
       "cliente",
       "codice",
-      "dispositivo",
+      "progetto",
+      "tipo",
+      "linea",
       "link",
       "azienda",
       "importo",
-      "stato",
       "preventivo",
+      "stato",
+      "consegna",
     ]);
     expect(unknownPlaceholders("{{a}} {{ b }} {{a}} {{cliente}}", known)).toEqual(["a", "b"]);
     expect(unknownPlaceholders("nessuna", known)).toEqual([]);

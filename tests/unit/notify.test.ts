@@ -41,7 +41,7 @@ function fakeDeps(results: Record<string, PushResult | (() => never)> = {}) {
   return { deps, pushes, mails };
 }
 
-const payload = { userIds: ["u1"], title: "Nuova pratica RD-2026-0001", body: "HDD · Mario Rossi", url: "/pratiche/j1" };
+const payload = { userIds: ["u1"], title: "Nuovo progetto WEB-2026-0001", body: "Sito vetrina · Mario Rossi", url: "/progetti/j1" };
 
 beforeEach(() => {
   db = createTestDb();
@@ -61,8 +61,11 @@ describe("notify", () => {
     expect(mails).toHaveLength(1);
     expect(mails[0].to).toBe("u1@x.it");
     expect(mails[0].subject).toBe(payload.title);
-    expect(mails[0].text).toContain("HDD · Mario Rossi");
-    expect(mails[0].text).toContain("https://crm.example.it/pratiche/j1");
+    expect(mails[0].text).toContain("Sito vetrina · Mario Rossi");
+    expect(mails[0].text).toContain("https://crm.example.it/progetti/j1");
+    expect(mails[0].html).toContain("Apri nel CRM");
+    expect(mails[0].html).toContain('href="https://crm.example.it/progetti/j1"');
+    expect(mails[0].text).toContain("Notifica automatica del CRM inKarma");
   });
 
   it("an explicit tag replaces the url as push tag", async () => {

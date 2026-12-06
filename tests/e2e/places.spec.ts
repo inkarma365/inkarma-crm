@@ -4,8 +4,8 @@ import { ADMIN, login, uid } from "./helpers";
 // The server runs with PLACES_TRANSPORT=fake: canned addresses, no call to Google.
 test("address autocomplete: keyboard pick, verified summary, missing civico, Esc", async ({ page }) => {
   await login(page, ADMIN);
-  await page.goto("/w/rd/nuova");
-  await expect(page.getByRole("button", { name: "Salva", exact: true })).toBeEnabled({ timeout: 30_000 });
+  await page.goto("/w/web/nuova");
+  await expect(page.getByRole("button", { name: "Crea progetto", exact: true })).toBeEnabled({ timeout: 30_000 });
   const name = `Indirizzo Test ${uid()}`;
   await page.getByLabel("Cerca cliente").fill(name);
   await page.getByRole("option", { name: `Crea nuovo «${name}»` }).click();

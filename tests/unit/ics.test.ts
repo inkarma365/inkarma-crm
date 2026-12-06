@@ -8,18 +8,18 @@ const BASE = "https://crm.example.it";
 function ev(o: Partial<IcsEvent> = {}): IcsEvent {
   return {
     id: "e1",
-    title: "Ritiro",
-    kind: "ritiro",
+    title: "Consegna",
+    kind: "consegna",
     startsAt: new Date("2026-12-02T09:00:00Z"),
     endsAt: new Date("2026-12-02T09:30:00Z"),
     allDay: false,
-    workspace: "rd",
-    job: { id: "j1", code: "RD-2026-0001" },
+    workspace: "web",
+    job: { id: "j1", code: "WEB-2026-0001" },
     ...o,
   };
 }
 
-const ics = (events: IcsEvent[]) => buildIcs(events, "Dataflow CRM", { baseUrl: BASE, now: NOW });
+const ics = (events: IcsEvent[]) => buildIcs(events, "inKarma CRM", { baseUrl: BASE, now: NOW });
 /** Unfolded content lines (RFC 5545 §3.1). */
 const lines = (s: string) => s.replace(/\r\n[ \t]/g, "").split("\r\n");
 
@@ -43,7 +43,7 @@ describe("buildIcs", () => {
     const l = lines(out);
     expect(l).toContain("VERSION:2.0");
     expect(l.some((x) => x.startsWith("PRODID:"))).toBe(true);
-    expect(l).toContain("X-WR-CALNAME:Dataflow CRM");
+    expect(l).toContain("X-WR-CALNAME:inKarma CRM");
     expect(l.filter((x) => x === "BEGIN:VEVENT")).toHaveLength(1);
   });
 
@@ -65,30 +65,30 @@ describe("buildIcs", () => {
   });
 
   it("escapes commas, semicolons, backslashes and newlines in text", () => {
-    const l = lines(ics([ev({ title: "Ritiro, urgente; porta\\cavo\nseconda riga" })]));
-    expect(l).toContain("SUMMARY:[RD] Ritiro\\, urgente\\; porta\\\\cavo\\nseconda riga · RD-2026-0001");
+    const l = lines(ics([ev({ title: "Consegna, urgente; porta\\cavo\nseconda riga" })]));
+    expect(l).toContain("SUMMARY:[WEB] Consegna\\, urgente\\; porta\\\\cavo\\nseconda riga · WEB-2026-0001");
     expect(escapeIcsText("a,b;c\r\nd")).toBe("a\\,b\\;c\\nd");
   });
 
   it("UID, SUMMARY prefix per workspace, URL to the job", () => {
     const out = ics([
       ev(),
-      ev({ id: "e2", workspace: "re", job: null, title: "Consegna scheda" }),
+      ev({ id: "e2", workspace: "mkt", job: null, title: "Consegna sito" }),
       ev({ id: "e3", workspace: null, job: null, title: "Riunione" }),
     ]);
     const l = lines(out);
     expect(l).toContain("UID:e1@inkarma-crm");
-    expect(l).toContain("SUMMARY:[RD] Ritiro · RD-2026-0001");
-    expect(l).toContain(`URL:${BASE}/pratiche/j1`);
-    expect(l).toContain("SUMMARY:[RE] Consegna scheda");
+    expect(l).toContain("SUMMARY:[WEB] Consegna · WEB-2026-0001");
+    expect(l).toContain(`URL:${BASE}/progetti/j1`);
+    expect(l).toContain("SUMMARY:[MKT] Consegna sito");
     expect(l).toContain("SUMMARY:Riunione");
     // events without a job link to their day in the CRM calendar
     expect(l).toContain(`URL:${BASE}/calendario?d=2026-12-02`);
   });
 
   it("does not repeat the code when the title already has it", () => {
-    const l = lines(ics([ev({ title: "Ritiro RD-2026-0001" })]));
-    expect(l).toContain("SUMMARY:[RD] Ritiro RD-2026-0001");
+    const l = lines(ics([ev({ title: "Consegna WEB-2026-0001" })]));
+    expect(l).toContain("SUMMARY:[WEB] Consegna WEB-2026-0001");
   });
 
   it("no line exceeds 75 octets, multi-byte characters are never split", () => {
@@ -96,7 +96,7 @@ describe("buildIcs", () => {
     const out = ics([ev({ title })]);
     for (const line of out.split("\r\n")) expect(Buffer.byteLength(line, "utf8")).toBeLessThanOrEqual(75);
     expect(out).not.toContain("�");
-    expect(lines(out)).toContain(`SUMMARY:[RD] ${title} · RD-2026-0001`);
+    expect(lines(out)).toContain(`SUMMARY:[WEB] ${title} · WEB-2026-0001`);
   });
 
   it("foldIcsLine folds at 75 octets with a leading space", () => {

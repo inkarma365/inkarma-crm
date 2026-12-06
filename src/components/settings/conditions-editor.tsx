@@ -17,43 +17,34 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { FieldError } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { WORKSPACES, type Workspace } from "@/domain/catalog";
-import {
-  CONDITION_KEYS,
-  CONDITION_VARS,
-  CONDITIONS_MAX,
-  DAYS_LIMITS,
-  daysField,
-  placeholderError,
-} from "@/domain/settings-validation";
+import { CONDITION_KEYS, CONDITION_VARS, CONDITIONS_MAX, placeholderError } from "@/domain/settings-validation";
 import { cn } from "@/lib/utils";
 import { insertPlaceholder, PlaceholderChips, PlaceholderWarning } from "./placeholders";
 import { SaveBar } from "./save-bar";
 import { SettingsCard } from "./section";
 
-export type ConditionsValues = { rd: string; re: string; custodyDays: number; workCopyDays: number };
-type Form = { rd: string; re: string; custodyDays: string; workCopyDays: string };
+export type ConditionsValues = { web: string; mkt: string };
+type Form = ConditionsValues;
 
 const PREVIEW_URL = "/impostazioni/condizioni/anteprima";
-const WS: Workspace[] = ["rd", "re"];
+const WS: Workspace[] = ["web", "mkt"];
 // "always": engines disagree on grouping four digits in it-IT, so server and browser would differ
 const nf = new Intl.NumberFormat("it-IT", { useGrouping: "always" });
-const toForm = (v: ConditionsValues): Form => ({ ...v, custodyDays: String(v.custodyDays), workCopyDays: String(v.workCopyDays) });
 
-/** Settings → Condizioni: RD/RE texts printed on the receipt, durations, PDF preview of the unsaved text. */
-export function ConditionsEditor({ initial, defaults }: { initial: ConditionsValues; defaults: { rd: string; re: string } }) {
-  const [saved, setSaved] = useState(() => toForm(initial));
+/** Settings → Condizioni: the web / marketing terms printed on the project sheet, PDF preview of the unsaved text. */
+export function ConditionsEditor({ initial, defaults }: { initial: ConditionsValues; defaults: ConditionsValues }) {
+  const [saved, setSaved] = useState<Form>(initial);
   const [form, setForm] = useState(saved);
   const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({});
   const [pending, start] = useTransition();
   const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(saved), [form, saved]);
-  const refs = { rd: useRef<HTMLTextAreaElement>(null), re: useRef<HTMLTextAreaElement>(null) };
+  const refs = { web: useRef<HTMLTextAreaElement>(null), mkt: useRef<HTMLTextAreaElement>(null) };
   const previewForm = useRef<HTMLFormElement>(null);
-  const [previewWs, setPreviewWs] = useState<Workspace>("rd");
+  const [previewWs, setPreviewWs] = useState<Workspace>("web");
 
   const set = (k: keyof Form, v: string) => {
     setForm((f) => ({ ...f, [k]: v }));
@@ -66,14 +57,8 @@ export function ConditionsEditor({ initial, defaults }: { initial: ConditionsVal
       const msg = form[ws].length > CONDITIONS_MAX ? `Testo troppo lungo (massimo ${nf.format(CONDITIONS_MAX)} caratteri)` : placeholderError(form[ws], CONDITION_KEYS);
       if (msg) next[ws] = msg;
     }
-    const days = { custodyDays: 0, workCopyDays: 0 };
-    for (const k of ["custodyDays", "workCopyDays"] as const) {
-      const r = daysField(k).safeParse(form[k].trim() === "" ? NaN : Number(form[k]));
-      if (r.success) days[k] = r.data;
-      else next[k] = r.error.issues[0].message;
-    }
     setErrors(next);
-    return Object.keys(next).length ? null : { rd: form.rd, re: form.re, ...days };
+    return Object.keys(next).length ? null : { web: form.web, mkt: form.mkt };
   }
 
   function onSave() {
@@ -83,14 +68,13 @@ export function ConditionsEditor({ initial, defaults }: { initial: ConditionsVal
       return;
     }
     start(async () => {
-      const r = await saveConditionsAction({ conditions: { rd: v.rd, re: v.re }, custodyDays: v.custodyDays, workCopyDays: v.workCopyDays });
+      const r = await saveConditionsAction({ conditions: { web: v.web, mkt: v.mkt } });
       if (!r.ok) {
         toast.error(r.error);
         return;
       }
-      const f = toForm(v);
-      setSaved(f);
-      setForm(f);
+      setSaved(v);
+      setForm(v);
       toast.success("Condizioni salvate");
     });
   }
@@ -108,43 +92,6 @@ export function ConditionsEditor({ initial, defaults }: { initial: ConditionsVal
 
   return (
     <div className="space-y-6">
-      <SettingsCard
-        id="condizioni-durate"
-        title="Durate"
-        description={
-          <>
-            Usate nel testo come <code className="font-mono text-xs">{"{{custodyDays}}"}</code> e{" "}
-            <code className="font-mono text-xs">{"{{workCopyDays}}"}</code>.
-          </>
-        }
-      >
-        <div className="grid gap-5 sm:grid-cols-2">
-          {CONDITION_VARS.map((v) => (
-            <Field key={v.key} data-invalid={!!errors[v.key]}>
-              <FieldLabel htmlFor={`cond-${v.key}`}>{v.label}</FieldLabel>
-              <Input
-                id={`cond-${v.key}`}
-                className="h-11 md:h-9"
-                type="number"
-                inputMode="numeric"
-                min={DAYS_LIMITS[v.key].min}
-                max={DAYS_LIMITS[v.key].max}
-                value={form[v.key]}
-                aria-invalid={!!errors[v.key]}
-                onChange={(e) => set(v.key, e.target.value)}
-              />
-              {errors[v.key] ? (
-                <FieldError>{errors[v.key]}</FieldError>
-              ) : (
-                <FieldDescription>
-                  {v.key === "custodyDays" ? "Entro quanti giorni il cliente deve ritirare" : "Dopo quanti giorni dalla riconsegna si cancella la copia (RD)"}
-                </FieldDescription>
-              )}
-            </Field>
-          ))}
-        </div>
-      </SettingsCard>
-
       {WS.map((ws) => {
         const label = WORKSPACES[ws].label;
         const len = form[ws].length;
@@ -153,7 +100,7 @@ export function ConditionsEditor({ initial, defaults }: { initial: ConditionsVal
             key={ws}
             id={`condizioni-${ws}`}
             title={label}
-            description="Stampate sulla ricevuta di presa in carico di questo workspace."
+            description="Stampate sulla scheda progetto di questa linea di lavoro."
           >
             <div className="space-y-3">
               <Label htmlFor={`cond-${ws}`} className="sr-only">
@@ -225,8 +172,6 @@ export function ConditionsEditor({ initial, defaults }: { initial: ConditionsVal
       >
         <input type="hidden" name="workspace" value={previewWs} readOnly />
         <input type="hidden" name="text" value={form[previewWs]} readOnly />
-        <input type="hidden" name="custodyDays" value={form.custodyDays} readOnly />
-        <input type="hidden" name="workCopyDays" value={form.workCopyDays} readOnly />
       </form>
 
       <SaveBar dirty={dirty} pending={pending} onSave={onSave} onReset={() => {

@@ -1,5 +1,6 @@
 "use server";
 
+import { projectHref } from "@/domain/paths";
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import { getDb } from "@/db/client";
@@ -31,7 +32,7 @@ function fail(e: unknown, context: string): Fail {
 function revalidate(jobId: string | null) {
   revalidatePath("/calendario");
   revalidatePath("/"); // home: today's appointments
-  if (jobId) revalidatePath(`/pratiche/${jobId}`);
+  if (jobId) revalidatePath(projectHref(jobId));
 }
 
 const done = (e: CalendarEvent, date: string): EventActionResult => ({ ok: true, id: e.id, date });

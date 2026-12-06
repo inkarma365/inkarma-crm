@@ -51,7 +51,10 @@ function dataDirError(raw: string): string | null {
  * - BETTER_AUTH_URL: an https URL (secure session cookies; http only on localhost, for e2e);
  * - PUBLIC_BASE_URL: an https URL (http only on localhost, for the e2e production server);
  * - TRUSTED_PROXY_HOPS: when set, a whole number from 0 to 10 (see src/lib/client-ip.ts);
- * - DATA_DIR: set, an existing writable directory (a typo must not start an empty database elsewhere).
+ * - DATA_DIR: set, an existing writable directory (a typo must not start an empty database elsewhere);
+ * - HETZNER_WEBDAV_URL/USER/PASS/ROOT: all four or none (a half configuration would show "Non configurato"
+ *   with no hint why), the URL https (http only on localhost), the root a folder name that is not "/" or ".."
+ *   (the CRM never leaves it); FILES_MAX_UPLOAD_MB a positive whole number; FILES_LOCAL_ROOT absolute.
  */
 export function productionEnvErrors(env: Env): string[] {
   const errors: string[] = [];
@@ -66,7 +69,7 @@ export function productionEnvErrors(env: Env): string[] {
   else if (secret.length < 32) errors.push(`BETTER_AUTH_SECRET troppo corta (${secret.length} caratteri): ne servono almeno 32.`);
 
   const authUrl = val("BETTER_AUTH_URL");
-  if (!authUrl) errors.push("BETTER_AUTH_URL non impostato: indica l'indirizzo del CRM, ad esempio https://crm.data-flow.pro.");
+  if (!authUrl) errors.push("BETTER_AUTH_URL non impostato: indica l'indirizzo del CRM, ad esempio https://crm.inkarma.it.");
   else {
     const u = parseUrl(authUrl);
     if (!u) errors.push(`BETTER_AUTH_URL non valido: «${authUrl}» non è un indirizzo http(s).`);
@@ -94,6 +97,41 @@ export function productionEnvErrors(env: Env): string[] {
   else {
     const e = dataDirError(dataDir);
     if (e) errors.push(e);
+  }
+  errors.push(...filesEnvErrors(env));
+  return errors;
+}
+
+const HETZNER_VARS = ["HETZNER_WEBDAV_URL", "HETZNER_WEBDAV_USER", "HETZNER_WEBDAV_PASS", "HETZNER_WEBDAV_ROOT"] as const;
+
+/** Problems with the file-archive variables (messages name variables, never values). */
+function filesEnvErrors(env: Env): string[] {
+  const errors: string[] = [];
+  const val = (k: string) => env[k]?.trim() || "";
+
+  const set = HETZNER_VARS.filter((k) => val(k));
+  if (set.length > 0 && set.length < HETZNER_VARS.length) {
+    const missing = HETZNER_VARS.filter((k) => !val(k));
+    errors.push(`Hetzner Storage Box configurato a metà: manca ${missing.join(", ")}. Imposta tutte e quattro le variabili HETZNER_WEBDAV_* oppure nessuna.`);
+  }
+  const url = val("HETZNER_WEBDAV_URL");
+  if (url) {
+    const u = parseUrl(url);
+    if (!u || (u.protocol !== "https:" && !LOOPBACK.has(u.hostname))) {
+      errors.push("HETZNER_WEBDAV_URL non valido: deve essere un indirizzo https (le credenziali viaggiano in ogni richiesta).");
+    }
+  }
+  const root = val("HETZNER_WEBDAV_ROOT");
+  if (root && (root.split("/").every((s) => s === "" || s === ".") || root.split("/").includes(".."))) {
+    errors.push("HETZNER_WEBDAV_ROOT non valida: indica una cartella del box (ad esempio /crm-file), non la cartella principale e senza «..».");
+  }
+  const max = val("FILES_MAX_UPLOAD_MB");
+  if (max && !(/^\d+$/.test(max) && Number(max) >= 1)) {
+    errors.push(`FILES_MAX_UPLOAD_MB non valido: «${max}» deve essere un numero intero di megabyte, almeno 1.`);
+  }
+  const local = val("FILES_LOCAL_ROOT");
+  if (local && !path.isAbsolute(local)) {
+    errors.push("FILES_LOCAL_ROOT non valido: deve essere un percorso assoluto (la cartella dei file sul server).");
   }
   return errors;
 }

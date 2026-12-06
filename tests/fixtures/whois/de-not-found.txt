@@ -1,0 +1,3 @@
+% Copyright (c) DENIC eG
+Domain: beispiel.de
+Status: free

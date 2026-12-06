@@ -5,11 +5,11 @@ import { ADMIN, createJobViaIntake, login, uid, type Created } from "./helpers";
 
 async function openJob(page: Page, job: Created) {
   await page.goto(job.url);
-  await expect(page.getByRole("heading", { level: 1, name: job.code })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: job.title })).toBeVisible();
   await expect(page.locator("[data-hydrated=true]").first()).toBeAttached({ timeout: 30_000 });
 }
 
-const header = (page: Page) => page.getByRole("region", { name: "Intestazione pratica" });
+const header = (page: Page) => page.getByRole("region", { name: "Intestazione progetto" });
 const timeline = (page: Page) => page.getByRole("list", { name: "Cronologia" });
 
 test("Modifica cliente from the job header: new email, tax code, privacy consent", async ({ page }) => {
@@ -55,7 +55,7 @@ test("Modifica cliente from the job header: new email, tax code, privacy consent
   await expect(page.getByText("Consenso non registrato")).toBeVisible();
 });
 
-test("Modifica pratica: urgency and description, noted in the timeline; a stale dialog merges and retries", async ({ page, browser }) => {
+test("Modifica progetto: urgency and brief, noted in the timeline; a stale dialog merges and retries", async ({ page, browser }) => {
   test.slow();
   await login(page, ADMIN);
   const job = await createJobViaIntake(page);
@@ -65,32 +65,56 @@ test("Modifica pratica: urgency and description, noted in the timeline; a stale 
   const other = await browser.newPage();
   await login(other, ADMIN);
   await openJob(other, job);
-  await other.getByRole("button", { name: "Modifica pratica" }).click();
-  const stale = other.getByRole("dialog", { name: "Modifica pratica" });
+  await other.getByRole("button", { name: "Modifica progetto" }).click();
+  const stale = other.getByRole("dialog", { name: "Modifica progetto" });
   await expect(stale).toBeVisible();
 
-  await page.getByRole("button", { name: "Modifica pratica" }).click();
-  const dialog = page.getByRole("dialog", { name: "Modifica pratica" });
-  await dialog.getByRole("radio", { name: "Emergenza" }).click();
-  await dialog.getByLabel("Descrizione del problema").fill("Il disco ticchetta, caduto dalla scrivania");
-  await dialog.getByLabel("Accessori").fill("Cavo USB");
+  await page.getByRole("button", { name: "Modifica progetto" }).click();
+  const dialog = page.getByRole("dialog", { name: "Modifica progetto" });
+  await dialog.getByRole("radio", { name: "Urgente" }).click();
+  await dialog.getByLabel("Brief").fill("Sito vetrina con catalogo, modulo contatti e blog");
   await dialog.getByRole("button", { name: "Salva modifiche" }).click();
   await expect(dialog).toBeHidden({ timeout: 20_000 });
-  await expect(header(page)).toContainText("Emergenza");
-  await expect(timeline(page).getByText("Urgenza: Standard → Emergenza")).toBeVisible();
-  await expect(timeline(page).getByText(/Aggiornati: descrizione, accessori/)).toBeVisible();
-  await expect(page.getByText("caduto dalla scrivania")).toBeVisible();
+  await expect(header(page)).toContainText("Urgente");
+  await expect(timeline(page).getByText("Urgenza: Normale → Urgente")).toBeVisible();
+  await expect(timeline(page).getByText(/Aggiornati: brief/)).toBeVisible();
+  await expect(page.getByText("catalogo, modulo contatti e blog")).toBeVisible();
 
-  await stale.getByLabel("Accessori").fill("Alimentatore");
+  await stale.getByLabel("Consegna prevista").fill("2099-12-31");
   await stale.getByRole("button", { name: "Salva modifiche" }).click();
-  await expect(stale.getByRole("alert")).toContainText("La pratica è stata aggiornata da un altro utente");
-  // the second tab keeps its own edit (accessories) and takes the first tab's (urgency, description)
+  await expect(stale.getByRole("alert")).toContainText("Il progetto è stato aggiornato da un altro utente");
+  // the second tab keeps its own edit (delivery date) and takes the first tab's (urgency, brief)
   await stale.getByRole("button", { name: "Aggiorna e riprova" }).click();
   await expect(stale).toBeHidden({ timeout: 20_000 });
-  await expect(header(other)).toContainText("Emergenza");
-  await expect(other.getByText("caduto dalla scrivania")).toBeVisible();
-  await expect(timeline(other).getByText("Aggiornati: accessori")).toBeVisible();
+  await expect(header(other)).toContainText("Urgente");
+  await expect(other.getByText("catalogo, modulo contatti e blog")).toBeVisible();
+  await expect(timeline(other).getByText(/Consegna prevista: — → 31\/12\/2099/)).toBeVisible();
+  await expect(other.getByTestId("job-deadline")).toContainText("2099");
   await other.close();
+});
+
+test("Modifica progetto: title and type are changed and noted in the timeline", async ({ page }) => {
+  test.slow();
+  await login(page, ADMIN);
+  const job = await createJobViaIntake(page); // type "Sito vetrina"
+  await openJob(page, job);
+  const title = `Nuovo titolo ${uid()}`;
+  await page.getByRole("button", { name: "Modifica progetto" }).click();
+  const dialog = page.getByRole("dialog", { name: "Modifica progetto" });
+  await dialog.getByLabel("Titolo").fill(title);
+  await dialog.getByRole("radio", { name: "E-commerce" }).click();
+  await dialog.getByRole("button", { name: "Salva modifiche" }).click();
+  await expect(dialog).toBeHidden({ timeout: 20_000 });
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+  await expect(header(page)).toContainText("E-commerce");
+  await expect(timeline(page).getByText(`Titolo: ${job.title} → ${title}`)).toBeVisible();
+  await expect(timeline(page).getByText("Tipo: Sito vetrina → E-commerce")).toBeVisible();
+
+  // an empty title is refused in the dialog
+  await page.getByRole("button", { name: "Modifica progetto" }).click();
+  await dialog.getByLabel("Titolo").fill("");
+  await dialog.getByRole("button", { name: "Salva modifiche" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Scrivi il nome del progetto");
 });
 
 test("Assegnatari: add and remove; the last one cannot be removed", async ({ page }) => {
@@ -109,7 +133,7 @@ test("Assegnatari: add and remove; the last one cannot be removed", async ({ pag
   }
   await ensureAssigned("Operatore Test");
   await ensureAssigned("Admin Test");
-  // other specs leave more active users, and a new job goes to all of them: keep just these two
+  // other specs leave more active users, and a new project goes to all of them: keep just these two
   const others = list.getByRole("button", { name: /^Rimuovi (?!(Admin|Operatore) Test$)/ });
   for (let left = await others.count(); left > 0; left--) {
     await others.first().click();
@@ -132,7 +156,7 @@ test("Assegnatari: add and remove; the last one cannot be removed", async ({ pag
   await add.click();
   await page.getByRole("menuitem", { name: "Admin Test" }).click();
   await expect(list.getByText("Admin Test", { exact: true })).toBeVisible();
-  await expect(timeline(page).getByText("Assegnata a Admin Test").first()).toBeVisible();
+  await expect(timeline(page).getByText("Assegnato a Admin Test").first()).toBeVisible();
 });
 
 test("public POST cap: an oversized action POST to /firma/x.png gets 413 (no proxy bypass)", async ({ request }) => {
@@ -143,46 +167,17 @@ test("public POST cap: an oversized action POST to /firma/x.png gets 413 (no pro
   }
 });
 
-test("RD password: replaced write-only from Modifica pratica, then removed; never shown in the dialog", async ({ page }) => {
-  test.slow();
-  await login(page, ADMIN);
-  const job = await createJobViaIntake(page); // RD password "pin-4321"
-  await openJob(page, job);
-  await page.getByRole("button", { name: "Modifica pratica" }).click();
-  const dialog = page.getByRole("dialog", { name: "Modifica pratica" });
-  const field = dialog.getByLabel("Nuova password del supporto");
-  await expect(field).toHaveValue(""); // the stored value is never filled in
-  expect(await dialog.innerHTML()).not.toContain("pin-4321");
-  await field.fill("Chiave-Nuova-42");
-  await dialog.getByRole("button", { name: "Salva modifiche" }).click();
-  await expect(dialog).toBeHidden({ timeout: 20_000 });
-  await expect(timeline(page).getByText("Password del supporto aggiornata")).toBeVisible();
-  await expect(timeline(page)).not.toContainText("Chiave-Nuova-42");
-
-  await page.getByRole("button", { name: "Mostra password" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Mostra" }).click();
-  await expect(page.getByTestId("secret-value")).toHaveText("Chiave-Nuova-42");
-
-  await page.getByRole("button", { name: "Modifica pratica" }).click();
-  await dialog.getByLabel("Rimuovi password").click();
-  await expect(dialog.getByLabel("Nuova password del supporto")).toBeDisabled();
-  await dialog.getByRole("button", { name: "Salva modifiche" }).click();
-  await expect(dialog).toBeHidden({ timeout: 20_000 });
-  await expect(timeline(page).getByText("Password del supporto rimossa")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Mostra password" })).toHaveCount(0);
-});
-
-test("closed job: no Modifica pratica, assignees read-only", async ({ page }) => {
+test("closed project: no Modifica progetto, assignees read-only", async ({ page }) => {
   test.slow();
   await login(page, ADMIN);
   const job = await createJobViaIntake(page);
   await openJob(page, job);
   await header(page).getByRole("button", { name: "Cambia stato" }).click();
-  await page.getByRole("menuitem", { name: "Annullato" }).click();
+  await page.getByRole("menuitem", { name: "Annullato", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Conferma" }).click();
   await expect(page.getByTestId("job-status")).toHaveText("Annullato");
-  await expect(page.getByRole("button", { name: "Modifica pratica" })).toHaveCount(0);
-  await expect(page.getByText("Pratica chiusa: gli assegnatari non si modificano.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Modifica progetto" })).toHaveCount(0);
+  await expect(page.getByText("Progetto chiuso: gli assegnatari non si modificano.")).toBeVisible();
   await expect(page.getByRole("list", { name: "Assegnatari" }).getByRole("button")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^(Aggiungi|Tutti già assegnati)$/ })).toHaveCount(0);
 });

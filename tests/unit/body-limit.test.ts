@@ -24,7 +24,7 @@ function streamed(chunks: string[]): Request {
 describe("readLimitedFormData", () => {
   it("parses a multipart form under the limit", async () => {
     const fd = new FormData();
-    fd.set("workspace", "rd");
+    fd.set("workspace", "web");
     fd.set("text", "Perché è così\r\nseconda riga");
     const r = await readLimitedFormData(new Request(URL_, { method: "POST", body: fd }), 64 * 1024);
     expect(r.ok).toBe(true);
@@ -35,11 +35,11 @@ describe("readLimitedFormData", () => {
     const r = await readLimitedFormData(
       new Request(URL_, {
         method: "POST",
-        body: new URLSearchParams({ workspace: "re", text: "ciao" }),
+        body: new URLSearchParams({ workspace: "mkt", text: "ciao" }),
       }),
       1024,
     );
-    expect(r.ok && r.data.get("workspace")).toBe("re");
+    expect(r.ok && r.data.get("workspace")).toBe("mkt");
   });
 
   it("refuses a declared Content-Length over the limit without reading the body", async () => {

@@ -16,10 +16,10 @@ import { SidebarMenuButton } from "@/components/ui/sidebar";
 import { WORKSPACES, type Workspace } from "@/domain/catalog";
 import { WS_DOT } from "./nav-items";
 
-const LABEL = "Nuova presa in carico";
+const LABEL = "Nuovo progetto";
 const WS_KEYS = Object.keys(WORKSPACES) as Workspace[];
 
-/** Desktop: primary button at the top of the sidebar, opens a small workspace menu. */
+/** Desktop: primary button at the top of the sidebar, opens a small work-line menu. */
 export function NewIntakeSidebarButton() {
   return (
     <DropdownMenu>
@@ -33,7 +33,7 @@ export function NewIntakeSidebarButton() {
         </SidebarMenuButton>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="start" className="min-w-52">
-        <DropdownMenuLabel className="text-xs text-muted-foreground">Dove?</DropdownMenuLabel>
+        <DropdownMenuLabel className="text-xs text-muted-foreground">Quale linea?</DropdownMenuLabel>
         {WS_KEYS.map((ws) => (
           <DropdownMenuItem key={ws} asChild>
             <Link href={`/w/${ws}/nuova`}>
@@ -64,7 +64,7 @@ export function NewIntakeFab() {
         <SheetContent side="bottom" className="gap-0 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <SheetHeader>
             <SheetTitle>{LABEL}</SheetTitle>
-            <SheetDescription>Scegli dove registrarla.</SheetDescription>
+            <SheetDescription>Scegli la linea di lavoro.</SheetDescription>
           </SheetHeader>
           <div className="grid gap-2 px-4 pb-2">
             {WS_KEYS.map((ws) => (

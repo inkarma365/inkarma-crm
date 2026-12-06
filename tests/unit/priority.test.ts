@@ -9,15 +9,15 @@ function job(o: Partial<TodoJob> = {}): TodoJob {
   return {
     kind: "job",
     id: `j${seq}`,
-    code: `RD-2026-${String(seq).padStart(4, "0")}`,
-    workspace: "rd",
-    status: "in_diagnosi",
+    code: `WEB-2026-${String(seq).padStart(4, "0")}`,
+    workspace: "web",
+    status: "in_sviluppo",
     urgency: "standard",
     statusChangedAt: NOW,
     dueDay: null,
     customer: "Mario R.",
-    devices: "HDD WD Blue",
-    next: "preventivo_inviato",
+    title: "Sito vetrina",
+    next: "proposta_inviata",
     openTasks: 0,
     ...o,
   };
@@ -49,13 +49,13 @@ describe("rankTodo", () => {
     const r = rankTodo([std, emg], [], NOW);
     expect(ids(r.todo)).toEqual([emg.id, std.id]);
     expect(r.todo[0].score).toBe(100);
-    expect(r.todo[0].reasons).toEqual(["Emergenza"]);
+    expect(r.todo[0].reasons).toEqual(["Urgente"]);
   });
 
   it("scores priorità +50", () => {
     const r = rankTodo([job({ urgency: "priorita" })], [], NOW);
     expect(r.todo[0].score).toBe(50);
-    expect(r.todo[0].reasons).toEqual(["Priorità"]);
+    expect(r.todo[0].reasons).toEqual(["Alta"]);
   });
 
   it("puts an overdue item before one due today, and today before tomorrow", () => {
@@ -121,18 +121,18 @@ describe("rankTodo", () => {
     expect(r.todo[0].pinId).toBeNull();
   });
 
-  it("sends preventivo_inviato and pronto jobs to waiting, longest wait first", () => {
-    const quote = job({ status: "preventivo_inviato", statusChangedAt: daysAgo(2) });
-    const ready = job({ status: "pronto", statusChangedAt: daysAgo(6), urgency: "emergenza" });
-    const work = job({ status: "in_lavorazione" });
+  it("sends proposta_inviata and in_revisione jobs to waiting, longest wait first", () => {
+    const quote = job({ status: "proposta_inviata", statusChangedAt: daysAgo(2) });
+    const ready = job({ status: "in_revisione", statusChangedAt: daysAgo(6), urgency: "emergenza" });
+    const work = job({ status: "in_sviluppo" });
     const r = rankTodo([quote, work, ready], [], NOW);
     expect(ids(r.todo)).toEqual([work.id]);
     expect(ids(r.waiting)).toEqual([ready.id, quote.id]);
-    expect(r.waiting.map((x) => x.reasons)).toEqual([["Pronto da 6 gg"], ["Preventivo inviato da 2 gg"]]);
+    expect(r.waiting.map((x) => x.reasons)).toEqual([["In revisione da 6 gg"], ["Proposta inviata da 2 gg"]]);
   });
 
   it("a pinned waiting job stays pinned", () => {
-    const quote = job({ status: "preventivo_inviato" });
+    const quote = job({ status: "proposta_inviata" });
     const r = rankTodo([quote], [{ id: "p", kind: "job", refId: quote.id, position: 0 }], NOW);
     expect(ids(r.pinned)).toEqual([quote.id]);
     expect(r.waiting).toEqual([]);
@@ -149,24 +149,24 @@ describe("rankTodo", () => {
   });
 
   it("a task linked to an emergency job inherits +100", () => {
-    const t = task({ job: { id: "jx", code: "RD-2026-0099", workspace: "rd", urgency: "emergenza" }, dueDate: "2026-12-02" });
+    const t = task({ job: { id: "jx", code: "WEB-2026-0099", workspace: "web", urgency: "emergenza" }, dueDate: "2026-12-02" });
     const std = job({ dueDay: "2026-12-01", statusChangedAt: daysAgo(3) });
     const r = rankTodo([std, t], [], NOW);
     expect(ids(r.todo)).toEqual([t.id, std.id]);
     expect(r.todo[0].score).toBe(160);
-    expect(r.todo[0].reasons).toEqual(["Emergenza", "Scade oggi"]);
+    expect(r.todo[0].reasons).toEqual(["Urgente", "Scade oggi"]);
     expect(r.todo[0].urgency).toBe("emergenza");
   });
 
   it("writes the reasons in Italian, urgency first, then due date, then age", () => {
     const j = job({ urgency: "emergenza", dueDay: "2026-11-30", statusChangedAt: daysAgo(5) });
     const r = rankTodo([j], [], NOW);
-    expect(r.todo[0].reasons).toEqual(["Emergenza", "Scaduta da 2 gg", "Ferma da 5 gg"]);
+    expect(r.todo[0].reasons).toEqual(["Urgente", "Scaduta da 2 gg", "Ferma da 5 gg"]);
     expect(r.todo[0].score).toBe(100 + 80 + 10);
   });
 
   it("a task alerts only for its own due date, never for its job's emergency (one count per row)", () => {
-    const emgJob = { id: "jx", code: "RD-2026-0099", workspace: "rd" as const, urgency: "emergenza" as const };
+    const emgJob = { id: "jx", code: "WEB-2026-0099", workspace: "web" as const, urgency: "emergenza" as const };
     const r = rankTodo(
       [
         job({ id: "jx", urgency: "emergenza" }),
@@ -180,7 +180,7 @@ describe("rankTodo", () => {
     // the order still uses the inherited urgency (+100); only the badge ignores it
     expect(r.todo.find((x) => x.id === "today")).toMatchObject({ score: 160, alert: true });
     expect(r.todo.find((x) => x.id === "jx")).toMatchObject({ score: 100, alert: true });
-    expect(r.todo.find((x) => x.id === "plain")).toMatchObject({ score: 100, alert: false, reasons: ["Emergenza"] });
+    expect(r.todo.find((x) => x.id === "plain")).toMatchObject({ score: 100, alert: false, reasons: ["Urgente"] });
     expect(r.todo.find((x) => x.id === "later")).toMatchObject({ score: 100, alert: false });
     expect(badgeCount(r)).toBe(2);
   });
@@ -199,9 +199,9 @@ describe("rankTodo", () => {
   });
 
   it("waiting rows keep their due reason after the waiting one, with no score effect on the badge", () => {
-    const ready = job({ status: "pronto", dueDay: "2026-12-02", urgency: "emergenza" });
+    const ready = job({ status: "in_revisione", dueDay: "2026-12-02", urgency: "emergenza" });
     const r = rankTodo([ready], [], NOW);
-    expect(r.waiting[0].reasons).toEqual(["Pronto da oggi", "Scade oggi"]);
+    expect(r.waiting[0].reasons).toEqual(["In revisione da oggi", "Scade oggi"]);
     expect(r.waiting[0].alert).toBe(false);
     expect(badgeCount(r)).toBe(0);
   });
@@ -246,7 +246,7 @@ describe("rankTodo with the user's own order", () => {
   it("ignores saved places of items no longer in the list, and leaves pins and waiting jobs alone", () => {
     const a = job({ urgency: "emergenza" });
     const b = job();
-    const w = job({ status: "pronto" });
+    const w = job({ status: "in_revisione" });
     const gone = task();
     const r = rankTodo([a, b, w], [], NOW, order(gone, w));
     expect(ids(r.todo)).toEqual([a.id, b.id]);

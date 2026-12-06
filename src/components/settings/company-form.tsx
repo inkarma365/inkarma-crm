@@ -15,7 +15,7 @@ type Values = { company: Company; staleDays: number };
 type Errors = Partial<Record<keyof Company | "staleDays", string>>;
 
 const FIELDS: { key: keyof Company; type?: string; inputMode?: "numeric" | "email" | "tel" | "url"; hint?: string; wide?: boolean }[] = [
-  { key: "name", hint: "Come appare in email, pagine pubbliche e ricevute" },
+  { key: "name", hint: "Come appare in email, pagine pubbliche e schede progetto" },
   { key: "legalName" },
   { key: "vat", inputMode: "numeric", hint: "11 cifre, senza «IT»" },
   { key: "rea" },
@@ -26,7 +26,7 @@ const FIELDS: { key: keyof Company; type?: string; inputMode?: "numeric" | "emai
   { key: "website", type: "url", inputMode: "url", hint: "Con https://" },
 ];
 
-/** Settings → Azienda: company data (printed on receipts, emails, public pages) + stale threshold. */
+/** Settings → Azienda: company data (printed on project sheets, emails, public pages) + stale threshold. */
 export function CompanyForm({ initial }: { initial: Values }) {
   const [saved, setSaved] = useState(initial);
   const [company, setCompany] = useState(initial.company);
@@ -91,7 +91,7 @@ export function CompanyForm({ initial }: { initial: Values }) {
       <SettingsCard
         id="azienda-dati"
         title="Dati aziendali"
-        description="Compaiono sulle ricevute, nelle email ai clienti e sulle pagine pubbliche."
+        description="Compaiono sulle schede progetto, nelle email ai clienti e sulle pagine pubbliche."
       >
         <FieldGroup className="grid gap-5 sm:grid-cols-2">
           {FIELDS.map((f) => (
@@ -112,9 +112,9 @@ export function CompanyForm({ initial }: { initial: Values }) {
         </FieldGroup>
       </SettingsCard>
 
-      <SettingsCard id="azienda-pratiche" title="Pratiche" description="Quando una pratica senza movimenti viene segnalata come ferma.">
+      <SettingsCard id="azienda-progetti" title="Progetti" description="Quando un progetto senza movimenti viene segnalato come fermo.">
         <Field data-invalid={!!errors.staleDays} className="max-w-56">
-          <FieldLabel htmlFor="company-staleDays">Pratica ferma dopo (giorni)</FieldLabel>
+          <FieldLabel htmlFor="company-staleDays">Segnala i progetti fermi da (giorni)</FieldLabel>
           <Input
             id="company-staleDays"
             className="h-11 md:h-9"

@@ -129,7 +129,7 @@ const memberCols = {
  * The app runs as one Node process; the queue lives on globalThis so every bundle shares it.
  * A rejected step does not block the ones queued after it.
  */
-const LOCK = Symbol.for("dataflow.userAdminLock");
+const LOCK = Symbol.for("inkarma.userAdminLock");
 type LockHolder = { [LOCK]?: Promise<unknown> };
 
 function serialized<T>(fn: () => Promise<T>): Promise<T> {

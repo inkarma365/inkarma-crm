@@ -73,3 +73,23 @@ export function PlaceholderWarning({ text, allowed }: { text: string; allowed: r
     </p>
   );
 }
+
+/** Collapsible reference of the available `{{variables}}` with an Italian description each. */
+export function PlaceholderHelp({ vars }: { vars: readonly { key: string; label: string }[] }) {
+  return (
+    <details className="group rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+      <summary className="min-h-11 cursor-pointer list-none py-2.5 font-medium select-none md:min-h-8 md:py-1">
+        Cosa significano le variabili
+        <span className="ml-2 font-normal text-muted-foreground group-open:hidden">mostra l&apos;elenco</span>
+      </summary>
+      <dl className="grid gap-x-4 gap-y-1.5 pt-1 pb-2 sm:grid-cols-[max-content_minmax(0,1fr)]">
+        {vars.map((v) => (
+          <div key={v.key} className="contents">
+            <dt className="font-mono text-xs leading-5">{`{{${v.key}}}`}</dt>
+            <dd className="text-muted-foreground">{v.label}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}

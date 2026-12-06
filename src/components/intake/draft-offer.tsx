@@ -2,17 +2,14 @@
 
 import { History } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { deviceTypeLabel, type StoredDraft } from "@/domain/intake";
+import { projectTypeLabel } from "@/domain/catalog";
+import type { StoredDraft } from "@/domain/intake";
 import { formatDateTime } from "@/lib/format";
 
 /** "Hai una bozza non salvata": a stored intake draft, offered until the user resumes or discards it. */
 export function DraftOffer({ offer, onResume, onDiscard }: { offer: StoredDraft; onResume: () => void; onDiscard: () => void }) {
   const d = offer.draft;
-  const summary = [
-    d.customer?.name,
-    d.deviceType && deviceTypeLabel(d.deviceType),
-    d.devices.map((x) => x.serial.trim()).filter(Boolean).join(", "),
-  ]
+  const summary = [d.customer?.name, d.title.trim(), d.projectType && projectTypeLabel(d.workspace, d.projectType)]
     .filter(Boolean)
     .join(" · ");
   return (
@@ -27,12 +24,12 @@ export function DraftOffer({ offer, onResume, onDiscard }: { offer: StoredDraft;
           <p className="font-medium">Hai una bozza non salvata</p>
           <p className="text-sm text-muted-foreground">
             {offer.ignoredOnce
-              ? "Hai già salvato una pratica senza riprenderla: se ne salvi un'altra, questa bozza verrà scartata."
+              ? "Hai già creato un progetto senza riprenderla: se ne salvi un'altra, questa bozza verrà scartata."
               : "Quello che scrivi ora viene salvato a parte: la bozza resta qui finché non scegli."}
           </p>
           <p className="truncate text-sm text-muted-foreground">
             {offer.savedAt.getTime() > 0 && `${formatDateTime(offer.savedAt)} · `}
-            {summary || "Presa in carico iniziata"}
+            {summary || "Progetto iniziato"}
           </p>
         </div>
       </div>

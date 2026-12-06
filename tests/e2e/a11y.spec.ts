@@ -42,21 +42,21 @@ test("login page", async ({ page }) => {
   await check(page, "login");
 });
 
-test("operator screens: Oggi, RD list, new intake, job page, calendar", async ({ page }) => {
+test("operator screens: Oggi, web list, new project, project page, calendar", async ({ page }) => {
   test.slow();
   await login(page, ADMIN);
   await check(page, "Oggi");
   const job = await createJobViaIntake(page);
   await page.goto("/");
-  await check(page, "Oggi (with a job)");
-  await page.goto("/w/rd");
+  await check(page, "Oggi (with a project)");
+  await page.goto("/w/web");
   await expect(page.getByRole("link", { name: new RegExp(job.code) }).first()).toBeVisible();
-  await check(page, "RD list");
-  await page.goto("/w/rd/nuova");
-  await check(page, "new intake");
+  await check(page, "web list");
+  await page.goto("/w/web/nuova");
+  await check(page, "new project");
   await page.goto(job.url);
-  await expect(page.getByRole("heading", { level: 1, name: job.code })).toBeVisible();
-  await check(page, "job page");
+  await expect(page.getByRole("heading", { level: 1, name: job.title })).toBeVisible();
+  await check(page, "project page");
   for (const vista of ["agenda", "settimana", "mese"]) {
     await page.goto(`/calendario?vista=${vista}`);
     await check(page, `calendar ${vista}`);
@@ -69,7 +69,7 @@ test("customer pages: status /s/[token] and signature /firma/[token]", async ({ 
   await login(op, ADMIN);
   const job = await createJobViaIntake(op);
   await expect(op.locator("[data-hydrated=true]").first()).toBeAttached({ timeout: 30_000 });
-  await op.getByRole("region", { name: "Firma ricevuta" }).getByRole("button", { name: "Invia link per firmare" }).click();
+  await op.getByRole("region", { name: "Firma scheda progetto" }).getByRole("button", { name: "Invia link per firmare" }).click();
   const dialog = op.getByRole("dialog", { name: "Invia link per firmare" });
   await dialog.getByRole("button", { name: "Crea e invia link" }).click();
   const sign = new URL(await dialog.getByLabel("Link per la firma").inputValue()).pathname;

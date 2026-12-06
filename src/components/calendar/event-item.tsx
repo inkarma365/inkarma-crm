@@ -10,7 +10,7 @@ import { EVENT_TONE, KIND_ICON, toneOf } from "./event-style";
 /**
  * Screen-reader-only rest of an event button's name, after its visible text (the name is the
  * content, not an aria-label, so it always contains what is on screen: WCAG 2.5.3): job code (when
- * not on screen), time range (when not on screen), workspace. ", RD-2026-0001, 10:00–10:30, Recupero dati".
+ * not on screen), time range (when not on screen), workspace. ", WEB-2026-0001, 10:00–10:30, Siti ed e-commerce".
  */
 export function EventDetails({ event: e, code = true, time = true }: { event: CalendarEvent; code?: boolean; time?: boolean }) {
   const parts = [

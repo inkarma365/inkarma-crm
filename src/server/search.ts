@@ -1,12 +1,11 @@
 import { and, asc, desc, eq, inArray, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { customer, device, job, jobDevice } from "@/db/schema";
+import { customer, domainName, job } from "@/db/schema";
 import type { Workspace } from "@/domain/catalog";
+import { normalizeDomainName } from "@/domain/domain-name";
 import { phoneDigits } from "@/domain/phone";
-import { normalizeSerial } from "@/domain/serial";
 import type { Status } from "@/domain/status";
 import { customerIdsByPhone } from "@/server/customers";
-import { describeDevices } from "@/server/status";
 
 export type SearchJob = {
   id: string;
@@ -14,29 +13,32 @@ export type SearchJob = {
   customer: string;
   status: Status;
   workspace: Workspace;
-  /** Short device description, e.g. "HDD WD Blue". */
-  devices: string;
+  /** Project name. */
+  title: string;
 };
-export type SearchResult = { jobs: SearchJob[]; customers: { id: string; name: string }[] };
+export type SearchDomain = { id: string; name: string; customer: string };
+/** `domains` is absent when the query is too short (and for callers that only read `jobs`). */
+export type SearchResult = { jobs: SearchJob[]; customers: { id: string; name: string }[]; domains?: SearchDomain[] };
 
 export const SEARCH_MAX = 20;
 const MAX_CUSTOMERS = 5;
-const TRACKING_MIN = 5;
+const MAX_DOMAINS = 5;
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const like = (col: SQL | typeof job.code, term: string) => sql`${col} like ${`%${escapeLike(term)}%`} escape '\\'`;
 
 /**
- * Global search (⌘K): job code, device serial / printedSerial, tracking number (typed on the
- * job; at least 5 characters), customer name, company, email and phone digits (only for
- * phone-like queries with at least 4 digits).
- * Jobs matched directly come first, then the jobs of matching customers. At most 20 results.
+ * Global search (⌘K): project code and title, customer name, company, email and phone digits (only
+ * for phone-like queries with at least 4 digits).
+ * Projects matched directly come first, then the projects of matching customers. At most 20 results.
+ * Domains (by name, ASCII or Unicode form) are an extra group of at most 5, outside that cap; not
+ * returned with `openOnly` (the project picker wants projects only).
  */
-const CLOSED: Status[] = ["riconsegnato", "annullato"];
+const CLOSED: Status[] = ["chiuso", "annullato"];
 
 /**
  * `openOnly`: only non-terminal jobs, filtered in SQL before the cap (a customer with many closed
- * jobs must not hide the open one), e.g. the job picker of "+ Attività".
+ * projects must not hide the open one), e.g. the job picker of "+ Attività".
  */
 export function searchAll(db: Db, rawQ: string, opts: { openOnly?: boolean } = {}): SearchResult {
   const open = opts.openOnly ? notInArray(job.status, CLOSED) : undefined;
@@ -61,19 +63,11 @@ export function searchAll(db: Db, rawQ: string, opts: { openOnly?: boolean } = {
     .limit(50)
     .all();
 
-  // jobs: by code, device serial or tracking number
-  const serial = normalizeSerial(q);
-  const tracking = q.replace(/\s+/g, "");
-  const byTracking =
-    tracking.length >= TRACKING_MIN && /\d/.test(tracking)
-      ? like(sql`replace(${job.tracking}, ' ', '')`, tracking)
-      : undefined;
+  // projects: by code or title
   const direct = db
-    .selectDistinct({ id: job.id, createdAt: job.createdAt })
+    .select({ id: job.id })
     .from(job)
-    .leftJoin(jobDevice, eq(jobDevice.jobId, job.id))
-    .leftJoin(device, eq(device.id, jobDevice.deviceId))
-    .where(and(or(like(job.code, q), like(sql`${device.serial}`, serial), like(sql`${device.printedSerial}`, serial), byTracking), open))
+    .where(and(or(like(job.code, q), like(job.title, q)), open))
     .orderBy(desc(job.createdAt))
     .limit(SEARCH_MAX)
     .all()
@@ -99,25 +93,30 @@ export function searchAll(db: Db, rawQ: string, opts: { openOnly?: boolean } = {
 
   const customers = custRows.slice(0, MAX_CUSTOMERS);
   const jobIds = [...new Set([...direct, ...viaCustomer])].slice(0, SEARCH_MAX - customers.length);
-  if (jobIds.length === 0) return { jobs: [], customers };
+  const domains = opts.openOnly ? undefined : searchDomains(db, q);
+  if (jobIds.length === 0) return { jobs: [], customers, ...(domains && { domains }) };
 
   const rows = db
-    .select({ id: job.id, code: job.code, status: job.status, workspace: job.workspace, customer: customer.name })
+    .select({ id: job.id, code: job.code, title: job.title, status: job.status, workspace: job.workspace, customer: customer.name })
     .from(job)
     .innerJoin(customer, eq(customer.id, job.customerId))
     .where(inArray(job.id, jobIds))
     .all();
-  const devs = db
-    .select({ jobId: jobDevice.jobId, type: device.type, brand: device.brand, model: device.model })
-    .from(jobDevice)
-    .innerJoin(device, eq(device.id, jobDevice.deviceId))
-    .where(inArray(jobDevice.jobId, jobIds))
-    .orderBy(asc(jobDevice.position))
-    .all();
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const jobs = jobIds.map((id) => {
-    const r = byId.get(id)!;
-    return { ...r, devices: describeDevices(devs.filter((d) => d.jobId === id)) };
-  });
-  return { jobs, customers };
+  const jobs = jobIds.map((id) => byId.get(id)!);
+  return { jobs, customers, ...(domains && { domains }) };
+}
+
+/** Domains whose name contains the term (as typed, or as its punycode form for "perché.it"). */
+function searchDomains(db: Db, q: string): SearchDomain[] {
+  const pats = new Set([q.toLowerCase().replace(/^www\./, ""), normalizeDomainName(q) ?? ""].filter(Boolean));
+  return db
+    .select({ id: domainName.id, name: domainName.name, c: customer })
+    .from(domainName)
+    .innerJoin(customer, eq(customer.id, domainName.customerId))
+    .where(or(...[...pats].map((p) => like(sql`${domainName.name}`, p))))
+    .orderBy(asc(domainName.name))
+    .limit(MAX_DOMAINS)
+    .all()
+    .map((r) => ({ id: r.id, name: r.name, customer: r.c.kind === "azienda" && r.c.companyName ? r.c.companyName : r.c.name }));
 }

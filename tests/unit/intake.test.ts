@@ -1,16 +1,16 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { job, user } from "@/db/schema";
 import { createTestDb } from "../helpers/db";
 import { testDeps } from "../helpers/deps";
 import {
   clearIntakeDrafts,
+  DRAFT_VERSION,
   draftKey,
   draftToPayload,
   emptyDraft,
   fieldErrorsFromIssues,
   intakeTarget,
   isDraftEmpty,
-  newDevice,
   newIntakeId,
   parseDraft,
   serializeDraft,
@@ -18,55 +18,71 @@ import {
   type IntakeDraft,
 } from "@/domain/intake";
 import { createCustomer, customerInput } from "@/server/customers";
-import { linkableRecoveryJobs, submitCustomer, submitIntake } from "@/server/intake";
+import { createDomain } from "@/server/domains";
+import { customerDomainOptions, linkableJobs, submitCustomer, submitIntake } from "@/server/intake";
 import { intakeInput, LINK_INVALID, LINK_MISSING, updateJobDetails } from "@/server/jobs";
-
-beforeAll(() => {
-  process.env.SECRETS_KEY = Buffer.alloc(32, 7).toString("base64");
-});
 
 const customer = { id: "c1", kind: "privato" as const, name: "Mario", companyName: null, phone: "333", email: null, addressParts: null, addressText: null };
 
 function filled(o: Partial<IntakeDraft> = {}): IntakeDraft {
-  const d = emptyDraft("rd");
   return {
-    ...d,
+    ...emptyDraft("web"),
     customer,
-    deviceType: "hdd",
-    devices: [{ ...newDevice(), serial: "wd123" }],
-    description: "Non si avvia",
+    title: "Sito vetrina",
+    projectType: "sito_vetrina",
+    description: "Sito di cinque pagine",
     ...o,
   };
 }
 
 describe("draft (de)serialization", () => {
-  it("never stores the RD password", () => {
-    const raw = serializeDraft(filled({ secret: "segretissima" }), new Date("2026-12-02T10:00:00Z"));
-    expect(raw).not.toContain("segretissima");
-    expect(raw).not.toContain('"secret"');
-    const back = parseDraft(raw, "rd")!;
-    expect(back.draft.secret).toBe("");
-    expect(back.draft.devices[0].serial).toBe("wd123");
-    expect(back.draft.customer?.name).toBe("Mario");
+  it("round-trips every field", () => {
+    const d = filled({
+      urgency: "priorita",
+      deadline: "2027-03-15",
+      domain: { id: "d1", name: "rossi.it" },
+      linkedJob: { id: "j1", code: "MKT-2026-0001" },
+      assigneeIds: ["u1", "u2"],
+    });
+    const back = parseDraft(serializeDraft(d, new Date("2026-12-02T10:00:00Z")), "web")!;
+    expect(back.draft).toEqual(d);
     expect(back.savedAt.toISOString()).toBe("2026-12-02T10:00:00.000Z");
+    expect(back.ignoredOnce).toBe(false);
   });
-  it("rejects corrupt data, other workspace and unknown types", () => {
-    expect(parseDraft(null, "rd")).toBeNull();
-    expect(parseDraft("{nope", "rd")).toBeNull();
-    expect(parseDraft(serializeDraft(filled(), new Date()), "re")).toBeNull();
-    const raw = serializeDraft(filled({ deviceType: "console" }), new Date());
-    expect(parseDraft(raw, "rd")!.draft.deviceType).toBe("");
+  it("rejects corrupt data, other workspace and unknown project types", () => {
+    expect(parseDraft(null, "web")).toBeNull();
+    expect(parseDraft("{nope", "web")).toBeNull();
+    expect(parseDraft(serializeDraft(filled(), new Date()), "mkt")).toBeNull();
+    const raw = serializeDraft(filled({ projectType: "seo" }), new Date());
+    expect(parseDraft(raw, "web")!.draft.projectType).toBe("");
   });
-  it("keeps duplicate choices and per-workspace key", () => {
-    const raw = serializeDraft(filled({ devices: [{ ...newDevice(), serial: "X", sameAsDeviceId: "dev1" }] }), new Date());
-    expect(parseDraft(raw, "rd")!.draft.devices[0].sameAsDeviceId).toBe("dev1");
-    expect(draftKey("re", "u1")).toBe("intake-draft-re:u1");
-    expect(draftKey("re", "u1")).not.toBe(draftKey("re", "u2"));
+  it("drops drafts of the repair-shop version (v1) and of unknown versions", () => {
+    expect(DRAFT_VERSION).toBe(2);
+    const raw = JSON.parse(serializeDraft(filled(), new Date("2026-12-02T10:00:00Z")));
+    expect(parseDraft(JSON.stringify(raw), "web")).not.toBeNull();
+    expect(parseDraft(JSON.stringify({ ...raw, v: 1 }), "web")).toBeNull();
+    expect(parseDraft(JSON.stringify({ ...raw, v: 99 }), "web")).toBeNull();
+    // a v1 draft as the old app wrote it
+    const v1 = { v: 1, savedAt: "2026-12-02T10:00:00.000Z", draft: { workspace: "rd", deviceType: "hdd", devices: [{ serial: "X" }], secret: "" } };
+    expect(parseDraft(JSON.stringify(v1), "web")).toBeNull();
+  });
+  it("sanitizes a hand-edited draft: bad deadline, urgency and assignees fall back", () => {
+    const raw = JSON.parse(serializeDraft(filled(), new Date()));
+    Object.assign(raw.draft, { deadline: "31/12/2026", urgency: "boh", assigneeIds: ["u1", 5, null] });
+    const d = parseDraft(JSON.stringify(raw), "web")!.draft;
+    expect(d.deadline).toBe("");
+    expect(d.urgency).toBe("standard");
+    expect(d.assigneeIds).toEqual(["u1"]);
+  });
+  it("per-workspace, per-user key", () => {
+    expect(draftKey("mkt", "u1")).toBe("intake-draft-mkt:u1");
+    expect(draftKey("mkt", "u1")).not.toBe(draftKey("mkt", "u2"));
+    expect(draftKey("mkt", "u1")).not.toBe(draftKey("web", "u1"));
   });
   it("clearIntakeDrafts removes every intake draft and nothing else", () => {
     const m = new Map([
-      ["intake-draft-rd:u1", "a"],
-      ["intake-draft-re:u2", "b"],
+      ["intake-draft-web:u1", "a"],
+      ["intake-draft-mkt:u2", "b"],
       ["sidebar_state", "c"],
     ]);
     const storage = {
@@ -80,94 +96,92 @@ describe("draft (de)serialization", () => {
     expect([...m.keys()]).toEqual(["sidebar_state"]);
   });
   it("each draft carries its own intakeId, kept across save and reload", () => {
-    const a = emptyDraft("rd");
-    const b = emptyDraft("rd");
+    const a = emptyDraft("web");
+    const b = emptyDraft("web");
     expect(a.intakeId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(a.intakeId).not.toBe(b.intakeId);
     expect(newIntakeId()).not.toBe(newIntakeId());
     const d = filled();
-    expect(parseDraft(serializeDraft(d, new Date()), "rd")!.draft.intakeId).toBe(d.intakeId);
+    expect(parseDraft(serializeDraft(d, new Date()), "web")!.draft.intakeId).toBe(d.intakeId);
     // an old draft without one (or with garbage) gets a fresh id
     const raw = JSON.parse(serializeDraft(d, new Date()));
     raw.draft.intakeId = "<script>";
-    expect(parseDraft(JSON.stringify(raw), "rd")!.draft.intakeId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(parseDraft(JSON.stringify(raw), "web")!.draft.intakeId).toMatch(/^[0-9a-f-]{36}$/);
   });
-  it("empty draft is empty, a typed serial is not", () => {
-    expect(isDraftEmpty(emptyDraft("rd"))).toBe(true);
-    expect(isDraftEmpty({ ...emptyDraft("rd"), devices: [{ ...newDevice(), serial: "A" }] })).toBe(false);
+  it("empty draft is empty, a typed title or a prefilled customer is not", () => {
+    expect(isDraftEmpty(emptyDraft("web"))).toBe(true);
+    expect(isDraftEmpty({ ...emptyDraft("web"), title: "  " })).toBe(true);
+    expect(isDraftEmpty({ ...emptyDraft("web"), title: "A" })).toBe(false);
+    expect(isDraftEmpty({ ...emptyDraft("web"), customer })).toBe(false);
+  });
+  it("emptyDraft takes the prefill", () => {
+    const d = emptyDraft("mkt", { customer, projectType: "seo", domain: { id: "d1", name: "rossi.it" } });
+    expect(d).toMatchObject({ workspace: "mkt", customer, projectType: "seo", domain: { id: "d1", name: "rossi.it" }, urgency: "standard" });
   });
 });
 
 describe("validateDraft", () => {
   it("required fields have Italian messages next to the field", () => {
-    const e = validateDraft(emptyDraft("rd"));
-    expect(e.customerId).toBe("Seleziona o crea un cliente");
-    expect(e["devices.0.serial"]).toBe("Il seriale è obbligatorio");
-    expect(e.deviceType).toBe("Scegli il tipo di dispositivo");
-    expect(e.description).toMatch(/Descrivi il problema/);
+    const e = validateDraft(emptyDraft("web"));
+    expect(e).toEqual({
+      customerId: "Seleziona o crea un cliente",
+      title: "Scrivi il nome del progetto",
+      projectType: "Scegli il tipo di progetto",
+      description: "Descrivi il brief (almeno 3 caratteri)",
+    });
   });
-  it("0000 is a valid serial; repeated serial and pending duplicate choice are not", () => {
-    expect(validateDraft(filled({ devices: [{ ...newDevice(), serial: "0000" }] }))).toEqual({});
-    const two = filled({ deviceType: "nas", devices: [{ ...newDevice(), serial: "a1" }, { ...newDevice(), serial: " A1" }] });
-    expect(validateDraft(two)["devices.1.serial"]).toBe("Seriale duplicato nella stessa pratica");
-    expect(validateDraft(filled(), [0])["devices.0.serial"]).toBe("Indica se è lo stesso dispositivo o un altro");
+  it("a complete draft is valid; deadline is optional but must be a real day", () => {
+    expect(validateDraft(filled())).toEqual({});
+    expect(validateDraft(filled({ deadline: "2027-03-15" }))).toEqual({});
+    expect(validateDraft(filled({ deadline: "2027-02-30" })).deadline).toBe("Data di consegna non valida");
+  });
+  it("title is trimmed and capped at 120 characters; type must belong to the workspace", () => {
+    expect(validateDraft(filled({ title: "   " })).title).toBe("Scrivi il nome del progetto");
+    expect(validateDraft(filled({ title: "x".repeat(120) })).title).toBeUndefined();
+    expect(validateDraft(filled({ title: "x".repeat(121) })).title).toMatch(/al massimo 120/);
+    expect(validateDraft(filled({ workspace: "mkt" })).projectType).toBe("Scegli il tipo di progetto"); // sito_vetrina is a web type
   });
 });
 
 describe("draftToPayload", () => {
-  it("is accepted by the server schema, with positions and type on every disk", () => {
-    const d = filled({
-      deviceType: "nas",
-      devices: [{ ...newDevice(), serial: "S1" }, { ...newDevice(), serial: "S2", differentDevice: true }],
-      secret: " pw ",
-      intakeMode: "banco",
-      tracking: "ignored",
+  it("is accepted by the server schema; optional fields are omitted when empty", () => {
+    const p = draftToPayload(filled({ title: "  Sito  ", description: " brief " }));
+    expect(p).toEqual({
+      workspace: "web",
+      customerId: "c1",
+      title: "Sito",
+      projectType: "sito_vetrina",
+      description: "brief",
+      urgency: "standard",
     });
-    const p = draftToPayload(d);
-    expect(p.devices.map((x) => [x.type, x.position, x.differentDevice])).toEqual([
-      ["nas", 1, undefined],
-      ["nas", 2, true],
-    ]);
-    expect(p.secret).toBe("pw");
-    expect(p.tracking).toBeUndefined();
     expect(intakeInput.safeParse(p).success).toBe(true);
   });
-  it("single-device types send one device; RE drops RD-only fields; link only for PCB", () => {
-    const rd = draftToPayload(filled({ devices: [{ ...newDevice(), serial: "A" }, { ...newDevice(), serial: "B" }] }));
-    expect(rd.devices).toHaveLength(1);
-    const re = draftToPayload({
-      ...filled({ workspace: "re", deviceType: "console", priorityData: "x", linkedJob: { id: "j", code: "RD-1" } }),
-    });
-    expect(re.priorityData).toBeUndefined();
-    expect(re.linkedJobId).toBeUndefined();
-    const pcb = draftToPayload(filled({ workspace: "re", deviceType: "pcb_hdd_ssd", linkedJob: { id: "j", code: "RD-1" } }));
-    expect(pcb.linkedJobId).toBe("j");
+  it("carries deadline, domain, linked project and assignees", () => {
+    const p = draftToPayload(
+      filled({
+        urgency: "emergenza",
+        deadline: "2027-03-15",
+        domain: { id: "d1", name: "rossi.it" },
+        linkedJob: { id: "j1", code: "MKT-2026-0001" },
+        assigneeIds: ["u1"],
+      }),
+    );
+    expect(p).toMatchObject({ urgency: "emergenza", deadline: "2027-03-15", domainId: "d1", linkedJobId: "j1", assigneeIds: ["u1"] });
   });
 });
 
 describe("misc helpers", () => {
   it("intakeTarget and fieldErrorsFromIssues", () => {
-    expect(intakeTarget("j1", "open")).toBe("/pratiche/j1");
-    expect(intakeTarget("j1", "print")).toBe("/pratiche/j1?stampa=1");
-    expect(intakeTarget("j1", "sign")).toBe("/pratiche/j1?firma=1");
+    expect(intakeTarget("j1", "open")).toBe("/progetti/j1");
+    expect(intakeTarget("j1", "print")).toBe("/progetti/j1?stampa=1");
+    expect(intakeTarget("j1", "sign")).toBe("/progetti/j1?firma=1");
     expect(
       fieldErrorsFromIssues([
-        { path: ["devices", 0, "serial"], message: "a" },
-        { path: ["devices", 0, "serial"], message: "b" },
+        { path: ["title"], message: "a" },
+        { path: ["title"], message: "b" },
         { path: [], message: "c" },
       ]),
-    ).toEqual({ "devices.0.serial": "a", form: "c" });
-  });
-  it("intakeInput itself requires a serial on every device (\"0000\" = none)", () => {
-    const base = draftToPayload(filled());
-    for (const serial of ["", "  ", "\u200B"]) {
-      const r = intakeInput.safeParse({ ...base, devices: [{ type: "hdd", serial }] });
-      expect(r.success).toBe(false);
-      expect(fieldErrorsFromIssues(r.error!.issues)).toEqual({ "devices.0.serial": "Il seriale è obbligatorio" });
-    }
-    const missing = intakeInput.safeParse({ ...base, devices: [{ type: "hdd" }] });
-    expect(fieldErrorsFromIssues(missing.error!.issues)).toEqual({ "devices.0.serial": "Il seriale è obbligatorio" });
-    expect(intakeInput.safeParse({ ...base, devices: [{ type: "hdd", serial: "0000" }] }).success).toBe(true);
+    ).toEqual({ title: "a", form: "c" });
   });
   it("zod messages are Italian", () => {
     const r = customerInput.safeParse({ name: "", email: "x" });
@@ -175,6 +189,7 @@ describe("misc helpers", () => {
     const k = customerInput.safeParse({ name: "A", phone: "1", kind: "azienda" });
     expect(k.error?.issues[0].message).toBe("Inserisci la ragione sociale");
     const w = intakeInput.safeParse({});
+    expect(w.success).toBe(false);
     for (const i of w.error?.issues ?? []) expect(i.message).not.toMatch(/Invalid|expected/);
   });
 });
@@ -184,18 +199,17 @@ describe("submitIntake", () => {
     const db = createTestDb();
     const c = createCustomer(db, { name: "Mario Rossi", phone: "333 1234567" });
     const { deps } = testDeps();
-    const payload = (o: object = {}) =>
-      draftToPayload(filled({ customer: { ...customer, id: c.id }, ...o }));
+    const payload = (o: Partial<IntakeDraft> = {}) => draftToPayload(filled({ customer: { ...customer, id: c.id }, ...o }));
     return { db, c, deps, payload };
   }
 
-  it("creates the job and returns the target url", () => {
+  it("creates the project and returns the target url", () => {
     const { db, deps, payload } = setup();
     const r = submitIntake(db, payload(), "print", "u1", deps);
-    expect(r).toMatchObject({ ok: true, code: "RD-2026-0001" });
-    if (r.ok) expect(r.url).toBe(`/pratiche/${r.jobId}?stampa=1`);
+    expect(r).toMatchObject({ ok: true, code: "WEB-2026-0001" });
+    if (r.ok) expect(r.url).toBe(`/progetti/${r.jobId}?stampa=1`);
   });
-  it("a repeated intakeId returns the job already created instead of a second one (M3)", () => {
+  it("a repeated intakeId returns the project already created instead of a second one (M3)", () => {
     const { db, deps, payload } = setup();
     db.insert(user).values({ id: "u1", name: "Anna", email: "anna@x.it", role: "user" }).run();
     const { deps: d2, notified } = testDeps();
@@ -206,11 +220,11 @@ describe("submitIntake", () => {
     if (!first.ok || !again.ok) return;
     expect(again.jobId).toBe(first.jobId);
     expect(again.code).toBe(first.code);
-    expect(again.url).toBe(`/pratiche/${first.jobId}?stampa=1`);
+    expect(again.url).toBe(`/progetti/${first.jobId}?stampa=1`);
     expect(db.select().from(job).all()).toHaveLength(1);
     expect(notified).toHaveLength(1);
-    // another draft is another job
-    const other = submitIntake(db, payload({ devices: [{ ...newDevice(), serial: "OTHER1" }] }), "open", "u1", deps, newIntakeId());
+    // another draft is another project
+    const other = submitIntake(db, payload({ title: "Altro sito" }), "open", "u1", deps, newIntakeId());
     expect(other.ok && other.jobId).not.toBe(first.jobId);
   });
   it("intakeId memory: per user, expires after ~10 minutes, ignores malformed ids", () => {
@@ -218,7 +232,7 @@ describe("submitIntake", () => {
     const id = newIntakeId();
     let now = new Date("2026-12-02T09:00:00Z");
     const { deps } = testDeps({ now: () => now });
-    const p = (serial: string) => payload({ devices: [{ ...newDevice(), serial }] });
+    const p = (title: string) => payload({ title });
     const a = submitIntake(db, p("T1"), "open", "u1", deps, id);
     const otherUser = submitIntake(db, p("T2"), "open", "u2", deps, id);
     expect(a.ok && otherUser.ok && a.jobId !== otherUser.jobId).toBe(true);
@@ -229,109 +243,112 @@ describe("submitIntake", () => {
     const bad2 = submitIntake(db, p("T5"), "open", "u1", deps, "x".repeat(500));
     expect(bad.ok && bad2.ok && bad.jobId !== bad2.jobId).toBe(true);
   });
-  it("empty serial and missing customer are field errors", () => {
+  it("missing customer, title, type and brief are field errors", () => {
     const { db, deps, payload } = setup();
-    const r = submitIntake(db, { ...payload(), customerId: "", devices: [{ type: "hdd", serial: " " }] }, "open", "u1", deps);
+    const r = submitIntake(db, { ...payload(), customerId: "", title: " ", projectType: "", description: "" }, "open", "u1", deps);
     expect(r).toEqual({
       ok: false,
-      fieldErrors: { customerId: "Seleziona o crea un cliente", "devices.0.serial": "Il seriale è obbligatorio" },
+      fieldErrors: {
+        customerId: "Seleziona o crea un cliente",
+        title: "Scrivi il nome del progetto",
+        projectType: "Scegli il tipo di progetto",
+        description: "Descrivi il brief (almeno 3 caratteri)",
+      },
     });
   });
-  it("duplicate serial returns the check payload for that device", () => {
+  it("a bad deadline is a field error and nothing is created", () => {
     const { db, deps, payload } = setup();
-    submitIntake(db, payload(), "open", "u1", deps);
-    const r = submitIntake(
-      db,
-      payload({ deviceType: "nas", devices: [{ ...newDevice(), serial: "NEW1" }, { ...newDevice(), serial: "WD123" }] }),
-      "open",
-      "u1",
-      deps,
-    );
-    expect(r.ok).toBe(false);
-    if (r.ok) return;
-    expect(r.duplicate?.deviceIndex).toBe(1);
-    expect(r.duplicate?.existing.existing?.jobs[0].code).toBe("RD-2026-0001");
-    expect(typeof r.duplicate?.existing.existing?.jobs[0].createdAt).toBe("string");
+    const r = submitIntake(db, { ...payload(), deadline: "2027-02-30" }, "open", "u1", deps);
+    expect(r).toEqual({ ok: false, fieldErrors: { deadline: "Data di consegna non valida" } });
+    expect(db.select().from(job).all()).toHaveLength(0);
   });
-  it("typed DF code is a field error on that device", () => {
-    const { db, deps, payload } = setup();
-    const r = submitIntake(db, payload({ devices: [{ ...newDevice(), serial: "DF-999999" }] }), "open", "u1", deps);
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.fieldErrors?.["devices.0.serial"]).toMatch(/Nessun seriale/);
-  });
-  it("unknown customer and unknown linked job are Italian field errors", () => {
+  it("unknown customer and unknown linked project are Italian field errors", () => {
     const { db, deps, payload } = setup();
     const r1 = submitIntake(db, { ...payload(), customerId: "nope" }, "open", "u1", deps);
     expect(r1).toEqual({ ok: false, fieldErrors: { customerId: "Cliente non trovato" } });
     const r2 = submitIntake(db, { ...payload(), linkedJobId: "nope" }, "open", "u1", deps);
-    expect(r2).toEqual({ ok: false, fieldErrors: { linkedJobId: "La pratica collegata non esiste" } });
+    expect(r2).toEqual({ ok: false, fieldErrors: { linkedJobId: LINK_MISSING } });
   });
-  it("linkable recovery jobs list RD jobs of the customer", () => {
-    const { db, c, deps, payload } = setup();
-    submitIntake(db, payload(), "open", "u1", deps);
-    const list = linkableRecoveryJobs(db, c.id);
-    expect(list.map((j) => [j.code, j.devices])).toEqual([["RD-2026-0001", "HDD"]]);
-    expect(linkableRecoveryJobs(db, "other")).toEqual([]);
+
+  describe("domain", () => {
+    it("a domain of the customer is linked", () => {
+      const { db, c, deps, payload } = setup();
+      const d = createDomain(db, { customerId: c.id, name: "rossi.it" }, "u1");
+      const r = submitIntake(db, { ...payload(), domainId: d.id }, "open", "u1", deps);
+      expect(r.ok).toBe(true);
+      expect(db.select().from(job).get()!.domainId).toBe(d.id);
+    });
+    it("a domain of another customer is refused as a field error; a missing one too", () => {
+      const { db, deps, payload } = setup();
+      const other = createCustomer(db, { name: "Altro Cliente", phone: "320 0000000" });
+      const d = createDomain(db, { customerId: other.id, name: "altro.it" }, "u1");
+      expect(submitIntake(db, { ...payload(), domainId: d.id }, "open", "u1", deps)).toEqual({
+        ok: false,
+        fieldErrors: { domainId: "Il dominio non appartiene a questo cliente" },
+      });
+      expect(submitIntake(db, { ...payload(), domainId: "nope" }, "open", "u1", deps)).toEqual({
+        ok: false,
+        fieldErrors: { domainId: "Dominio non trovato" },
+      });
+      expect(db.select().from(job).all()).toHaveLength(0);
+    });
+    it("customerDomainOptions lists the customer's domains by name", () => {
+      const { db, c } = setup();
+      const other = createCustomer(db, { name: "Altro Cliente", phone: "320 0000000" });
+      createDomain(db, { customerId: c.id, name: "zeta.it" }, "u1");
+      createDomain(db, { customerId: c.id, name: "alfa.it" }, "u1");
+      createDomain(db, { customerId: other.id, name: "altro.it" }, "u1");
+      expect(customerDomainOptions(db, c.id).map((d) => d.name)).toEqual(["alfa.it", "zeta.it"]);
+      expect(customerDomainOptions(db, "nope")).toEqual([]);
+    });
   });
-  describe("linked job (PCB repair ↔ recovery)", () => {
+
+  describe("linked project", () => {
     function linkSetup() {
       const s = setup();
-      const rdJob = submitIntake(s.db, s.payload(), "open", "u1", s.deps);
-      if (!rdJob.ok) throw new Error("setup");
+      const first = submitIntake(s.db, s.payload(), "open", "u1", s.deps);
+      if (!first.ok) throw new Error("setup");
       const other = createCustomer(s.db, { name: "Altro Cliente", phone: "320 0000000" });
-      const re = (o: object = {}) => ({
-        ...draftToPayload(
-          filled({
-            workspace: "re",
-            customer: { ...customer, id: s.c.id },
-            deviceType: "pcb_hdd_ssd",
-            devices: [{ ...newDevice(), serial: `PCB${Math.random()}` }],
-          }),
-        ),
-        ...o,
-      });
-      return { ...s, rdJobId: rdJob.jobId, other, re };
+      return { ...s, firstId: first.jobId, other };
     }
-    it("RE intake links an RD job of the same customer", () => {
-      const { db, deps, rdJobId, re } = linkSetup();
-      const r = submitIntake(db, re({ linkedJobId: rdJobId }), "open", "u1", deps);
-      expect(r).toMatchObject({ ok: true, code: "RE-2026-0001" });
+    it("links another project of the same customer, in any work line", () => {
+      const { db, c, deps, firstId } = linkSetup();
+      const mkt = filled({ workspace: "mkt", projectType: "seo", customer: { ...customer, id: c.id }, title: "Campagna SEO" });
+      const r = submitIntake(db, { ...draftToPayload(mkt), linkedJobId: firstId }, "open", "u1", deps);
+      expect(r).toMatchObject({ ok: true, code: "MKT-2026-0001" });
     });
-    it("missing job → LINK_MISSING on linkedJobId", () => {
-      const { db, deps, re } = linkSetup();
-      expect(submitIntake(db, re({ linkedJobId: "nope" }), "open", "u1", deps)).toEqual({
-        ok: false,
-        fieldErrors: { linkedJobId: LINK_MISSING },
-      });
-    });
-    it("job of another customer → LINK_INVALID", () => {
-      const { db, deps, rdJobId, other, re } = linkSetup();
-      expect(submitIntake(db, re({ customerId: other.id, linkedJobId: rdJobId }), "open", "u1", deps)).toEqual({
+    it("a project of another customer → LINK_INVALID on linkedJobId", () => {
+      const { db, deps, firstId, other, payload } = linkSetup();
+      expect(submitIntake(db, { ...payload(), customerId: other.id, linkedJobId: firstId }, "open", "u1", deps)).toEqual({
         ok: false,
         fieldErrors: { linkedJobId: LINK_INVALID },
       });
     });
-    it("same workspace (RD → RD) → LINK_INVALID", () => {
-      const { db, deps, rdJobId, payload } = linkSetup();
-      const r = submitIntake(
-        db,
-        { ...payload({ devices: [{ ...newDevice(), serial: "OTHER1" }] }), linkedJobId: rdJobId },
-        "open",
-        "u1",
-        deps,
-      );
-      expect(r).toEqual({ ok: false, fieldErrors: { linkedJobId: LINK_INVALID } });
+    it("updateJobDetails applies the same rule (other customer, self, missing)", () => {
+      const { db, deps, firstId, other, payload } = linkSetup();
+      const second = submitIntake(db, payload({ title: "Secondo" }), "open", "u1", deps);
+      const foreign = submitIntake(db, { ...payload(), customerId: other.id }, "open", "u1", deps);
+      if (!second.ok || !foreign.ok) throw new Error("setup");
+      expect(() => updateJobDetails(db, firstId, { linkedJobId: foreign.jobId }, "u1", deps)).toThrow(LINK_INVALID);
+      expect(() => updateJobDetails(db, firstId, { linkedJobId: firstId }, "u1", deps)).toThrow(LINK_INVALID);
+      expect(() => updateJobDetails(db, firstId, { linkedJobId: "nope" }, "u1", deps)).toThrow(LINK_MISSING);
+      expect(updateJobDetails(db, firstId, { linkedJobId: second.jobId }, "u1", deps).job.linkedJobId).toBe(second.jobId);
+      expect(updateJobDetails(db, firstId, { linkedJobId: "" }, "u1", deps).job.linkedJobId).toBeNull();
     });
-    it("updateJobDetails applies the same rule (other customer, same workspace, self) and accepts RD → RE", () => {
-      const { db, deps, rdJobId, other, re } = linkSetup();
-      const reOk = submitIntake(db, re(), "open", "u1", deps);
-      const reOther = submitIntake(db, re({ customerId: other.id }), "open", "u1", deps);
-      if (!reOk.ok || !reOther.ok) throw new Error("setup");
-      expect(() => updateJobDetails(db, rdJobId, { linkedJobId: reOther.jobId }, "u1", deps)).toThrow(LINK_INVALID);
-      expect(() => updateJobDetails(db, rdJobId, { linkedJobId: rdJobId }, "u1", deps)).toThrow(LINK_INVALID);
-      expect(() => updateJobDetails(db, rdJobId, { linkedJobId: "nope" }, "u1", deps)).toThrow(LINK_MISSING);
-      expect(updateJobDetails(db, rdJobId, { linkedJobId: reOk.jobId }, "u1", deps).job.linkedJobId).toBe(reOk.jobId);
-      expect(updateJobDetails(db, rdJobId, { linkedJobId: "" }, "u1", deps).job.linkedJobId).toBeNull();
+    it("linkableJobs lists the customer's projects, newest first, except the given one", () => {
+      const { db, c, deps, firstId, payload } = linkSetup();
+      let t = 1;
+      const later = testDeps({ now: () => new Date(Date.UTC(2026, 11, 2, 9, t++)) }).deps;
+      const second = submitIntake(db, payload({ title: "Secondo" }), "open", "u1", later);
+      if (!second.ok) throw new Error("setup");
+      void deps;
+      const list = linkableJobs(db, c.id);
+      expect(list.map((j) => j.title)).toEqual(["Secondo", "Sito vetrina"]);
+      expect(list[0]).toMatchObject({ id: second.jobId, code: "WEB-2026-0002", status: "brief" });
+      expect(typeof list[0].createdAt).toBe("string");
+      expect(linkableJobs(db, c.id, { exceptJobId: second.jobId }).map((j) => j.id)).toEqual([firstId]);
+      expect(linkableJobs(db, c.id, { limit: 1 })).toHaveLength(1);
+      expect(linkableJobs(db, "other")).toEqual([]);
     });
   });
 
@@ -343,14 +360,5 @@ describe("submitIntake", () => {
     });
     const ok = submitCustomer(db, { name: "Anna", email: "a@b.it" }, new Date());
     expect(ok).toMatchObject({ ok: true, customer: { name: "Anna", email: "a@b.it", kind: "privato" } });
-  });
-});
-
-describe("draft versions", () => {
-  it("drops drafts of an unknown version", () => {
-    const d = filled({ intakeMode: "corriere", tracking: "1Z999" });
-    const raw = JSON.parse(serializeDraft(d, new Date("2026-12-02T10:00:00Z")));
-    expect(parseDraft(JSON.stringify(raw), "rd")!.draft.tracking).toBe("1Z999");
-    expect(parseDraft(JSON.stringify({ ...raw, v: 99 }), "rd")).toBeNull();
   });
 });

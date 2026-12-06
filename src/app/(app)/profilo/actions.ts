@@ -32,7 +32,7 @@ export async function sendTestPushAction(): Promise<{ ok: true; sent: number } |
   const out = await pushToUser(
     getDb(),
     user.id,
-    { title: "Notifiche attive", body: "Questa è una notifica di prova di Dataflow CRM.", url: "/profilo", tag: "test" },
+    { title: "Notifiche attive", body: "Questa è una notifica di prova di inKarma CRM.", url: "/profilo", tag: "test" },
     sendPush,
   );
   if (out.sent === 0) {

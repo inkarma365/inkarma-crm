@@ -11,8 +11,8 @@ export type CacheRule = "static-immutable" | "static-revalidate" | "network-only
 
 /** Runtime cache names (the precache is managed by Serwist under "serwist-precache-*"). */
 export const RUNTIME_CACHE = {
-  immutable: "dataflow-static-immutable",
-  assets: "dataflow-static-assets",
+  immutable: "inkarma-static-immutable",
+  assets: "inkarma-static-assets",
 } as const;
 
 const REVALIDATED_FILES = new Set(["/manifest.webmanifest", "/favicon.ico"]);

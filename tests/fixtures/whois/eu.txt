@@ -1,0 +1,19 @@
+% The WHOIS service offered by EURid and the access to the records
+% in the EURid WHOIS database are provided for information purposes.
+
+Domain: esempio.eu
+Script: LATIN
+
+Registrant:
+        NOT DISCLOSED!
+        Visit www.eurid.eu for web-based WHOIS.
+
+Registrar:
+        Name: Example Europe
+        Website: https://registrar.example
+
+Name servers:
+        ns2.example.eu
+        ns1.example.eu
+
+Please visit www.eurid.eu for more info.

@@ -14,8 +14,8 @@ export default function SignLinkNotFound() {
           <SearchX className="mx-auto size-8 text-muted-foreground" aria-hidden />
           <h1 className="mt-3 text-lg font-semibold">Link non valido</h1>
           <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground text-pretty">
-            Il link per la firma potrebbe essere incompleto o non più valido. Controlla di averlo copiato per intero, oppure
-            contattaci.
+            Il link per la firma potrebbe essere incompleto o non più valido. Controlli di averlo copiato per intero, oppure
+            ci contatti.
           </p>
         </section>
         <PublicContacts company={company} />

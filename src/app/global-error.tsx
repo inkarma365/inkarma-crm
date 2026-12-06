@@ -15,7 +15,7 @@ export default function GlobalError({ error }: { error: unknown }) {
   return (
     <html lang="it" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`} suppressHydrationWarning>
       <body className="flex min-h-full flex-col bg-background font-sans text-foreground">
-        <title>Errore · Dataflow CRM</title>
+        <title>Errore · inKarma CRM</title>
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <main className="flex flex-1">
             <ErrorScreen error={error} homeHref={customer ? null : "/"} />

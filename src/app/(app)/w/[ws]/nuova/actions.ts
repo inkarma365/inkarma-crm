@@ -1,12 +1,13 @@
 "use server";
 
 import { getDb } from "@/db/client";
-import type { CustomerOption, IntakeAfter, IntakePayload, LinkableJob } from "@/domain/intake";
+import type { CustomerOption, DomainOption, IntakeAfter, IntakePayload, LinkableJob } from "@/domain/intake";
 import { requireUser } from "@/lib/session";
 import { findCustomers } from "@/server/customers";
 import { getDeps } from "@/server/deps";
 import {
-  linkableRecoveryJobs,
+  customerDomainOptions,
+  linkableJobs,
   submitCustomer,
   submitIntake,
   toCustomerOption,
@@ -17,8 +18,8 @@ import {
 const AFTER: IntakeAfter[] = ["open", "print", "sign"];
 
 /**
- * Creates the job. On success the client clears the draft and navigates to `url`
- * (`/pratiche/<id>`, `?stampa=1` or `?firma=1` according to `after`).
+ * Creates the project. On success the client clears the draft and navigates to `url`
+ * (`/progetti/<id>`, `?stampa=1` or `?firma=1` according to `after`).
  * `intakeId` (the draft's uuid) makes a retried save return the job already created.
  */
 export async function createJobAction(input: IntakePayload, after: IntakeAfter, intakeId?: string): Promise<IntakeResult> {
@@ -40,5 +41,12 @@ export async function createCustomerAction(input: unknown): Promise<CustomerResu
 export async function linkableJobsAction(customerId: string): Promise<LinkableJob[]> {
   await requireUser();
   if (typeof customerId !== "string" || !customerId) return [];
-  return linkableRecoveryJobs(getDb(), customerId);
+  return linkableJobs(getDb(), customerId);
+}
+
+/** The customer's domains, for the project's "Dominio" field. */
+export async function customerDomainsAction(customerId: string): Promise<DomainOption[]> {
+  await requireUser();
+  if (typeof customerId !== "string" || !customerId) return [];
+  return customerDomainOptions(getDb(), customerId);
 }

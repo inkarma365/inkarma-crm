@@ -126,7 +126,7 @@ export function createRateLimiter(max = RATE_LIMIT.max, windowMs = RATE_LIMIT.wi
   };
 }
 
-const LIMITER = Symbol.for("dataflow.placesLimiter");
+const LIMITER = Symbol.for("inkarma.placesLimiter");
 export function placesLimiter() {
   const g = globalThis as { [LIMITER]?: ReturnType<typeof createRateLimiter> };
   return (g[LIMITER] ??= createRateLimiter());

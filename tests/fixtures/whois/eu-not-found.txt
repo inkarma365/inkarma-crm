@@ -1,0 +1,3 @@
+% The WHOIS service offered by EURid
+Domain: esempio.eu
+Status: AVAILABLE

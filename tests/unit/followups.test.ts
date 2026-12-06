@@ -7,12 +7,11 @@ import { deflateSync, crc32 } from "node:zlib";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
 import { testDeps } from "../helpers/deps";
-import { readPdf } from "../helpers/pdf-text";
+import { projectInput } from "../helpers/project";
 import { customer as customerTable, job, user } from "@/db/schema";
-import { renderReceipt } from "@/pdf/receipt";
 import { CONDITIONS_CHANGED, currentConditions } from "@/server/conditions";
 import { createCustomer, type CustomerInput } from "@/server/customers";
-import { loadDocumentData } from "@/server/documents";
+import { loadProjectSheetData } from "@/server/documents";
 import { createJob, intakeInput } from "@/server/jobs";
 import { loadJobPage } from "@/server/job-page";
 import { sendQuote } from "@/server/quote";
@@ -62,14 +61,7 @@ function setup(c: Partial<CustomerInput> = {}) {
   const { deps } = testDeps({ baseUrl: BASE });
   const { job: j } = createJob(
     db,
-    intakeInput.parse({
-      workspace: "rd",
-      customerId: customer.id,
-      devices: [{ type: "hdd", brand: "WD", model: "Blue", serial: "WD-FU-001" }],
-      description: "Disco non rilevato",
-      intakeMode: "corriere",
-      urgency: "standard",
-    }),
+    intakeInput.parse(projectInput(customer.id)),
     "u1",
     deps,
   );
@@ -86,44 +78,41 @@ const T0 = new Date("2026-12-02T09:00:00Z").getTime();
 // ---------------------------------------------------------------------------------------------
 
 describe("conditions snapshot (I1)", () => {
-  it("currentConditions renders the days and hashes the text (sha256)", () => {
+  it("currentConditions renders the company name and hashes the text (sha256)", () => {
     const s = setup();
-    const c = currentConditions(getSettings(s.db), "rd");
-    expect(c.text).toContain(`${getSettings(s.db).custodyDays} giorni`);
+    const c = currentConditions(getSettings(s.db), "web");
+    expect(c.text).toContain("inKarma");
     expect(c.text).not.toContain("{{");
     expect(c.hash).toBe(createHash("sha256").update(c.text).digest("hex"));
   });
 
-  it("screen signature: snapshot stored; the receipt keeps the signed text after the settings change", async () => {
+  it("screen signature: snapshot stored; the project sheet keeps the signed text after the settings change", () => {
     const s = setup();
-    const before = currentConditions(getSettings(s.db), "rd");
+    const before = currentConditions(getSettings(s.db), "web");
     const sig = saveScreenSignature(s.db, { jobId: s.job.id, pngDataUrl: SIGN, signerName: "Mario Rossi" }, "u1", new Date(T0));
-    expect(sig.conditionsSnapshot).toEqual({ workspace: "rd", text: before.text, hash: before.hash, at: T0 });
+    expect(sig.conditionsSnapshot).toEqual({ workspace: "web", text: before.text, hash: before.hash, at: T0 });
     expect(getJob(s).signature?.conditionsSnapshot?.hash).toBe(before.hash);
 
-    updateSettings(s.db, { conditions: { rd: "NUOVE CONDIZIONI DI MARZO, custodia {{custodyDays}} giorni" } });
-    const doc = loadDocumentData(s.db, s.job.id, BASE)!;
-    expect(doc.conditions).toContain("Copia di lavoro");
+    updateSettings(s.db, { conditions: { web: "NUOVE CONDIZIONI DI MARZO per {{ragioneSociale}}" } });
+    const doc = loadProjectSheetData(s.db, s.job.id, BASE)!;
+    expect(doc.conditions).toBe(before.text);
     expect(doc.conditions).not.toContain("NUOVE CONDIZIONI");
-    const pdf = readPdf(await renderReceipt(s.db, s.job.id, { copies: "cliente", baseUrl: BASE }));
-    expect(pdf.flat).toContain("Copia di lavoro");
-    expect(pdf.flat).not.toContain("NUOVE CONDIZIONI");
     // the unsigned copy (re-sign link email) shows what the customer is asked to sign now
-    const unsigned = loadDocumentData(s.db, s.job.id, BASE, { unsigned: true })!;
-    expect(unsigned.conditions).toContain("NUOVE CONDIZIONI DI MARZO");
+    const unsigned = loadProjectSheetData(s.db, s.job.id, BASE, { unsigned: true })!;
+    expect(unsigned.conditions).toContain("NUOVE CONDIZIONI DI MARZO per inKarma");
     expect(unsigned.job.signature).toBeNull();
   });
 
-  it("an unsigned job prints the current text", () => {
+  it("an unsigned project prints the current text", () => {
     const s = setup();
-    updateSettings(s.db, { conditions: { rd: "Testo attuale {{workCopyDays}}" } });
-    expect(loadDocumentData(s.db, s.job.id, BASE)!.conditions).toBe(`Testo attuale ${getSettings(s.db).workCopyDays}`);
+    updateSettings(s.db, { conditions: { web: "Testo attuale di {{ragioneSociale}}" } });
+    expect(loadProjectSheetData(s.db, s.job.id, BASE)!.conditions).toBe("Testo attuale di inKarma");
   });
 
   it("paper signature snapshots the text current when it is marked", () => {
     const s = setup();
     const sig = markPaperSigned(s.db, { jobId: s.job.id }, "u1", new Date(T0));
-    expect(sig.conditionsSnapshot?.text).toBe(currentConditions(getSettings(s.db), "rd").text);
+    expect(sig.conditionsSnapshot?.text).toBe(currentConditions(getSettings(s.db), "web").text);
   });
 
   it("link: the page exposes the hash; signing with it snapshots exactly what was shown", async () => {
@@ -145,7 +134,7 @@ describe("conditions snapshot (I1)", () => {
     const { token } = await createSignLink(s.db, s.job.id, deps, { byUserId: "u1" });
     const page = loadSignPage(s.db, token, deps.now());
     if (page.state !== "active") throw new Error(page.state);
-    updateSettings(s.db, { conditions: { rd: "Condizioni riviste dal legale" } });
+    updateSettings(s.db, { conditions: { web: "Condizioni riviste dal legale" } });
     const input = { token, pngDataUrl: SIGN, signerName: "Mario Rossi", ip: null };
     expect(() => signByToken(s.db, { ...input, conditionsHash: page.conditionsHash }, deps)).toThrow(CONDITIONS_CHANGED);
     expect(() => signByToken(s.db, { ...input, conditionsHash: "" }, deps)).toThrow(CONDITIONS_CHANGED);
@@ -159,7 +148,7 @@ describe("conditions snapshot (I1)", () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// M3: signing the receipt records the privacy consent
+// M3: signing the project sheet records the privacy consent
 // ---------------------------------------------------------------------------------------------
 
 describe("privacy consent at signature (M3)", () => {
@@ -189,7 +178,7 @@ describe("terminal status clears the sign token (M4)", () => {
     const { token } = await createSignLink(s.db, s.job.id, deps, { byUserId: "u1" });
     await changeStatus(s.db, { jobId: s.job.id, to: "annullato", byUserId: "u1", sendEmail: false }, deps);
     expect(getJob(s)).toMatchObject({ signToken: null, signTokenExpiresAt: null });
-    await changeStatus(s.db, { jobId: s.job.id, to: "in_diagnosi", byUserId: "u1", sendEmail: false }, deps);
+    await changeStatus(s.db, { jobId: s.job.id, to: "in_sviluppo", byUserId: "u1", sendEmail: false }, deps);
     expect(loadSignPage(s.db, token, deps.now()).state).toBe("not_found");
     expect(signByToken(s.db, { token, pngDataUrl: SIGN, signerName: "Mario Rossi", ip: null }, deps)).toBe("not_found");
     expect(loadJobPage(s.db, s.job.id, BASE, deps.now())!.signLink).toBeNull();
@@ -199,7 +188,7 @@ describe("terminal status clears the sign token (M4)", () => {
     const s = setup();
     const { deps } = testDeps({ baseUrl: BASE });
     const { token } = await createSignLink(s.db, s.job.id, deps, { byUserId: "u1" });
-    await changeStatus(s.db, { jobId: s.job.id, to: "in_diagnosi", byUserId: "u1", sendEmail: false }, deps);
+    await changeStatus(s.db, { jobId: s.job.id, to: "in_sviluppo", byUserId: "u1", sendEmail: false }, deps);
     expect(getJob(s).signToken).toBe(token);
   });
 });
@@ -212,9 +201,9 @@ describe("quote revision is version-checked (M11)", () => {
   it("two submits of the same revision: the second is stale, no second email", async () => {
     const s = setup();
     const { deps, sent } = testDeps({ baseUrl: BASE });
-    await sendQuote(s.db, { jobId: s.job.id, amountCents: 10_000, description: "Recupero", byUserId: "u1", expectedVersion: 0 }, deps);
+    await sendQuote(s.db, { jobId: s.job.id, amountCents: 10_000, description: "Sito vetrina", byUserId: "u1", expectedVersion: 0 }, deps);
     sent.length = 0;
-    const rev = { jobId: s.job.id, amountCents: 12_000, description: "Recupero + supporto", byUserId: "u1", expectedFrom: "preventivo_inviato" as const, expectedVersion: 1 };
+    const rev = { jobId: s.job.id, amountCents: 12_000, description: "Sito vetrina + manutenzione", byUserId: "u1", expectedFrom: "proposta_inviata" as const, expectedVersion: 1 };
     const r = await sendQuote(s.db, rev, deps);
     expect(r.version).toBe(2);
     await expect(sendQuote(s.db, rev, deps)).rejects.toThrow(STALE_STATUS);
@@ -225,8 +214,8 @@ describe("quote revision is version-checked (M11)", () => {
   it("without expectedVersion (non-UI callers) behaves as before", async () => {
     const s = setup();
     const { deps } = testDeps({ baseUrl: BASE });
-    await sendQuote(s.db, { jobId: s.job.id, amountCents: 10_000, description: "Recupero", byUserId: "u1" }, deps);
-    await sendQuote(s.db, { jobId: s.job.id, amountCents: 11_000, description: "Recupero", byUserId: "u1" }, deps);
+    await sendQuote(s.db, { jobId: s.job.id, amountCents: 10_000, description: "Sito vetrina", byUserId: "u1" }, deps);
+    await sendQuote(s.db, { jobId: s.job.id, amountCents: 11_000, description: "Sito vetrina", byUserId: "u1" }, deps);
     expect(getJob(s).quoteVersion).toBe(2);
   });
 });

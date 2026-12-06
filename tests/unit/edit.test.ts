@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
 import { testDeps } from "../helpers/deps";
@@ -8,14 +8,11 @@ import { customerFormPayload } from "@/domain/customer-form";
 import { describeJobChanges } from "@/domain/job-changes";
 import { createCustomer, customerFormInput, updateCustomer } from "@/server/customers";
 import { UserError } from "@/server/errors";
-import { decryptSecret } from "@/domain/crypto";
-import { addAssignee, ASSIGNEE_LAST, editJob, JOB_CLOSED, linkCandidates, removeAssignee, SECRET_RD_ONLY } from "@/server/job-edit";
+import { addAssignee, ASSIGNEE_LAST, editJob, JOB_CLOSED, linkCandidates, removeAssignee } from "@/server/job-edit";
+import { createDomain } from "@/server/domains";
+import { projectInput } from "../helpers/project";
 import { createJob, intakeInput, LINK_INVALID } from "@/server/jobs";
 import { changeStatus, STALE_STATUS } from "@/server/status";
-
-beforeAll(() => {
-  process.env.SECRETS_KEY = Buffer.alloc(32, 7).toString("base64");
-});
 
 const T0 = new Date("2026-12-02T09:00:00Z").getTime();
 const at = (ms: number) => testDeps({ now: () => new Date(ms) });
@@ -29,27 +26,19 @@ function setup() {
   ] as const) {
     db.insert(user).values({ id, name, email: `${id}@x.it`, role: "user", banned }).run();
   }
-  // one rule: every RD job to Anna, emergencies also to Bruno
-  db.insert(assignmentRule).values({ id: "r1", workspace: "rd", userIds: ["u1"], position: 0, enabled: true }).run();
-  db.insert(assignmentRule).values({ id: "r2", workspace: "rd", urgency: "emergenza", userIds: ["u2"], position: 1, enabled: true }).run();
+  // one rule: every web project to Anna, emergencies also to Bruno
+  db.insert(assignmentRule).values({ id: "r1", workspace: "web", userIds: ["u1"], position: 0, enabled: true }).run();
+  db.insert(assignmentRule).values({ id: "r2", workspace: "web", urgency: "emergenza", userIds: ["u2"], position: 1, enabled: true }).run();
   const c = createCustomer(db, { name: "Mario Rossi", phone: "333 1234567", email: "mario@example.com" });
   const { deps } = testDeps();
-  const mk = (ws: "rd" | "re", serial: string, customerId = c.id) =>
+  const mk = (ws: "web" | "mkt", title: string, customerId = c.id) =>
     createJob(
       db,
-      intakeInput.parse({
-        workspace: ws,
-        customerId,
-        devices: [{ type: ws === "rd" ? "hdd" : "console", serial }],
-        symptoms: [],
-        description: "Disco non rilevato",
-        intakeMode: "banco",
-        urgency: "standard",
-      }),
+      intakeInput.parse(projectInput(customerId, { workspace: ws, title, projectType: ws === "web" ? "sito_vetrina" : "seo" })),
       "u1",
       deps,
     ).job;
-  const j = mk("rd", "ED-1");
+  const j = mk("web", "Sito vetrina");
   return { db, customer: c, job: j, mk };
 }
 type S = ReturnType<typeof setup>;
@@ -98,7 +87,7 @@ describe("updateCustomer (I3)", () => {
     const s = setup();
     updateCustomer(s.db, s.customer.id, { name: "Mario Rossi", email: "nuova@example.com" });
     const { deps, sent } = testDeps();
-    await changeStatus(s.db, { jobId: s.job.id, to: "in_diagnosi", byUserId: "u1", sendEmail: true }, deps);
+    await changeStatus(s.db, { jobId: s.job.id, to: "in_sviluppo", byUserId: "u1", sendEmail: true }, deps);
     expect(sent.map((m) => m.to)).toEqual(["nuova@example.com"]);
     expect(s.db.select().from(customerTable).where(eq(customerTable.id, s.customer.id)).get()!.phone).toBeNull();
   });
@@ -110,26 +99,31 @@ describe("updateCustomer (I3)", () => {
 
 describe("describeJobChanges", () => {
   const prev = {
+    workspace: "web" as const,
+    title: "Sito vetrina",
+    category: "sito_vetrina",
     urgency: "standard",
-    intakeMode: "banco",
-    tracking: null,
-    symptoms: [],
     description: "a",
-    accessories: null,
-    visualCondition: null,
-    priorityData: null,
-    destinationMedia: null,
+    deadline: null,
+    domainId: null,
     linkedJobId: null,
   };
   it("labels enum changes with arrows and lists edited texts", () => {
-    expect(describeJobChanges(prev, { ...prev, urgency: "emergenza" })).toEqual(["Urgenza: Standard → Emergenza"]);
-    expect(
-      describeJobChanges(prev, { ...prev, intakeMode: "corriere", tracking: "BRT123", description: "b", accessories: "Alimentatore" }),
-    ).toEqual(["Ingresso: Banco → Corriere", "Tracking: — → BRT123", "Aggiornati: descrizione, accessori"]);
-    expect(describeJobChanges(prev, { ...prev, symptoms: ["Ticchetta"] })).toEqual(["Sintomi: — → Ticchetta"]);
-    expect(describeJobChanges(prev, { ...prev, linkedJobId: "x" }, (id) => (id === "x" ? "RE-2026-0001" : id))).toEqual([
-      "Pratica collegata: — → RE-2026-0001",
+    expect(describeJobChanges(prev, { ...prev, urgency: "emergenza" })).toEqual(["Urgenza: Normale → Urgente"]);
+    expect(describeJobChanges(prev, { ...prev, urgency: "priorita" })).toEqual(["Urgenza: Normale → Alta"]);
+    expect(describeJobChanges(prev, { ...prev, title: "Nuovo sito", category: "ecommerce", description: "b", deadline: "2026-12-24" })).toEqual([
+      "Titolo: Sito vetrina → Nuovo sito",
+      "Tipo: Sito vetrina → E-commerce",
+      "Consegna prevista: — → 24/12/2026",
+      "Aggiornati: brief",
     ]);
+    expect(describeJobChanges(prev, { ...prev, domainId: "d1" }, (id) => id, (id) => (id === "d1" ? "rossi.it" : id))).toEqual([
+      "Dominio: — → rossi.it",
+    ]);
+    expect(describeJobChanges(prev, { ...prev, linkedJobId: "x" }, (id) => (id === "x" ? "MKT-2026-0001" : id))).toEqual([
+      "Progetto collegato: — → MKT-2026-0001",
+    ]);
+    expect(describeJobChanges({ ...prev, deadline: "2026-12-24" }, { ...prev, deadline: null })).toEqual(["Consegna prevista: 24/12/2026 → —"]);
     expect(describeJobChanges(prev, { ...prev })).toEqual([]);
   });
 });
@@ -161,40 +155,60 @@ describe("editJob (I4)", () => {
     expect(assignees(s)).toEqual(["u1", "u2"]);
     expect(notified).toHaveLength(1);
     expect(notified[0].userIds).toEqual(["u2"]);
-    expect(notes(s)).toEqual(["Urgenza: Standard → Emergenza\nAssegnata a Bruno (regole di assegnazione)"]);
+    expect(notes(s)).toEqual(["Urgenza: Normale → Urgente\nAssegnato a Bruno (regole di assegnazione)"]);
   });
 
   it("no change → no note", () => {
     const s = setup();
-    editJob(s.db, s.job.id, { description: "Disco non rilevato" }, { byUserId: "u1", expectedUpdatedAt: T0 }, at(T0 + 1).deps);
+    editJob(s.db, s.job.id, { description: "Sito di cinque pagine con modulo contatti" }, { byUserId: "u1", expectedUpdatedAt: T0 }, at(T0 + 1).deps);
     expect(notes(s)).toEqual([]);
   });
 
-  it("RD-only fields on RD; ignored on RE; the category is not editable here", () => {
+  it("edits title, type, brief, deadline and domain with one note; legacy fields are refused", () => {
     const s = setup();
-    editJob(s.db, s.job.id, { priorityData: "Foto 2024", destinationMedia: "HDD 2TB" }, { byUserId: "u1", expectedUpdatedAt: T0 }, at(T0 + 1).deps);
-    expect(getJob(s)).toMatchObject({ priorityData: "Foto 2024", destinationMedia: "HDD 2TB" });
-    const re = s.mk("re", "ED-RE");
-    editJob(s.db, re.id, { priorityData: "x" }, { byUserId: "u1", expectedUpdatedAt: re.updatedAt.getTime() }, at(T0 + 2).deps);
-    expect(s.db.select().from(job).where(eq(job.id, re.id)).get()!.priorityData).toBeNull();
-    expect(() =>
-      editJob(s.db, s.job.id, { category: "x" } as never, { byUserId: "u1", expectedUpdatedAt: getJob(s).updatedAt.getTime() }, at(T0 + 3).deps),
-    ).toThrow();
+    const d = createDomain(s.db, { customerId: s.customer.id, name: "rossi.it" }, "u1");
+    editJob(
+      s.db,
+      s.job.id,
+      { title: "Nuovo sito", category: "ecommerce", description: "Catalogo e pagamenti", deadline: "2027-01-31", domainId: d.id },
+      { byUserId: "u1", expectedUpdatedAt: T0 },
+      at(T0 + 1).deps,
+    );
+    expect(getJob(s)).toMatchObject({ title: "Nuovo sito", category: "ecommerce", description: "Catalogo e pagamenti", deadline: "2027-01-31", domainId: d.id });
+    expect(notes(s)).toEqual([
+      "Titolo: Sito vetrina → Nuovo sito\nTipo: Sito vetrina → E-commerce\nConsegna prevista: — → 31/01/2027\nDominio: — → rossi.it\nAggiornati: brief",
+    ]);
+    const seen = getJob(s).updatedAt.getTime();
+    expect(() => editJob(s.db, s.job.id, { priorityData: "x" } as never, { byUserId: "u1", expectedUpdatedAt: seen }, at(T0 + 2).deps)).toThrow();
+    expect(() => editJob(s.db, s.job.id, { secret: "x" } as never, { byUserId: "u1", expectedUpdatedAt: seen }, at(T0 + 3).deps)).toThrow();
   });
 
-  it("linked job follows the T8 rules (same customer, other workspace) and lists candidates", () => {
+  it("a domain of another customer, a bad type and a bad deadline are refused with Italian messages", () => {
     const s = setup();
-    const re = s.mk("re", "ED-RE2");
-    const otherRd = s.mk("rd", "ED-RD2");
     const stranger = createCustomer(s.db, { name: "Luca Bianchi", phone: "333 7654321" });
-    const foreign = s.mk("re", "ED-RE3", stranger.id);
-    expect(linkCandidates(s.db, s.job.id).map((c) => c.id)).toEqual([re.id]);
+    const foreign = createDomain(s.db, { customerId: stranger.id, name: "bianchi.it" }, "u1");
     const upd = () => getJob(s).updatedAt.getTime();
-    expect(() => editJob(s.db, s.job.id, { linkedJobId: otherRd.id }, { byUserId: "u1", expectedUpdatedAt: upd() }, at(T0 + 1).deps)).toThrow(LINK_INVALID);
-    expect(() => editJob(s.db, s.job.id, { linkedJobId: foreign.id }, { byUserId: "u1", expectedUpdatedAt: upd() }, at(T0 + 2).deps)).toThrow(UserError);
-    editJob(s.db, s.job.id, { linkedJobId: re.id }, { byUserId: "u1", expectedUpdatedAt: upd() }, at(T0 + 3).deps);
-    expect(getJob(s).linkedJobId).toBe(re.id);
-    expect(notes(s)).toContain(`Pratica collegata: — → ${re.code}`);
+    const edit = (patch: object, n: number) => () => editJob(s.db, s.job.id, patch, { byUserId: "u1", expectedUpdatedAt: upd() }, at(T0 + n).deps);
+    expect(edit({ domainId: foreign.id }, 1)).toThrow("Il dominio non appartiene a questo cliente");
+    expect(edit({ category: "seo" }, 2)).toThrow("Scegli il tipo di progetto");
+    expect(edit({ deadline: "31/01/2027" }, 3)).toThrow("Data di consegna non valida");
+    expect(notes(s)).toEqual([]);
+  });
+
+  it("linked project: same customer, any work line; the candidates list the customer's other projects", () => {
+    const s = setup();
+    const mkt = s.mk("mkt", "Campagna SEO");
+    const otherWeb = s.mk("web", "Landing estate");
+    const stranger = createCustomer(s.db, { name: "Luca Bianchi", phone: "333 7654321" });
+    const foreign = s.mk("mkt", "Logo Bianchi", stranger.id);
+    expect(linkCandidates(s.db, s.job.id).map((c) => c.id)).toEqual([mkt.id, otherWeb.id]);
+    expect(linkCandidates(s.db, s.job.id)[0]).toMatchObject({ code: mkt.code, title: "Campagna SEO", workspace: "mkt" });
+    const upd = () => getJob(s).updatedAt.getTime();
+    expect(() => editJob(s.db, s.job.id, { linkedJobId: foreign.id }, { byUserId: "u1", expectedUpdatedAt: upd() }, at(T0 + 1).deps)).toThrow(LINK_INVALID);
+    expect(() => editJob(s.db, s.job.id, { linkedJobId: s.job.id }, { byUserId: "u1", expectedUpdatedAt: upd() }, at(T0 + 2).deps)).toThrow(UserError);
+    editJob(s.db, s.job.id, { linkedJobId: mkt.id }, { byUserId: "u1", expectedUpdatedAt: upd() }, at(T0 + 3).deps);
+    expect(getJob(s).linkedJobId).toBe(mkt.id);
+    expect(notes(s)).toContain(`Progetto collegato: — → ${mkt.code}`);
     editJob(s.db, s.job.id, { linkedJobId: null }, { byUserId: "u1", expectedUpdatedAt: upd() }, at(T0 + 4).deps);
     expect(getJob(s).linkedJobId).toBeNull();
   });
@@ -207,9 +221,9 @@ describe("assignees (I4)", () => {
     expect(addAssignee(s.db, s.job.id, "u2", "u1", deps)).toEqual({ added: true });
     expect(assignees(s)).toEqual(["u1", "u2"]);
     expect(notified).toEqual([
-      expect.objectContaining({ userIds: ["u2"], title: `Assegnata pratica ${s.job.code}`, body: "HDD · Mario Rossi", url: `/pratiche/${s.job.id}` }),
+      expect.objectContaining({ userIds: ["u2"], title: `Assegnato progetto ${s.job.code}`, body: "Sito vetrina · Mario Rossi", url: `/progetti/${s.job.id}` }),
     ]);
-    expect(notes(s)).toEqual(["Assegnata a Bruno"]);
+    expect(notes(s)).toEqual(["Assegnato a Bruno"]);
     // already assigned: no-op, no notification
     notified.length = 0;
     expect(addAssignee(s.db, s.job.id, "u2", "u1", deps)).toEqual({ added: false });
@@ -250,41 +264,8 @@ describe("assignees (I4)", () => {
 // Fix round 1
 // ---------------------------------------------------------------------------------------------
 
-const KEY = Buffer.alloc(32, 7).toString("base64");
-
-describe("RD password in Modifica pratica (fix I-1)", () => {
-  const upd = (s: S) => getJob(s).updatedAt.getTime();
-
-  it("replaces the secret: encrypted v2 bound to the job, note without the value", () => {
-    const s = setup();
-    editJob(s.db, s.job.id, { secret: "Chiave-BitLocker-123" }, { byUserId: "u1", expectedUpdatedAt: upd(s) }, at(T0 + 1).deps);
-    const enc = getJob(s).secretEnc!;
-    expect(enc.startsWith("v2")).toBe(true);
-    expect(decryptSecret(enc, KEY, s.job.id)).toBe("Chiave-BitLocker-123");
-    expect(notes(s)).toEqual(["Password del supporto aggiornata"]);
-    expect(notes(s).join(" ")).not.toContain("BitLocker");
-  });
-
-  it("removes the secret with null; removing nothing writes no note", () => {
-    const s = setup();
-    editJob(s.db, s.job.id, { secret: null }, { byUserId: "u1", expectedUpdatedAt: upd(s) }, at(T0 + 1).deps);
-    expect(notes(s)).toEqual([]);
-    editJob(s.db, s.job.id, { secret: "1234" }, { byUserId: "u1", expectedUpdatedAt: upd(s) }, at(T0 + 2).deps);
-    editJob(s.db, s.job.id, { secret: null, accessories: "Cavo" }, { byUserId: "u1", expectedUpdatedAt: upd(s) }, at(T0 + 3).deps);
-    expect(getJob(s).secretEnc).toBeNull();
-    expect(notes(s).at(-1)).toBe("Aggiornati: accessori\nPassword del supporto rimossa");
-  });
-
-  it("a blank password is refused (use null to remove); RE jobs have no password", () => {
-    const s = setup();
-    expect(() => editJob(s.db, s.job.id, { secret: "   " }, { byUserId: "u1", expectedUpdatedAt: upd(s) }, at(T0 + 1).deps)).toThrow();
-    const re = s.mk("re", "ED-RE-PW");
-    expect(() => editJob(s.db, re.id, { secret: "x" }, { byUserId: "u1", expectedUpdatedAt: re.updatedAt.getTime() }, at(T0 + 2).deps)).toThrow(SECRET_RD_ONLY);
-  });
-});
-
 describe("closed jobs cannot be edited or reassigned (fix M-6)", () => {
-  it("annullato / riconsegnato: editJob, addAssignee and removeAssignee are refused, nothing written or notified", async () => {
+  it("annullato / chiuso: editJob, addAssignee and removeAssignee are refused, nothing written or notified", async () => {
     const s = setup();
     const { deps, notified } = testDeps();
     addAssignee(s.db, s.job.id, "u2", "u1", deps);
@@ -293,11 +274,9 @@ describe("closed jobs cannot be edited or reassigned (fix M-6)", () => {
     const before = notes(s).length;
     const seen = getJob(s).updatedAt.getTime();
     expect(() => editJob(s.db, s.job.id, { urgency: "emergenza" }, { byUserId: "u1", expectedUpdatedAt: seen }, deps)).toThrow(JOB_CLOSED);
-    // the secret erased at closure cannot be set again on the closed job
-    expect(() => editJob(s.db, s.job.id, { secret: "nuova" }, { byUserId: "u1", expectedUpdatedAt: seen }, deps)).toThrow(JOB_CLOSED);
     expect(() => addAssignee(s.db, s.job.id, "u1", "u2", deps)).toThrow(JOB_CLOSED);
     expect(() => removeAssignee(s.db, s.job.id, "u2", "u1")).toThrow(JOB_CLOSED);
-    expect(getJob(s)).toMatchObject({ urgency: "standard", secretEnc: null });
+    expect(getJob(s)).toMatchObject({ urgency: "standard", status: "annullato" });
     expect(assignees(s)).toEqual(["u1", "u2"]);
     expect(notes(s)).toHaveLength(before);
     expect(notified).toHaveLength(0);
@@ -314,7 +293,7 @@ describe("one notification wording for assignments (fix M-10)", () => {
     addAssignee(s2.db, s2.job.id, "u2", "u1", manual.deps);
     const strip = (n: { title: string; body?: string }) => ({ title: n.title.replace(s.job.code, "CODE"), body: n.body });
     expect(strip(manual.notified[0])).toEqual(strip(rule.notified[0]));
-    expect(manual.notified[0].title).toBe(`Assegnata pratica ${s2.job.code}`);
+    expect(manual.notified[0].title).toBe(`Assegnato progetto ${s2.job.code}`);
   });
 });
 

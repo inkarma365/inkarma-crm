@@ -1,56 +1,30 @@
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { z } from "@/lib/zod-it";
 import type { Db } from "@/db/client";
-import { customer, job, jobAssignee, note, user } from "@/db/schema";
+import { customer, domainName, job, jobAssignee, note, user } from "@/db/schema";
 import type { Workspace } from "@/domain/catalog";
 import { describeJobChanges } from "@/domain/job-changes";
 import { isTerminal, type Status } from "@/domain/status";
 import type { Deps, NotifyPayload } from "@/server/deps";
 import { UserError } from "@/server/errors";
-import { assignmentNotice, fireNotify, getActiveUserIds, IntakeFieldError, jobDeviceTypes, updateJobDetails, type Job } from "@/server/jobs";
+import { assignmentNotice, fireNotify, getActiveUserIds, IntakeFieldError, jobPatch, updateJobDetails, type Job } from "@/server/jobs";
 import { STALE_STATUS } from "@/server/status";
 
 /**
- * Job page edits (Task 12b, I4): "Modifica pratica" for the non-device fields and the
- * "Assegnatari" card. Device identity and the category are not edited here. The RD secret can be
- * replaced or removed (write-only: it is never read back here). Closed jobs (isTerminal) are frozen.
+ * Project page edits (Task 12b, I4): "Modifica progetto" and the "Assegnatari" card. Closed
+ * projects (isTerminal) are frozen.
  */
 
 export const ASSIGNEE_LAST = "Deve restare almeno un assegnatario";
 export const ASSIGNEE_INACTIVE = "Utente non attivo: non può essere assegnato";
-/** Riconsegnata / annullata: no edits, no (re)assignment, no notifications; the secret stays erased. */
-export const JOB_CLOSED = "La pratica è chiusa: riaprila per modificarla";
-export const SECRET_RD_ONLY = "La password del supporto si registra solo per il recupero dati";
-export const SECRET_UPDATED = "Password del supporto aggiornata";
-export const SECRET_REMOVED = "Password del supporto rimossa";
-
-const text = z.string().trim().max(5000, "Testo troppo lungo (massimo 5000 caratteri)").nullable();
+/** Chiuso / annullato: no edits, no (re)assignment, no notifications. */
+export const JOB_CLOSED = "Il progetto è chiuso: riaprilo per modificarlo";
 
 /**
- * Fields "Modifica pratica" may send (strict: category and devices are refused). `secret`: a new
- * RD password (encrypted v2, bound to the job id, by updateJobDetails), `null` removes it,
- * absent keeps it.
+ * Fields "Modifica progetto" may send (strict). `category` is the project type key, `deadline` a
+ * Rome day `YYYY-MM-DD` (null removes it), `domainId` a domain of the same customer (null removes it).
  */
-export const jobEditPatch = z
-  .object({
-    urgency: z.enum(["standard", "priorita", "emergenza"]),
-    symptoms: z.array(z.string().trim().min(1).max(100)).max(50),
-    description: z.string().trim().min(3, "Descrivi il problema (almeno 3 caratteri)").max(5000),
-    accessories: text,
-    visualCondition: text,
-    intakeMode: z.enum(["banco", "corriere"]),
-    tracking: z.string().trim().max(100).nullable(),
-    priorityData: text,
-    destinationMedia: text,
-    linkedJobId: z.string().max(100).nullable(),
-    secret: z
-      .string()
-      .max(1000, "Password troppo lunga (massimo 1000 caratteri)")
-      .refine((v) => v.trim().length > 0, "Scrivi la nuova password oppure scegli «Rimuovi password»")
-      .nullable(),
-  })
-  .partial()
-  .strict();
+export const jobEditPatch = jobPatch;
 export type JobEditPatch = z.input<typeof jobEditPatch>;
 
 type Tx = Db;
@@ -64,7 +38,7 @@ function userName(tx: Tx, id: string): string {
  * Edits the job (via updateJobDetails) only if `expectedUpdatedAt` is still the job's updatedAt:
  * check and write happen in one synchronous transaction, otherwise STALE_STATUS and nothing is
  * written. updatedAt then strictly increases. A timeline note lists the changes ("Urgenza:
- * Standard → Emergenza", …, "Assegnata a … (regole di assegnazione)"). Re-evaluating the rules
+ * Normale → Urgente", …, "Assegnato a … (regole di assegnazione)"). Re-evaluating the rules
  * follows updateJobDetails; its notifications go out only after commit.
  */
 export function editJob(
@@ -79,10 +53,9 @@ export function editJob(
   const out = db.transaction((t) => {
     const tx = asTx(t);
     const prev = tx.select().from(job).where(eq(job.id, jobId)).get();
-    if (!prev) throw new UserError("Pratica non trovata");
+    if (!prev) throw new UserError("Progetto non trovato");
     if (isTerminal(prev.status)) throw new UserError(JOB_CLOSED);
     if (prev.updatedAt.getTime() !== opts.expectedUpdatedAt) throw new UserError(STALE_STATUS);
-    if (patch.secret !== undefined && prev.workspace !== "rd") throw new UserError(SECRET_RD_ONLY);
     const at = new Date(Math.max(deps.now().getTime(), prev.updatedAt.getTime() + 1));
     let r: ReturnType<typeof updateJobDetails>;
     try {
@@ -99,12 +72,10 @@ export function editJob(
       throw e;
     }
     const codeOf = (id: string) => tx.select({ code: job.code }).from(job).where(eq(job.id, id)).get()?.code ?? id;
-    const changes = describeJobChanges(prev, r.job, codeOf);
-    // never the value: only that it changed
-    if (patch.secret) changes.push(SECRET_UPDATED);
-    else if (patch.secret === null && prev.secretEnc) changes.push(SECRET_REMOVED);
+    const domainOf = (id: string) => tx.select({ name: domainName.name }).from(domainName).where(eq(domainName.id, id)).get()?.name ?? id;
+    const changes = describeJobChanges(prev, r.job, codeOf, domainOf);
     if (r.addedAssigneeIds.length) {
-      changes.push(`Assegnata a ${r.addedAssigneeIds.map((id) => userName(tx, id)).join(", ")} (regole di assegnazione)`);
+      changes.push(`Assegnato a ${r.addedAssigneeIds.map((id) => userName(tx, id)).join(", ")} (regole di assegnazione)`);
     }
     if (changes.length) {
       tx.insert(note).values({ id: crypto.randomUUID(), jobId, authorId: opts.byUserId, body: changes.join("\n"), createdAt: at }).run();
@@ -115,23 +86,21 @@ export function editJob(
   return out;
 }
 
-/** What "Modifica pratica" shows and edits, as plain data. The RD secret is only `hasSecret`. */
+/** What "Modifica progetto" shows and edits, as plain data. */
 export type EditableJob = {
   id: string;
   workspace: Workspace;
-  /** job.updatedAt (epoch ms): the edit is refused (STALE_STATUS) if the job changed since. */
+  /** job.updatedAt (epoch ms): the edit is refused (STALE_STATUS) if the project changed since. */
   updatedAt: number;
+  title: string;
+  /** Project type key. */
+  category: string | null;
   urgency: "standard" | "priorita" | "emergenza";
-  symptoms: string[];
   description: string;
-  accessories: string | null;
-  visualCondition: string | null;
-  intakeMode: "banco" | "corriere";
-  tracking: string | null;
-  priorityData: string | null;
-  destinationMedia: string | null;
+  /** Rome day `YYYY-MM-DD`. */
+  deadline: string | null;
+  domainId: string | null;
   linkedJobId: string | null;
-  hasSecret: boolean;
 };
 
 export function loadEditableJob(db: Db, jobId: string): EditableJob | null {
@@ -141,30 +110,26 @@ export function loadEditableJob(db: Db, jobId: string): EditableJob | null {
     id: j.id,
     workspace: j.workspace,
     updatedAt: j.updatedAt.getTime(),
+    title: j.title,
+    category: j.category,
     urgency: j.urgency,
-    symptoms: j.symptoms,
     description: j.description,
-    accessories: j.accessories,
-    visualCondition: j.visualCondition,
-    intakeMode: j.intakeMode,
-    tracking: j.tracking,
-    priorityData: j.priorityData,
-    destinationMedia: j.destinationMedia,
+    deadline: j.deadline,
+    domainId: j.domainId,
     linkedJobId: j.linkedJobId,
-    hasSecret: !!j.secretEnc,
   };
 }
 
-/** Jobs "Modifica pratica" may link: same customer, the other workspace (recupero ↔ riparazione). */
-export type LinkCandidate = { id: string; code: string; workspace: Workspace; status: Status };
+/** Projects "Modifica progetto" may link: the other projects of the same customer. */
+export type LinkCandidate = { id: string; code: string; title: string; workspace: Workspace; status: Status };
 
 export function linkCandidates(db: Db, jobId: string): LinkCandidate[] {
-  const j = db.select({ customerId: job.customerId, workspace: job.workspace }).from(job).where(eq(job.id, jobId)).get();
+  const j = db.select({ customerId: job.customerId }).from(job).where(eq(job.id, jobId)).get();
   if (!j) return [];
   return db
-    .select({ id: job.id, code: job.code, workspace: job.workspace, status: job.status })
+    .select({ id: job.id, code: job.code, title: job.title, workspace: job.workspace, status: job.status })
     .from(job)
-    .where(and(eq(job.customerId, j.customerId), ne(job.workspace, j.workspace), ne(job.id, jobId)))
+    .where(and(eq(job.customerId, j.customerId), ne(job.id, jobId)))
     .orderBy(asc(job.createdAt))
     .all();
 }
@@ -178,7 +143,7 @@ export function assignableUsers(db: Db): { id: string; name: string }[] {
 
 /**
  * Manual assignment. Adds `userId` (an active user) to the job's assignees with a timeline note
- * "Assegnata a <nome>" and notifies only that user (assignmentNotice: "Assegnata pratica <code>"),
+ * "Assegnato a <nome>" and notifies only that user (assignmentNotice: "Assegnato progetto <code>"),
  * unless they assigned themselves. Already assigned: nothing written, `added: false`. Closed: JOB_CLOSED.
  */
 export function addAssignee(db: Db, jobId: string, userId: string, byUserId: string, deps: Deps): { added: boolean } {
@@ -186,20 +151,20 @@ export function addAssignee(db: Db, jobId: string, userId: string, byUserId: str
   const out = db.transaction((t) => {
     const tx = asTx(t);
     const row = tx
-      .select({ id: job.id, code: job.code, workspace: job.workspace, status: job.status, name: customer.name })
+      .select({ id: job.id, code: job.code, title: job.title, status: job.status, name: customer.name })
       .from(job)
       .innerJoin(customer, eq(customer.id, job.customerId))
       .where(eq(job.id, jobId))
       .get();
-    if (!row) throw new UserError("Pratica non trovata");
+    if (!row) throw new UserError("Progetto non trovato");
     if (isTerminal(row.status)) throw new UserError(JOB_CLOSED);
     if (!getActiveUserIds(tx).includes(userId)) throw new UserError(ASSIGNEE_INACTIVE);
     const exists = tx.select().from(jobAssignee).where(and(eq(jobAssignee.jobId, jobId), eq(jobAssignee.userId, userId))).get();
     if (exists) return null;
     tx.insert(jobAssignee).values({ jobId, userId }).run();
-    tx.insert(note).values({ id: crypto.randomUUID(), jobId, authorId: byUserId, body: `Assegnata a ${userName(tx, userId)}`, createdAt: now }).run();
+    tx.insert(note).values({ id: crypto.randomUUID(), jobId, authorId: byUserId, body: `Assegnato a ${userName(tx, userId)}`, createdAt: now }).run();
     // same wording as the rule-based assignment (updateJobDetails)
-    return assignmentNotice(row, jobDeviceTypes(tx, jobId), row.name, [userId]);
+    return assignmentNotice(row, row.name, [userId]);
   });
   if (!out) return { added: false };
   if (userId !== byUserId) fireNotify(deps, out);
@@ -211,7 +176,7 @@ export function removeAssignee(db: Db, jobId: string, userId: string, byUserId: 
   return db.transaction((t) => {
     const tx = asTx(t);
     const j = tx.select({ status: job.status }).from(job).where(eq(job.id, jobId)).get();
-    if (!j) throw new UserError("Pratica non trovata");
+    if (!j) throw new UserError("Progetto non trovato");
     if (isTerminal(j.status)) throw new UserError(JOB_CLOSED);
     const current = tx.select().from(jobAssignee).where(eq(jobAssignee.jobId, jobId)).all().map((a) => a.userId);
     if (!current.includes(userId)) return { removed: false };

@@ -34,7 +34,7 @@ async function expectRenderedOnce(page: Page, what: string, key: string) {
   expect(await page.locator(key).count(), `${what}: ${key}`).toBe(1);
 }
 
-test("full page loads render Home, intake and the job page once, with no hydration error", async ({ page }) => {
+test("full page loads render Home, new project and the project page once, with no hydration error", async ({ page }) => {
   test.slow();
   const errors = watchHydration(page);
   await login(page, ADMIN);
@@ -43,13 +43,13 @@ test("full page loads render Home, intake and the job page once, with no hydrati
   await loadFully(page, "/");
   await expectRenderedOnce(page, "Home", "h1");
 
-  await loadFully(page, "/w/rd/nuova");
-  await expect(page.getByRole("button", { name: "Salva", exact: true })).toBeEnabled({ timeout: 30_000 });
-  await expectRenderedOnce(page, "intake", "[cmdk-input]");
+  await loadFully(page, "/w/web/nuova");
+  await expect(page.getByRole("button", { name: "Crea progetto", exact: true })).toBeEnabled({ timeout: 30_000 });
+  await expectRenderedOnce(page, "new project", "[cmdk-input]");
 
   await loadFully(page, job.url);
   await expect(page.locator("[data-hydrated=true]").first()).toBeAttached({ timeout: 30_000 });
-  await expectRenderedOnce(page, "job page", 'textarea[aria-label="Nuova nota"]');
+  await expectRenderedOnce(page, "project page", 'textarea[aria-label="Nuova nota"]');
 
   expect(errors).toEqual([]);
 });

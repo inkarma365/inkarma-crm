@@ -17,14 +17,16 @@ import { MESSAGE_KEYS, MESSAGE_VARS, placeholderError } from "@/domain/settings-
 import { STATUSES, type Status } from "@/domain/status";
 import { renderTemplate } from "@/domain/templates";
 import { cn } from "@/lib/utils";
-import { insertPlaceholder, PlaceholderChips, PlaceholderWarning } from "./placeholders";
+import { EmailPreviewDialog } from "./email-preview-dialog";
+import { OtherEmails, type OtherEmailKind } from "./email-others";
+import { insertPlaceholder, PlaceholderChips, PlaceholderHelp, PlaceholderWarning } from "./placeholders";
 import { SaveBar } from "./save-bar";
 
 export type MessagesValues = { templates: Settings["templates"]; quoteTemplate: Settings["quoteTemplate"] };
 type ItemKey = Status | "quote";
 type FieldKey = "subject" | "body" | "whatsapp";
 
-const QUOTE_LABEL = "Email del preventivo";
+const QUOTE_LABEL = "Email della proposta";
 const ITEMS: { key: ItemKey; label: string }[] = [
   ...STATUSES.map((s) => ({ key: s.key as ItemKey, label: s.label as string })),
   { key: "quote", label: QUOTE_LABEL },
@@ -55,15 +57,18 @@ export function MessagesEditor({
   initial,
   defaults,
   example,
+  otherKinds,
 }: {
   initial: MessagesValues;
   defaults: MessagesValues;
+  /** Emails with a fixed text (sheet, sign link, shared files, team notice): preview and test only. */
+  otherKinds: OtherEmailKind[];
   /** Example values for the preview (company name and link base come from the server). */
   example: { azienda: string; baseUrl: string };
 }) {
   const [saved, setSaved] = useState(initial);
   const [values, setValues] = useState(initial);
-  const [item, setItem] = useState<ItemKey>("preso_in_carico");
+  const [item, setItem] = useState<ItemKey>("brief");
   const [focused, setFocused] = useState<FieldKey>("body");
   const [pending, start] = useTransition();
   const refs = {
@@ -119,13 +124,16 @@ export function MessagesEditor({
 
   const vars: Record<string, string> = {
     cliente: "Mario Rossi",
-    codice: "RD-2026-0042",
-    dispositivo: "HDD WD Blue",
+    codice: "WEB-2026-0001",
+    progetto: "Nuovo sito Rossi Arredamenti",
+    tipo: "Sito vetrina",
+    linea: "Siti ed e-commerce",
     link: `${example.baseUrl}/s/esempio`,
     azienda: example.azienda,
-    importo: "250,00 €",
-    stato: isQuote ? labelOf("preventivo_inviato") : labelOf(item),
-    preventivo: "Recupero completo dei dati e copia su disco esterno",
+    importo: "2.400,00 €",
+    stato: isQuote ? labelOf("proposta_inviata") : labelOf(item),
+    preventivo: "Sito vetrina di 5 pagine con modulo contatti, SEO di base e formazione all'uso.",
+    consegna: "24 gennaio 2027",
   };
   const isDefault = JSON.stringify(fields) === JSON.stringify(fieldsOf(defaults, item)) &&
     (isQuote || values.templates[item as Status].emailEnabled === defaults.templates[item as Status].emailEnabled);
@@ -190,14 +198,17 @@ export function MessagesEditor({
                     <h2 className="text-base font-semibold">{labelOf(item)}</h2>
                     <p className="text-sm text-muted-foreground">
                       {isQuote
-                        ? "Inviata con «Invia preventivo»: contiene importo, descrizione e il link per approvare."
-                        : "Inviato al cliente quando la pratica passa a questo stato."}
+                        ? "Inviata con «Invia preventivo»: contiene importo, dettaglio e il pulsante per approvare."
+                        : "Inviato al cliente quando il progetto passa a questo stato."}
                     </p>
                   </div>
-                  <Button type="button" variant="ghost" className="h-11 md:h-8" disabled={isDefault} onClick={restoreDefault}>
-                    <RotateCcw aria-hidden />
-                    Ripristina testo predefinito
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <EmailPreviewDialog kind={isQuote ? "quote" : item} label={labelOf(item)} draft={{ subject: fields.subject, body: fields.body }} />
+                    <Button type="button" variant="ghost" className="h-11 md:h-8" disabled={isDefault} onClick={restoreDefault}>
+                      <RotateCcw aria-hidden />
+                      Ripristina testo predefinito
+                    </Button>
+                  </div>
                 </div>
 
                 {tpl && (
@@ -207,7 +218,7 @@ export function MessagesEditor({
                       Invia email al cliente
                       <span className="block text-sm text-muted-foreground">
                         {tpl.emailEnabled
-                          ? "Proposta a ogni cambio di stato; l'operatore può non inviarla."
+                          ? "L'email parte a ogni cambio di stato; l'operatore può scegliere di non inviarla."
                           : "Spenta: per questo stato non parte nessuna email."}
                       </span>
                     </span>
@@ -246,6 +257,9 @@ export function MessagesEditor({
                   ),
                 )}
 
+                <p className="text-sm text-muted-foreground">
+                  Scrivi solo il testo: il pulsante con il link (per esempio «Segui il progetto») lo aggiunge l&apos;email da sé, con i colori e i dati dell&apos;azienda.
+                </p>
                 <PlaceholderChips
                   vars={MESSAGE_VARS}
                   target={FIELD_LABEL[fields[focused] === undefined ? "body" : focused]}
@@ -254,6 +268,7 @@ export function MessagesEditor({
                     insertPlaceholder(refs[f].current, fields[f] ?? "", k, (v) => setField(f, v));
                   }}
                 />
+                <PlaceholderHelp vars={MESSAGE_VARS} />
               </CardContent>
             </Card>
           </section>
@@ -284,6 +299,8 @@ export function MessagesEditor({
           </section>
         </div>
       </div>
+
+      <OtherEmails kinds={otherKinds} />
 
       <SaveBar dirty={dirty} pending={pending} onSave={onSave} onReset={() => setValues(saved)} />
     </div>

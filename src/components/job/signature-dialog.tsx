@@ -10,7 +10,7 @@ import {
   saveScreenSignatureAction,
   sendReceiptEmailAction,
   type SignLinkOk,
-} from "@/app/(app)/pratiche/[id]/actions";
+} from "@/app/(app)/progetti/[id]/actions";
 import { SignaturePadField, type SignaturePadHandle } from "@/components/signature/signature-pad";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -43,7 +43,7 @@ type DialogProps = { open: boolean; onOpenChange: (open: boolean) => void; jobId
 
 /**
  * "Firma del cliente": name + full-width pad, "Cancella" / "Conferma" (disabled while the pad is
- * empty). After saving: "Stampa ricevuta firmata" and "Invia ricevuta firmata via email".
+ * empty). After saving: "Stampa scheda firmata" and "Invia scheda firmata via email".
  */
 export function ScreenSignatureDialog({
   defaultName,
@@ -106,7 +106,7 @@ function ScreenForm({
   function sendEmail() {
     startSend(async () => {
       const r = await sendReceiptEmailAction(jobId);
-      if (r.ok) toast.success(`Ricevuta firmata inviata a ${r.email}`);
+      if (r.ok) toast.success(`Scheda progetto firmata inviata a ${r.email}`);
       else toast.error(r.error);
     });
   }
@@ -121,9 +121,9 @@ function ScreenForm({
         <div role="status" className="flex gap-3 rounded-lg border border-emerald-600/25 bg-emerald-500/8 p-4 text-emerald-900 dark:text-emerald-100">
           <CircleCheck className="mt-0.5 size-5 shrink-0" aria-hidden />
           <div>
-            <p className="font-semibold">Ricevuta firmata</p>
+            <p className="font-semibold">Scheda progetto firmata</p>
             <p className="text-sm opacity-90">
-              Pratica {code}, firmata sullo schermo da {signedBy}. Stampala o inviala al cliente.
+              Progetto {code}, firmata sullo schermo da {signedBy}. Stampala o inviala al cliente.
             </p>
           </div>
         </div>
@@ -131,7 +131,7 @@ function ScreenForm({
           <Button asChild className="h-11 md:h-9">
             <a href={receiptPath(jobId)} target="_blank" rel="noopener">
               <Printer aria-hidden />
-              Stampa ricevuta firmata
+              Stampa scheda firmata
             </a>
           </Button>
           <div className="grid gap-1">
@@ -144,7 +144,7 @@ function ScreenForm({
               onClick={sendEmail}
             >
               {sending ? <Loader2 className="animate-spin" aria-hidden /> : <Mail aria-hidden />}
-              Invia ricevuta firmata via email
+              Invia scheda firmata via email
             </Button>
             {!customerEmail && (
               <p id={ids.emailReason} className="text-xs text-muted-foreground">
@@ -169,7 +169,7 @@ function ScreenForm({
       <DialogHeader>
         <DialogTitle>Firma del cliente</DialogTitle>
         <DialogDescription>
-          Ricevuta della pratica {code}. Fai firmare il cliente sullo schermo: la firma viene stampata sulla ricevuta.
+          Scheda del progetto {code}. Fai firmare il cliente sullo schermo: la firma viene stampata sulla scheda progetto.
         </DialogDescription>
       </DialogHeader>
       {replace && <ReplaceWarning />}
@@ -217,7 +217,7 @@ function ReplaceWarning() {
   return (
     <p className="flex gap-2 rounded-lg border border-amber-600/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
       <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <span>La firma attuale verrà sostituita; resta archiviata nella cronologia della pratica.</span>
+      <span>La firma attuale verrà sostituita; resta archiviata nella cronologia del progetto.</span>
     </p>
   );
 }
@@ -328,7 +328,7 @@ function SignLinkForm({ jobId, replace, customerEmail, activeLink, updatedAt }: 
           {result
             ? `Link valido fino al ${formatDate(result.expiresAt)}.`
             : customerEmail
-              ? `Invieremo a ${customerEmail} un link personale, valido 14 giorni, con la ricevuta in allegato: il cliente legge le condizioni e firma dal telefono.`
+              ? `Invieremo a ${customerEmail} un link personale, valido 14 giorni, con la scheda progetto in allegato: il cliente legge le condizioni e firma dal telefono.`
               : "Il cliente non ha un'email: crea il link e invialo su WhatsApp o copialo dove preferisci. È valido 14 giorni."}
         </DialogDescription>
       </DialogHeader>
@@ -351,7 +351,7 @@ function SignLinkForm({ jobId, replace, customerEmail, activeLink, updatedAt }: 
             {result.emailedTo ? <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden /> : <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />}
             <span>
               {result.emailedTo
-                ? `Email inviata a ${result.emailedTo} con la ricevuta in allegato.`
+                ? `Email inviata a ${result.emailedTo} con la scheda progetto in allegato.`
                 : (result.emailError ?? "Il cliente non ha un'email: invia il link su WhatsApp o copialo.")}
             </span>
           </p>
@@ -429,7 +429,7 @@ function PaperForm({ jobId, replace, onOpenChange }: DialogProps) {
       if (replace) fd.append("replace", "1");
       const r = await markPaperSignedAction(jobId, fd);
       if (!r.ok) return setError(r.error);
-      toast.success("Ricevuta firmata su carta");
+      toast.success("Scheda progetto firmata su carta");
       onOpenChange(false);
     });
   }
@@ -439,7 +439,7 @@ function PaperForm({ jobId, replace, onOpenChange }: DialogProps) {
       <DialogHeader>
         <DialogTitle>Firmata su carta</DialogTitle>
         <DialogDescription>
-          Conferma che il cliente ha firmato la ricevuta stampata. Puoi allegare una foto o il PDF della scansione.
+          Conferma che il cliente ha firmato la scheda progetto stampata. Puoi allegare una foto o il PDF della scansione.
         </DialogDescription>
       </DialogHeader>
       {replace && <ReplaceWarning />}

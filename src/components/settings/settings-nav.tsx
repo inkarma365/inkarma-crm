@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, FileText, MessageSquareText, Route, UsersRound, type LucideIcon } from "lucide-react";
+import { Activity, BellRing, Building2, FileText, MessageSquareText, Route, UsersRound, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
@@ -12,6 +12,8 @@ const SECTIONS: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/impostazioni/regole", label: "Regole", icon: Route },
   { href: "/impostazioni/condizioni", label: "Condizioni", icon: FileText },
   { href: "/impostazioni/messaggi", label: "Messaggi", icon: MessageSquareText },
+  { href: "/impostazioni/rinnovi", label: "Rinnovi e avvisi", icon: BellRing },
+  { href: "/impostazioni/stato-server", label: "Stato server", icon: Activity },
 ];
 
 /** Settings sub-navigation: a scrollable pill row on phones, a side list from md up. */

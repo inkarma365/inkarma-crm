@@ -23,7 +23,7 @@ type State =
 const MESSAGES: Partial<Record<State, string>> = {
   unsupported: "Questo browser non supporta le notifiche push.",
   "ios-not-installed":
-    "Su iPhone e iPad le notifiche arrivano solo all'app installata: in Safari tocca Condividi → Aggiungi a Home, apri Dataflow dalla schermata Home e attivale da qui.",
+    "Su iPhone e iPad le notifiche arrivano solo all'app installata: in Safari tocca Condividi → Aggiungi a Home, apri inKarma dalla schermata Home e attivale da qui.",
   "not-configured": "Notifiche push non configurate sul server",
   "no-worker": "Servizio notifiche non ancora pronto: ricarica la pagina e riprova.",
   denied: "Hai bloccato le notifiche per questo sito: riattivale dalle impostazioni del browser, poi ricarica la pagina.",

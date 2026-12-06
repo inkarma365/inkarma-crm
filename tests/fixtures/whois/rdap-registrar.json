@@ -1,0 +1,18 @@
+{
+  "objectClassName": "domain",
+  "ldhName": "EXAMPLE.COM",
+  "entities": [{
+    "roles": ["registrant"],
+    "vcardArray": ["vcard", [["fn", {}, "text", "Example Agency"]]],
+    "entities": [{
+      "roles": ["registrar"],
+      "vcardArray": ["vcard", [
+        ["version", {}, "text", "4.0"],
+        ["fn", {}, "text", "Example Registrar, Inc."]
+      ]]
+    }]
+  }],
+  "events": [
+    { "eventAction": "expiration", "eventDate": "2028-03-15T00:00:00Z" }
+  ]
+}

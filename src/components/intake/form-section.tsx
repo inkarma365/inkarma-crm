@@ -8,8 +8,8 @@ import type { Workspace } from "@/domain/catalog";
 import { cn } from "@/lib/utils";
 
 const SECTION_DOT: Record<Workspace, string> = {
-  rd: "bg-ws-rd/12 text-ws-rd",
-  re: "bg-ws-re/20 text-foreground",
+  web: "bg-ws-web/12 text-ws-web",
+  mkt: "bg-ws-mkt/12 text-ws-mkt",
 };
 
 export function Section({ n, ws, title, children }: { n: number; ws: Workspace; title: string; children: ReactNode }) {

@@ -9,6 +9,9 @@ const nextConfig: NextConfig = {
     authInterrupts: true,
     // photo/scan uploads go through server actions: 8 MB files + multipart overhead
     serverActions: { bodySizeLimit: "9mb" },
+    // the proxy buffers request bodies up to this size and silently truncates beyond it (default
+    // 10 MB): customer documents are up to 15 MB (+ multipart), drive upload chunks are 8 MB
+    proxyClientMaxBodySize: "16mb",
   },
   images: { unoptimized: true },
   // fontkit (glyph coverage for printed text, src/pdf/glyphs.ts) stays a plain Node require, like

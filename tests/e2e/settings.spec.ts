@@ -35,7 +35,7 @@ test("operator gets 403 on every settings page and the PDF preview", async ({ pa
     await expect(page.getByText("Non hai i permessi")).toBeVisible();
   }
   const pdf = await page.request.post("/impostazioni/condizioni/anteprima", {
-    form: { workspace: "rd", text: "x", custodyDays: "90", workCopyDays: "30" },
+    form: { workspace: "web", text: "x" },
   });
   expect(pdf.status()).toBe(403);
   expect(pdf.headers()["content-type"] ?? "").not.toContain("pdf");
@@ -123,43 +123,43 @@ test("admin creates an operator who can log in; deactivation locks them out", as
   await page.keyboard.press("Escape");
 });
 
-test("rule NAS → operatore: preview, then a new NAS job is assigned to the operator only", async ({ page }) => {
+test("rule E-commerce → operatore: preview, then a new e-commerce project is assigned to the operator only", async ({ page }) => {
   test.setTimeout(300_000); // intake + settings round trips; the CI box is shared
   await login(page, ADMIN);
   await page.goto("/impostazioni/regole");
   await hydrated(page);
-  const rd = page.getByRole("region", { name: "Recupero dati" });
-  await rd.getByRole("button", { name: "Aggiungi regola" }).click();
-  const rule = rd.getByRole("group", { name: /^Regola \d+$/ }).last();
-  await pick(page, rule, "Tipo di dispositivo", "NAS");
+  const web = page.getByRole("region", { name: "Siti ed e-commerce" });
+  await web.getByRole("button", { name: "Aggiungi regola" }).click();
+  const rule = web.getByRole("group", { name: /^Regola \d+$/ }).last();
+  await pick(page, rule, "Tipo di progetto", "E-commerce");
   await rule.getByRole("button", { name: "Operatore Test" }).click();
   await expect(rule.getByRole("button", { name: "Operatore Test" })).toHaveAttribute("aria-pressed", "true");
 
   // live preview with the real matchAssignees
-  const preview = rd.getByRole("group", { name: "Prova le regole" });
-  await pick(page, preview, "Tipo di prova", "NAS");
+  const preview = web.getByRole("group", { name: "Prova le regole" });
+  await pick(page, preview, "Tipo di prova", "E-commerce");
   await expect(preview).toContainText("andrebbe a: Operatore Test");
-  await pick(page, preview, "Tipo di prova", "HDD");
+  await pick(page, preview, "Tipo di prova", "Sito vetrina");
   await expect(preview).toContainText("tutti gli utenti attivi");
 
   await save(page, "Regole salvate");
   await page.reload();
   await hydrated(page);
-  await expect(rd.getByRole("group", { name: /^Regola \d+$/ }).last().getByRole("combobox", { name: "Tipo di dispositivo" })).toHaveText("NAS");
+  await expect(web.getByRole("group", { name: /^Regola \d+$/ }).last().getByRole("combobox", { name: "Tipo di progetto" })).toHaveText("E-commerce");
 
-  // a new NAS job
+  // a new e-commerce project
   const id = uid();
-  await page.goto("/w/rd/nuova");
-  await expect(page.getByRole("button", { name: "Salva", exact: true })).toBeEnabled({ timeout: 30_000 });
-  await page.getByLabel("Cerca cliente").fill(`Cliente Nas ${id}`);
-  await page.getByRole("option", { name: `Crea nuovo «Cliente Nas ${id}»` }).click();
+  await page.goto("/w/web/nuova");
+  await expect(page.getByRole("button", { name: "Crea progetto", exact: true })).toBeEnabled({ timeout: 30_000 });
+  await page.getByLabel("Cerca cliente").fill(`Cliente Shop ${id}`);
+  await page.getByRole("option", { name: `Crea nuovo «Cliente Shop ${id}»` }).click();
   await page.getByLabel("Telefono").fill("347 1234567");
   await page.getByRole("button", { name: "Crea cliente" }).click();
-  await page.getByRole("radio", { name: "NAS" }).click();
-  await page.getByRole("group", { name: "Disco 1" }).getByLabel("Seriale").fill(`NASR-${id}`);
-  await page.getByLabel("Descrizione del problema").fill("Volume non montato");
-  await page.getByRole("button", { name: "Salva", exact: true }).click();
-  await expect(page).toHaveURL(/\/pratiche\/[^/?]+$/, { timeout: 30_000 });
+  await page.getByLabel("Titolo").fill(`Negozio ${id}`);
+  await page.getByRole("radio", { name: "E-commerce" }).click();
+  await page.getByLabel("Brief").fill("Negozio online con pagamento a carta");
+  await page.getByRole("button", { name: "Crea progetto", exact: true }).click();
+  await expect(page).toHaveURL(/\/progetti\/[^/?]+$/, { timeout: 30_000 });
   const assigned = page.getByRole("list", { name: "Assegnatari" });
   await expect(assigned).toContainText("Operatore Test");
   await expect(assigned).not.toContainText("Admin Test");
@@ -167,21 +167,21 @@ test("rule NAS → operatore: preview, then a new NAS job is assigned to the ope
   // cleanup: remove the rule so other specs keep the default routing
   await page.goto("/impostazioni/regole");
   await hydrated(page);
-  const last = rd.getByRole("group", { name: /^Regola \d+$/ }).last();
+  const last = web.getByRole("group", { name: /^Regola \d+$/ }).last();
   await last.getByRole("button", { name: /^Elimina regola/ }).click();
   await save(page, "Regole salvate");
 });
 
-test("the edited 'Pronto' template is what the customer receives", async ({ page, isMobile }) => {
+test("the edited 'In sviluppo' template is what the customer receives", async ({ page, isMobile }) => {
   test.setTimeout(300_000); // intake + settings round trips; the CI box is shared
   const marker = `MK${uid()}`;
   await login(page, ADMIN);
   await page.goto("/impostazioni/messaggi");
   await hydrated(page);
-  if (isMobile) await pick(page, page, "Messaggio", "Pronto");
-  else await page.getByRole("button", { name: "Pronto", exact: true }).click();
+  if (isMobile) await pick(page, page, "Messaggio", "In sviluppo");
+  else await page.getByRole("button", { name: "In sviluppo", exact: true }).click();
   const editor = page.getByRole("region", { name: "Modifica messaggio" });
-  await expect(editor).toContainText("Pronto");
+  await expect(editor).toContainText("In sviluppo");
   const subject = editor.getByLabel("Oggetto");
   const original = await subject.inputValue();
 
@@ -197,8 +197,8 @@ test("the edited 'Pronto' template is what the customer receives", async ({ page
   await save(page, "Messaggi salvati");
 
   const job = await createJobViaIntake(page);
-  await page.getByRole("region", { name: "Intestazione pratica" }).getByRole("button", { name: "Cambia stato" }).click();
-  await page.getByRole("menuitem", { name: "Pronto" }).click();
+  await page.getByRole("region", { name: "Intestazione progetto" }).getByRole("button", { name: "Cambia stato" }).click();
+  await page.getByRole("menuitem", { name: "In sviluppo", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Conferma" }).click();
 
   const outbox = path.resolve(process.cwd(), E2E_DATA_DIR, "outbox");
@@ -216,8 +216,8 @@ test("the edited 'Pronto' template is what the customer receives", async ({ page
   // restore the default subject for the other specs
   await page.goto("/impostazioni/messaggi");
   await hydrated(page);
-  if (isMobile) await pick(page, page, "Messaggio", "Pronto");
-  else await page.getByRole("button", { name: "Pronto", exact: true }).click();
+  if (isMobile) await pick(page, page, "Messaggio", "In sviluppo");
+  else await page.getByRole("button", { name: "In sviluppo", exact: true }).click();
   await page.getByRole("region", { name: "Modifica messaggio" }).getByLabel("Oggetto").fill(original);
   await save(page, "Messaggi salvati");
 });
@@ -228,13 +228,13 @@ test("conditions: live count, unsaved guard and admin-only PDF preview of the un
   await login(page, ADMIN);
   await page.goto("/impostazioni/condizioni");
   await hydrated(page);
-  const rd = page.getByRole("region", { name: "Recupero dati" });
-  const text = rd.getByLabel("Condizioni Recupero dati");
+  const web = page.getByRole("region", { name: "Siti ed e-commerce" });
+  const text = web.getByLabel("Condizioni Siti ed e-commerce");
   const before = (await text.inputValue()).length;
   const nf = new Intl.NumberFormat("it-IT", { useGrouping: "always" });
-  await expect(rd.getByTestId("char-count")).toContainText(`${nf.format(before)} /`);
-  await text.fill(`${marker} entro {{custodyDays}} giorni.`);
-  await expect(rd.getByTestId("char-count")).toContainText(`${nf.format(`${marker} entro {{custodyDays}} giorni.`.length)} /`);
+  await expect(web.getByTestId("char-count")).toContainText(`${nf.format(before)} /`);
+  await text.fill(`${marker} per {{ragioneSociale}}.`);
+  await expect(web.getByTestId("char-count")).toContainText(`${nf.format(`${marker} per {{ragioneSociale}}.`.length)} /`);
   await expect(page.getByRole("button", { name: "Salva", exact: true })).toBeEnabled();
 
   // leaving with unsaved edits asks first
@@ -246,22 +246,22 @@ test("conditions: live count, unsaved guard and admin-only PDF preview of the un
 
   // the preview renders the current (unsaved) text, marked ANTEPRIMA, via POST
   const res = await page.request.post("/impostazioni/condizioni/anteprima", {
-    form: { workspace: "rd", text: await text.inputValue(), custodyDays: "45", workCopyDays: "30" },
+    form: { workspace: "web", text: await text.inputValue() },
   });
   expect(res.status()).toBe(200);
   expect(res.headers()["content-type"]).toBe("application/pdf");
   const pdf = readPdf(Buffer.from(await res.body()));
   expect(pdf.flat).toContain("ANTEPRIMA");
-  expect(pdf.flat.replace(/\s+/g, " ")).toContain(`${marker} entro 45 giorni.`);
+  expect(pdf.flat.replace(/\s+/g, " ")).toContain(marker);
 
   // an oversized body is refused before it is read
   const big = await page.request.post("/impostazioni/condizioni/anteprima", {
-    form: { workspace: "rd", text: "a".repeat(200_000), custodyDays: "45", workCopyDays: "30" },
+    form: { workspace: "web", text: "a".repeat(200_000) },
   });
   expect(big.status()).toBe(413);
 
   // "Ripristina bozza predefinita" asks for confirmation, then nothing is left to save
-  await rd.getByRole("button", { name: "Ripristina bozza predefinita" }).click();
+  await web.getByRole("button", { name: "Ripristina bozza predefinita" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Ripristina" }).click();
   await expect(text).toHaveValue(/^BOZZA/);
   await expect(page.getByRole("button", { name: "Salva", exact: true })).toBeDisabled();

@@ -1,56 +1,58 @@
-import { INTAKE_MODE_OPTIONS, URGENCY_OPTIONS } from "@/domain/intake";
+import { projectTypeLabel, type Workspace } from "@/domain/catalog";
+import { URGENCY_OPTIONS } from "@/domain/intake";
 
-/** The editable (non-device) job fields compared by describeJobChanges. */
+/** The editable job fields compared by describeJobChanges. */
 export type EditableJobFields = {
+  workspace: Workspace;
+  title: string;
+  /** Project type key (`job.category`). */
+  category: string | null;
   urgency: string;
-  intakeMode: string;
-  tracking: string | null;
-  symptoms: string[];
   description: string;
-  accessories: string | null;
-  visualCondition: string | null;
-  priorityData: string | null;
-  destinationMedia: string | null;
+  deadline: string | null;
+  domainId: string | null;
   linkedJobId: string | null;
 };
 
 const label = (opts: { key: string; label: string }[], k: string) => opts.find((o) => o.key === k)?.label ?? k;
 const shown = (v: string | null | undefined) => (v && v.trim() ? v : "—");
 
-/** Free-text fields: only "Aggiornati: …" (their content can be long). */
-const TEXTS: [keyof EditableJobFields, string][] = [
-  ["description", "descrizione"],
-  ["accessories", "accessori"],
-  ["visualCondition", "condizioni visive"],
-  ["priorityData", "dati prioritari"],
-  ["destinationMedia", "supporto di destinazione"],
-];
+/** "2026-12-24" → "24/12/2026" (what the timeline shows); anything else as is. */
+function dayShown(v: string | null): string {
+  const m = v ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null;
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : shown(v);
+}
 
 /**
- * Timeline lines for a job edit, in Italian: "Urgenza: Standard → Emergenza", "Ingresso: Banco →
- * Corriere", "Tracking: — → BRT123", "Sintomi: — → Ticchetta", "Pratica collegata: — → RE-2026-0001",
- * then "Aggiornati: descrizione, accessori" for edited free texts. Empty when nothing changed.
- * `codeOf` turns a linked job id into its code.
+ * Timeline lines for a project edit, in Italian: "Titolo: A → B", "Tipo: Sito vetrina → E-commerce",
+ * "Urgenza: Normale → Urgente", "Consegna prevista: — → 24/12/2026", "Dominio: — → rossi.it",
+ * "Progetto collegato: — → WEB-2026-0001", then "Aggiornati: brief" for an edited brief (it can be
+ * long). Empty when nothing changed. `codeOf` turns a linked project id into its code, `domainOf`
+ * a domain id into its name.
  */
 export function describeJobChanges(
   prev: EditableJobFields,
   next: EditableJobFields,
   codeOf: (id: string) => string = (id) => id,
+  domainOf: (id: string) => string = (id) => id,
 ): string[] {
   const out: string[] = [];
-  if (prev.urgency !== next.urgency) out.push(`Urgenza: ${label(URGENCY_OPTIONS, prev.urgency)} → ${label(URGENCY_OPTIONS, next.urgency)}`);
-  if (prev.intakeMode !== next.intakeMode) {
-    out.push(`Ingresso: ${label(INTAKE_MODE_OPTIONS, prev.intakeMode)} → ${label(INTAKE_MODE_OPTIONS, next.intakeMode)}`);
+  if (prev.title !== next.title) out.push(`Titolo: ${shown(prev.title)} → ${shown(next.title)}`);
+  if ((prev.category ?? null) !== (next.category ?? null)) {
+    const t = (c: string | null) => (c ? projectTypeLabel(next.workspace, c) : null);
+    out.push(`Tipo: ${shown(t(prev.category))} → ${shown(t(next.category))}`);
   }
-  if ((prev.tracking ?? null) !== (next.tracking ?? null)) out.push(`Tracking: ${shown(prev.tracking)} → ${shown(next.tracking)}`);
-  const a = prev.symptoms.join(", ");
-  const b = next.symptoms.join(", ");
-  if (a !== b) out.push(`Sintomi: ${shown(a)} → ${shown(b)}`);
+  if (prev.urgency !== next.urgency) out.push(`Urgenza: ${label(URGENCY_OPTIONS, prev.urgency)} → ${label(URGENCY_OPTIONS, next.urgency)}`);
+  if ((prev.deadline ?? null) !== (next.deadline ?? null)) out.push(`Consegna prevista: ${dayShown(prev.deadline)} → ${dayShown(next.deadline)}`);
+  if ((prev.domainId ?? null) !== (next.domainId ?? null)) {
+    const name = (id: string | null) => (id ? domainOf(id) : null);
+    out.push(`Dominio: ${shown(name(prev.domainId))} → ${shown(name(next.domainId))}`);
+  }
   if ((prev.linkedJobId ?? null) !== (next.linkedJobId ?? null)) {
     const code = (id: string | null) => (id ? codeOf(id) : null);
-    out.push(`Pratica collegata: ${shown(code(prev.linkedJobId))} → ${shown(code(next.linkedJobId))}`);
+    out.push(`Progetto collegato: ${shown(code(prev.linkedJobId))} → ${shown(code(next.linkedJobId))}`);
   }
-  const texts = TEXTS.filter(([k]) => (prev[k] ?? null) !== (next[k] ?? null)).map(([, l]) => l);
-  if (texts.length) out.push(`Aggiornati: ${texts.join(", ")}`);
+  if (prev.description !== next.description) out.push("Aggiornati: brief");
   return out;
 }
+

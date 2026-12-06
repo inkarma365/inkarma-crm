@@ -16,6 +16,7 @@ import { saveAttachment, readAttachment } from "@/server/attachments";
 import { createCustomer, type CustomerInput } from "@/server/customers";
 import { UserError } from "@/server/errors";
 import { createJob, intakeInput } from "@/server/jobs";
+import { projectInput } from "../helpers/project";
 import { loadJobPage } from "@/server/job-page";
 import * as png from "@/server/png";
 import { inspectPng } from "@/server/png";
@@ -83,23 +84,14 @@ const dataUrl = (b: Buffer, mime = "image/png") => `data:${mime};base64,${b.toSt
 const SIGN_PNG = makePng(240, 80, (x, y) => (Math.abs(y - x / 3) < 3 ? [20, 20, 30, 255] : [0, 0, 0, 0]));
 const SIGN = dataUrl(SIGN_PNG);
 
-function setup(c: Partial<CustomerInput> = {}, ws: "rd" | "re" = "rd") {
+function setup(c: Partial<CustomerInput> = {}, ws: "web" | "mkt" = "web") {
   const db = createTestDb();
   db.insert(user).values({ id: "u1", name: "Anna Operatrice", email: "anna@x.it", role: "user" }).run();
   const customer = createCustomer(db, { name: "Mario Rossi", phone: "+39 347 123 4567", email: "mario@example.com", ...c });
   const { deps } = testDeps({ baseUrl: BASE });
   const { job: j } = createJob(
     db,
-    intakeInput.parse({
-      workspace: ws,
-      customerId: customer.id,
-      devices: [{ type: ws === "rd" ? "hdd" : "console", brand: "WD", model: "Blue", serial: "WD-SIGN-001" }],
-      symptoms: [],
-      description: "Disco non rilevato",
-      intakeMode: "corriere",
-      urgency: "standard",
-      ...(ws === "rd" ? { secret: "pin-4321" } : {}),
-    }),
+    intakeInput.parse(projectInput(customer.id, { workspace: ws, projectType: ws === "web" ? "sito_vetrina" : "seo" })),
     "u1",
     deps,
   );
@@ -237,15 +229,15 @@ describe("saveScreenSignature", () => {
     expect(archived[0]).toContain("sullo schermo da Mario Rossi il 02/12/2026 alle 10:30");
     expect(archived[0]).toContain("Anna Operatrice");
     // M-4: each signature leaves a timeline note, written with it
-    expect(notes(s).filter((n) => n.body.startsWith("Ricevuta firmata")).map((n) => [n.body, n.authorId])).toEqual([
-      ["Ricevuta firmata su schermo da Mario Rossi", "u1"],
-      ["Ricevuta firmata su schermo da Luca Bianchi", "u1"],
+    expect(notes(s).filter((n) => n.body.startsWith("Scheda progetto firmata")).map((n) => [n.body, n.authorId])).toEqual([
+      ["Scheda progetto firmata su schermo da Mario Rossi", "u1"],
+      ["Scheda progetto firmata su schermo da Luca Bianchi", "u1"],
     ]);
   });
 });
 
 describe("createSignLink", () => {
-  it("32-byte token valid 14 days; emails the link with the customer copy of the receipt; notes it", async () => {
+  it("32-byte token valid 14 days; emails the link with the project sheet attached; notes it", async () => {
     const s = setup();
     const { deps, sent } = testDeps({ baseUrl: BASE });
     const r = await createSignLink(s.db, s.job.id, deps, { byUserId: "u1" });
@@ -264,11 +256,12 @@ describe("createSignLink", () => {
     expect(sent[0].subject).toContain(s.job.code);
     expect(sent[0].text).toContain(r.url);
     expect(sent[0].text).toContain("16/12/2026"); // valid until (Europe/Rome)
+    expect(sent[0].html).toContain(`href="${r.url}"`);
+    expect(sent[0].html).toContain("Firma la scheda progetto");
     expect(sent[0].attachments).toHaveLength(1);
-    expect(sent[0].attachments![0].filename).toBe(`${s.job.code}-ricevuta.pdf`);
+    expect(sent[0].attachments![0].filename).toBe(`${s.job.code}-scheda-progetto.pdf`);
     const pdf = readPdf(sent[0].attachments![0].content);
-    expect(pdf.flat).toContain("Copia cliente");
-    expect(pdf.flat).not.toContain("Copia laboratorio");
+    expect(pdf.flat).toContain(s.job.code);
     expect(r.whatsappUrl).toMatch(/^https:\/\/wa\.me\/393471234567\?text=/);
     expect(decodeURIComponent(r.whatsappUrl!)).toContain(r.url);
     expect(notes(s).map((n) => n.body)).toEqual([expect.stringContaining("Link per la firma inviato a mario@example.com")]);
@@ -282,13 +275,13 @@ describe("createSignLink", () => {
     const { deps, sent } = testDeps({ baseUrl: BASE });
     await createSignLink(s.db, s.job.id, deps, { byUserId: "u1", replace: true });
     const pdf = readPdf(sent[0].attachments![0].content);
-    expect(pdf.flat).toContain("Copia cliente");
+    expect(pdf.flat).toContain(s.job.code);
     expect(pdf.flat).not.toMatch(/Firmato (sullo schermo|online|su carta)/i);
     expect(pdf.flat).not.toContain("Mario Rossi il");
   });
 
-  it("closed job (riconsegnato / annullato): no link, Italian error, nothing written", async () => {
-    for (const status of ["riconsegnato", "annullato"] as const) {
+  it("closed project (chiuso / annullato): no link, Italian error, nothing written", async () => {
+    for (const status of ["chiuso", "annullato"] as const) {
       const s = setup();
       s.db.update(job).set({ status }).where(eq(job.id, s.job.id)).run();
       const { deps, sent } = testDeps({ baseUrl: BASE });
@@ -372,10 +365,10 @@ describe("signByToken", () => {
     });
     expect(readAttachment(s.db, j.signature!.attachmentId!)!.attachment.kind).toBe("firma");
     expect(notified).toEqual([
-      { userIds: ["u1"], title: `Ricevuta firmata · ${s.job.code}`, body: expect.stringContaining("Mario Rossi"), url: `/pratiche/${s.job.id}` },
+      { userIds: ["u1"], title: `Scheda progetto firmata · ${s.job.code}`, body: expect.stringContaining("Mario Rossi"), url: `/progetti/${s.job.id}` },
     ]);
-    expect(notes(s).filter((n) => n.body.startsWith("Ricevuta firmata")).map((n) => [n.body, n.authorId])).toEqual([
-      ["Ricevuta firmata online da Mario Rossi", "cliente"],
+    expect(notes(s).filter((n) => n.body.startsWith("Scheda progetto firmata")).map((n) => [n.body, n.authorId])).toEqual([
+      ["Scheda progetto firmata online da Mario Rossi", "cliente"],
     ]);
 
     // double submit: nothing written a second time
@@ -480,10 +473,10 @@ describe("markPaperSigned", () => {
       signedAt: now.getTime(),
       byUserId: "u1",
       // Task 12b (I1): the conditions current when it is marked
-      conditionsSnapshot: expect.objectContaining({ workspace: "rd", at: now.getTime() }),
+      conditionsSnapshot: expect.objectContaining({ workspace: "web", at: now.getTime() }),
     });
     expect(getJob(s).signature).toEqual(sig);
-    expect(notes(s).map((n) => n.body)).toEqual(["Ricevuta firmata su carta"]);
+    expect(notes(s).map((n) => n.body)).toEqual(["Scheda progetto firmata su carta"]);
 
     const t = setup();
     const scan = saveAttachment(t.db, { jobId: t.job.id, kind: "scansione_firma", file: { buffer: Buffer.from("%PDF-1.4\n%%EOF"), mime: "application/pdf" } }, "u1");
@@ -516,19 +509,20 @@ describe("markPaperSigned", () => {
 });
 
 describe("loadSignPage", () => {
-  it("active: code, device type and brand/model, rendered conditions; never serials, the secret or contacts", async () => {
+  it("active: code, title, type and rendered conditions; never the brief, contacts or notes", async () => {
     const s = setup();
     const { deps } = testDeps({ baseUrl: BASE });
     const { token } = await createSignLink(s.db, s.job.id, deps, { byUserId: "u1" });
     const p = loadSignPage(s.db, token, deps.now());
     if (p.state !== "active") throw new Error(p.state);
     expect(p.code).toBe(s.job.code);
-    expect(p.devices).toEqual([{ type: "HDD", brand: "WD", model: "Blue" }]);
-    expect(p.conditions).toContain("entro 90 giorni");
+    expect(p.title).toBe("Sito vetrina");
+    expect(p.typeLabel).toBe("Sito vetrina");
+    expect(p.conditions).toContain("inKarma"); // {{ragioneSociale}} filled in
     expect(p.conditions).not.toContain("{{");
     const json = JSON.stringify(p);
-    for (const secret of ["pin-4321", "mario@example.com", "347", "Disco non rilevato", "Anna", "WD-SIGN-001"]) {
-      expect(json).not.toContain(secret);
+    for (const hidden of ["mario@example.com", "347", "Sito di cinque pagine", "Anna"]) {
+      expect(json).not.toContain(hidden);
     }
   });
 

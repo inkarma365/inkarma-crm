@@ -103,7 +103,7 @@ function splashHtml(device, scheme) {
   return `<!doctype html><html><body style="margin:0;width:${device.width}px;height:${device.height}px;background:${bg};
     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;
     font:600 26px/1 -apple-system,'Segoe UI',system-ui,sans-serif;color:${fg};letter-spacing:-0.01em">
-    ${icon}<div>Dataflow</div></body></html>`;
+    ${icon}<div>inKarma</div></body></html>`;
 }
 
 const browser = await chromium.launch();

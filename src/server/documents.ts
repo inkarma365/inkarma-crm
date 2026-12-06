@@ -1,48 +1,40 @@
-import { asc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { customer, device, job, jobDevice, user, type JobSignature } from "@/db/schema";
-import { WORKSPACES, type Workspace } from "@/domain/catalog";
+import { customer, domainName, job, user, type JobSignature } from "@/db/schema";
+import { deadlineLabel } from "@/domain/calendar";
+import { projectTypeLabel, WORKSPACES, type Workspace } from "@/domain/catalog";
 import { cleanText } from "@/domain/documents";
-import { deviceTypeLabel, INTAKE_MODE_OPTIONS, isMultiDisk, URGENCY_OPTIONS } from "@/domain/intake";
+import { URGENCY_OPTIONS } from "@/domain/intake";
+import { projectHref } from "@/domain/paths";
 import { printable } from "@/pdf/glyphs";
 import { currentConditions } from "@/server/conditions";
 import { getSettings, type Settings } from "@/server/settings";
 
-export type DocDevice = {
-  typeLabel: string;
-  brand: string | null;
-  model: string | null;
-  capacity: string | null;
-  /** Identifier on the label: the normalized serial or a generated DF- code. */
-  serial: string;
-  serialGenerated: boolean;
-  /** Serial read on the device, only when it differs from `serial`. */
-  printedSerial: string | null;
-  /** "Disco N di M" for multi-disk types (NAS, RAID, server). */
-  disk: { n: number; of: number } | null;
-};
-
 /**
- * What the receipt and the labels print. Built from an explicit column list: the RD secret
- * (`secretEnc`), the sign token and internal notes are never read here.
+ * What the «Scheda progetto» PDF prints (the receipt route `/api/jobs/<id>/receipt` and the emails
+ * that attach it). Built from an explicit column list: the sign token and internal notes are never
+ * read here.
  */
-export type DocumentData = {
+export type ProjectSheetData = {
   company: Settings["company"];
   job: {
     id: string;
     code: string;
     workspace: Workspace;
+    /** Work line label ("Siti ed e-commerce"). */
     workspaceLabel: string;
+    /** Project type label ("Sito vetrina"). */
+    typeLabel: string;
+    title: string;
     createdAt: Date;
+    /** Label: Normale / Alta / Urgente. */
     urgency: string;
-    intakeMode: string;
-    tracking: string | null;
-    symptoms: string[];
+    /** The brief (multiline). */
     description: string;
-    accessories: string | null;
-    visualCondition: string | null;
-    priorityData: string | null;
-    destinationMedia: string | null;
+    /** Rome day `YYYY-MM-DD`, or null. */
+    deadline: string | null;
+    /** "24 dicembre 2026", or null. */
+    deadlineLabel: string | null;
     signature: JobSignature | null;
     createdBy: string | null;
   };
@@ -55,15 +47,25 @@ export type DocumentData = {
     email: string | null;
     address: string | null;
   };
-  devices: DocDevice[];
+  /** Linked domain name (ASCII form), or null. */
+  domain: string | null;
+  /** The current quote, only when one was sent. */
+  quote: {
+    amountCents: number;
+    description: string;
+    version: number;
+    sentAt: Date | null;
+    /** The customer's answer to this version, if any. */
+    response: { decision: "approvato" | "rifiutato"; at: Date } | null;
+  } | null;
   /**
-   * Workspace conditions with {{custodyDays}} / {{workCopyDays}} filled in: the text the customer
-   * signed (signature.conditionsSnapshot) when the job is signed, otherwise the current settings.
+   * The line's conditions with {{ragioneSociale}} filled in: the text the customer signed
+   * (signature.conditionsSnapshot) when the project is signed, otherwise the current settings.
    */
   conditions: string;
-  /** Customer status page (`/s/<publicToken>`): the receipt stub QR. */
+  /** Customer status page (`/s/<publicToken>`): the sheet QR. */
   publicUrl: string;
-  /** Operator job page: the label QR. */
+  /** Operator project page. */
   jobUrl: string;
 };
 
@@ -79,22 +81,24 @@ function txt(s: string | null | undefined, multiline = false): string | null {
  * `unsigned`: the document as it is presented for (re)signing — no signature, current conditions
  * (the remote sign link email).
  */
-export function loadDocumentData(db: Db, jobId: string, baseUrl: string, opts: { unsigned?: boolean } = {}): DocumentData | null {
+export function loadProjectSheetData(db: Db, jobId: string, baseUrl: string, opts: { unsigned?: boolean } = {}): ProjectSheetData | null {
   const row = db
     .select({
       id: job.id,
       code: job.code,
       workspace: job.workspace,
+      title: job.title,
+      category: job.category,
       createdAt: job.createdAt,
       urgency: job.urgency,
-      intakeMode: job.intakeMode,
-      tracking: job.tracking,
-      symptoms: job.symptoms,
       description: job.description,
-      accessories: job.accessories,
-      visualCondition: job.visualCondition,
-      priorityData: job.priorityData,
-      destinationMedia: job.destinationMedia,
+      deadline: job.deadline,
+      domainName: domainName.name,
+      quoteAmountCents: job.quoteAmountCents,
+      quoteDescription: job.quoteDescription,
+      quoteVersion: job.quoteVersion,
+      quoteSentAt: job.quoteSentAt,
+      quoteResponse: job.quoteResponse,
       signature: job.signature,
       publicToken: job.publicToken,
       createdById: job.createdById,
@@ -110,26 +114,10 @@ export function loadDocumentData(db: Db, jobId: string, baseUrl: string, opts: {
     })
     .from(job)
     .innerJoin(customer, eq(customer.id, job.customerId))
+    .leftJoin(domainName, eq(domainName.id, job.domainId))
     .where(eq(job.id, jobId))
     .get();
   if (!row) return null;
-
-  const devs = db
-    .select({
-      type: device.type,
-      brand: device.brand,
-      model: device.model,
-      capacity: device.capacity,
-      serial: device.serial,
-      serialGenerated: device.serialGenerated,
-      printedSerial: device.printedSerial,
-      position: jobDevice.position,
-    })
-    .from(jobDevice)
-    .innerJoin(device, eq(device.id, jobDevice.deviceId))
-    .where(eq(jobDevice.jobId, jobId))
-    .orderBy(asc(jobDevice.position))
-    .all();
 
   const createdBy = db.select({ name: user.name }).from(user).where(eq(user.id, row.createdById)).get()?.name ?? null;
   const settings = getSettings(db);
@@ -139,23 +127,9 @@ export function loadDocumentData(db: Db, jobId: string, baseUrl: string, opts: {
   const company = Object.fromEntries(
     Object.entries(settings.company).map(([k, v]) => [k, typeof v === "string" ? (txt(v) ?? "") : v]),
   ) as Settings["company"];
-  const devices = devs.map((d, i) => {
-    const serial = txt(d.serial) ?? "";
-    const printedSerial = txt(d.printedSerial);
-    return {
-      typeLabel: deviceTypeLabel(d.type),
-      brand: txt(d.brand),
-      model: txt(d.model),
-      capacity: txt(d.capacity),
-      serial,
-      serialGenerated: d.serialGenerated,
-      printedSerial: printedSerial && printedSerial !== serial ? printedSerial : null,
-      disk: isMultiDisk(ws, d.type) ? { n: d.position ?? i + 1, of: devs.length } : null,
-    };
-  });
   const signed = opts.unsigned ? null : row.signature;
   const signature = signed ? { ...signed, name: txt(signed.name) ?? "" } : null;
-  // a signed receipt reproduces what was signed, whatever the settings say today
+  // a signed sheet reproduces what was signed, whatever the settings say today
   const conditionsText = signed?.conditionsSnapshot?.text ?? currentConditions(settings, ws).text;
 
   return {
@@ -165,16 +139,13 @@ export function loadDocumentData(db: Db, jobId: string, baseUrl: string, opts: {
       code: row.code,
       workspace: ws,
       workspaceLabel: WORKSPACES[ws].label,
+      typeLabel: txt(row.category ? projectTypeLabel(ws, row.category) : null) ?? "",
+      title: txt(row.title) ?? "",
       createdAt: row.createdAt,
       urgency: label(URGENCY_OPTIONS, row.urgency),
-      intakeMode: label(INTAKE_MODE_OPTIONS, row.intakeMode),
-      tracking: txt(row.tracking),
-      symptoms: row.symptoms.map((x) => txt(x)).filter((x): x is string => !!x),
       description: txt(row.description, true) ?? "",
-      accessories: txt(row.accessories, true),
-      visualCondition: txt(row.visualCondition, true),
-      priorityData: txt(row.priorityData, true),
-      destinationMedia: txt(row.destinationMedia, true),
+      deadline: row.deadline,
+      deadlineLabel: row.deadline ? deadlineLabel(row.deadline) : null,
       signature,
       createdBy: txt(createdBy),
     },
@@ -187,9 +158,22 @@ export function loadDocumentData(db: Db, jobId: string, baseUrl: string, opts: {
       email: txt(row.customer.email),
       address: txt(row.customer.address),
     },
-    devices,
+    domain: txt(row.domainName),
+    quote:
+      row.quoteVersion > 0 && row.quoteAmountCents != null
+        ? {
+            amountCents: row.quoteAmountCents,
+            description: txt(row.quoteDescription, true) ?? "",
+            version: row.quoteVersion,
+            sentAt: row.quoteSentAt,
+            response:
+              row.quoteResponse && row.quoteResponse.version === row.quoteVersion
+                ? { decision: row.quoteResponse.decision, at: new Date(row.quoteResponse.at) }
+                : null,
+          }
+        : null,
     conditions: txt(conditionsText, true) ?? "",
     publicUrl: `${baseUrl}/s/${row.publicToken}`,
-    jobUrl: `${baseUrl}/pratiche/${row.id}`,
+    jobUrl: `${baseUrl}${projectHref(row.id)}`,
   };
 }

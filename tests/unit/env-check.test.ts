@@ -14,8 +14,8 @@ const good = () => ({
   NODE_ENV: "production",
   SECRETS_KEY: Buffer.alloc(32, 7).toString("base64"),
   BETTER_AUTH_SECRET: "x".repeat(32),
-  BETTER_AUTH_URL: "https://crm.data-flow.pro",
-  PUBLIC_BASE_URL: "https://crm.data-flow.pro",
+  BETTER_AUTH_URL: "https://crm.example.com",
+  PUBLIC_BASE_URL: "https://crm.example.com",
   DATA_DIR: dir,
 });
 
@@ -58,14 +58,14 @@ describe("productionEnvErrors", () => {
   });
 
   it("URLs: valid; PUBLIC_BASE_URL https (http only on localhost)", () => {
-    expect(productionEnvErrors({ ...good(), BETTER_AUTH_URL: "crm.data-flow.pro" })[0]).toMatch(/BETTER_AUTH_URL/);
-    expect(productionEnvErrors({ ...good(), PUBLIC_BASE_URL: "http://crm.data-flow.pro" })[0]).toMatch(/PUBLIC_BASE_URL.*https/);
-    expect(productionEnvErrors({ ...good(), PUBLIC_BASE_URL: "ftp://crm.data-flow.pro" })[0]).toMatch(/PUBLIC_BASE_URL/);
+    expect(productionEnvErrors({ ...good(), BETTER_AUTH_URL: "crm.example.com" })[0]).toMatch(/BETTER_AUTH_URL/);
+    expect(productionEnvErrors({ ...good(), PUBLIC_BASE_URL: "http://crm.example.com" })[0]).toMatch(/PUBLIC_BASE_URL.*https/);
+    expect(productionEnvErrors({ ...good(), PUBLIC_BASE_URL: "ftp://crm.example.com" })[0]).toMatch(/PUBLIC_BASE_URL/);
     expect(productionEnvErrors({ ...good(), PUBLIC_BASE_URL: "http://127.0.0.1:3000" })).toEqual([]);
   });
 
   it("BETTER_AUTH_URL must be https too (secure cookies), http only on localhost", () => {
-    expect(productionEnvErrors({ ...good(), BETTER_AUTH_URL: "http://crm.data-flow.pro" })[0]).toMatch(/BETTER_AUTH_URL.*https/);
+    expect(productionEnvErrors({ ...good(), BETTER_AUTH_URL: "http://crm.example.com" })[0]).toMatch(/BETTER_AUTH_URL.*https/);
     expect(productionEnvErrors({ ...good(), BETTER_AUTH_URL: "http://localhost:3140" })).toEqual([]);
   });
 
@@ -85,5 +85,47 @@ describe("productionEnvErrors", () => {
       if (process.getuid?.() !== 0) expect(productionEnvErrors({ ...good(), DATA_DIR: ro })[0]).toMatch(/DATA_DIR.*scrivibile/);
       chmodSync(ro, 0o700);
     }
+  });
+});
+
+describe("productionEnvErrors: file archives", () => {
+  const hetzner = {
+    HETZNER_WEBDAV_URL: "https://u123456.your-storagebox.de",
+    HETZNER_WEBDAV_USER: "u123456",
+    HETZNER_WEBDAV_PASS: "una-password-qualsiasi",
+    HETZNER_WEBDAV_ROOT: "/crm-file",
+  };
+
+  it("none, or all four Hetzner variables, pass", () => {
+    expect(productionEnvErrors(good())).toEqual([]);
+    expect(productionEnvErrors({ ...good(), ...hetzner })).toEqual([]);
+    expect(productionEnvErrors({ ...good(), ...hetzner, FILES_MAX_UPLOAD_MB: "8192", FILES_LOCAL_ROOT: dir })).toEqual([]);
+  });
+
+  it("a partial Hetzner configuration names what is missing, never a value", () => {
+    for (const drop of Object.keys(hetzner)) {
+      const env = { ...good(), ...hetzner, [drop]: "" };
+      const errors = productionEnvErrors(env);
+      expect(errors, drop).toHaveLength(1);
+      expect(errors[0]).toContain(drop);
+      expect(errors[0]).not.toContain("una-password-qualsiasi");
+    }
+    expect(productionEnvErrors({ ...good(), HETZNER_WEBDAV_USER: "solo-utente" })).toHaveLength(1);
+  });
+
+  it("the URL must be https (loopback excepted) and the root a real folder", () => {
+    expect(productionEnvErrors({ ...good(), ...hetzner, HETZNER_WEBDAV_URL: "http://u123456.your-storagebox.de" }).join()).toMatch(/HETZNER_WEBDAV_URL/);
+    expect(productionEnvErrors({ ...good(), ...hetzner, HETZNER_WEBDAV_URL: "non un indirizzo" }).join()).toMatch(/HETZNER_WEBDAV_URL/);
+    expect(productionEnvErrors({ ...good(), ...hetzner, HETZNER_WEBDAV_URL: "http://localhost:8080" })).toEqual([]);
+    for (const root of ["/", "//", "/./", "/a/../b", ".."]) {
+      expect(productionEnvErrors({ ...good(), ...hetzner, HETZNER_WEBDAV_ROOT: root }).join(), root).toMatch(/HETZNER_WEBDAV_ROOT/);
+    }
+  });
+
+  it("FILES_MAX_UPLOAD_MB and FILES_LOCAL_ROOT are validated when set", () => {
+    for (const v of ["0", "-5", "1.5", "tanti", "10GB"]) {
+      expect(productionEnvErrors({ ...good(), FILES_MAX_UPLOAD_MB: v }).join(), v).toMatch(/FILES_MAX_UPLOAD_MB/);
+    }
+    expect(productionEnvErrors({ ...good(), FILES_LOCAL_ROOT: "relativa/cartella" }).join()).toMatch(/FILES_LOCAL_ROOT/);
   });
 });

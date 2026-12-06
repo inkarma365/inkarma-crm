@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { getDb } from "@/db/client";
 import { createTestDb } from "../helpers/db";
-import { device, job } from "@/db/schema";
+import { job } from "@/db/schema";
 
 /** SQLite's own message: drizzle wraps it as "Failed query: …" with the driver error as `cause`. */
 function sqliteError(fn: () => unknown): string {
@@ -18,13 +18,31 @@ function sqliteError(fn: () => unknown): string {
 }
 
 describe("db", () => {
-  it("device.serial is unique", () => {
+  it("the repair-shop tables are gone, the project columns are there", () => {
     const db = createTestDb();
-    const row = { id: "d1", type: "hdd", serial: "SN-1", createdAt: new Date() };
-    db.insert(device).values(row).run();
-    expect(sqliteError(() => db.insert(device).values({ ...row, id: "d2" }).run())).toMatch(
-      /UNIQUE constraint failed: device\.serial/,
+    const tables = (db.$client.prepare("select name from sqlite_master where type = 'table'").all() as { name: string }[]).map(
+      (r) => r.name,
     );
+    expect(tables).not.toContain("device");
+    expect(tables).not.toContain("job_device");
+    expect(tables).not.toContain("secret_reveal");
+    const cols = (db.$client.prepare("pragma table_info(job)").all() as { name: string }[]).map((r) => r.name);
+    expect(cols).toEqual(expect.arrayContaining(["title", "deadline", "domainId", "category"]));
+    for (const gone of ["symptoms", "priorityData", "secretEnc", "destinationMedia", "accessories", "visualCondition", "intakeMode", "tracking"]) {
+      expect(cols).not.toContain(gone);
+    }
+    const rule = (db.$client.prepare("pragma table_info(assignment_rule)").all() as { name: string }[]).map((r) => r.name);
+    expect(rule).toContain("projectType");
+    expect(rule).not.toContain("deviceType");
+    expect(rule).not.toContain("category");
+  });
+
+  it("job.domainId is indexed and nulls out when the domain is deleted", () => {
+    const db = createTestDb();
+    const idx = (db.$client.prepare("pragma index_list(job)").all() as { name: string }[]).map((r) => r.name);
+    expect(idx).toContain("job_domainId_idx");
+    const fks = db.$client.prepare("pragma foreign_key_list(job)").all() as { from: string; on_delete: string }[];
+    expect(fks.find((f) => f.from === "domainId")?.on_delete).toBe("SET NULL");
   });
 
   it("foreign keys enforced", () => {
@@ -36,14 +54,13 @@ describe("db", () => {
           .insert(job)
           .values({
             id: "j1",
-            code: "RD-2026-0001",
-            workspace: "rd",
+            code: "WEB-2026-0001",
+            workspace: "web",
             customerId: "nonexistent",
-            status: "preso_in_carico",
+            status: "brief",
             urgency: "standard",
-            symptoms: [],
+            title: "Sito vetrina",
             description: "x",
-            intakeMode: "banco",
             publicToken: "tok",
             createdById: "u1",
             createdAt: now,

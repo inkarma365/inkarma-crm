@@ -9,7 +9,7 @@ export default async function RegolePage() {
   const db = getDb();
   const rules: RuleRow[] = listRules(db).map((r) => ({
     workspace: r.workspace,
-    deviceType: r.deviceType,
+    projectType: r.projectType,
     urgency: r.urgency,
     userIds: r.userIds,
     enabled: r.enabled,

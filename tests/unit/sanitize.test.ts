@@ -53,14 +53,14 @@ describe("JSON columns (fix round 1, m1)", () => {
   it("a nested settings object is stored and read back without controls", () => {
     const db = createTestDb();
     updateSettings(db, {
-      conditions: { rd: `Condizioni\u000Briga due\nriga\ttre\u0000` },
-      templates: { pronto: { subject: `Pronto\u0000 {{codice}}` } },
-      company: { name: `Data\u0007flow` },
+      conditions: { web: `Condizioni\u000Briga due\nriga\ttre\u0000` },
+      templates: { online: { subject: `Online\u0000 {{codice}}` } },
+      company: { name: `in\u0007Karma` },
     });
     const s = getSettings(db);
-    expect(s.conditions.rd).toBe("Condizioniriga due\nriga\ttre");
-    expect(s.templates.pronto.subject).toBe("Pronto {{codice}}");
-    expect(s.company.name).toBe("Dataflow");
+    expect(s.conditions.web).toBe("Condizioniriga due\nriga\ttre");
+    expect(s.templates.online.subject).toBe("Online {{codice}}");
+    expect(s.company.name).toBe("inKarma");
     // the stored JSON text itself carries no control and no \u00xx escape for one
     const rows = db.select({ raw: sql<string>`cast(${setting.value} as text)` }).from(setting).all();
     expect(rows.length).toBeGreaterThan(0);
@@ -70,19 +70,18 @@ describe("JSON columns (fix round 1, m1)", () => {
     }
   });
 
-  it("a signature payload: name cleaned, data URL left intact; symptoms cleaned too", () => {
+  it("a signature payload: name cleaned, data URL left intact; title and brief cleaned too", () => {
     const db = createTestDb();
     db.insert(user).values({ id: "u1", name: "Anna", email: "anna@x.it", role: "user" }).run();
     const c = createCustomer(db, { kind: "privato", name: "Mario Rossi", phone: "347 1234567" });
     const { job: j } = createJob(
       db,
       intakeInput.parse({
-        workspace: "rd",
+        workspace: "web",
         customerId: c.id,
-        devices: [{ type: "hdd", serial: "SN-1", position: 1 }],
-        symptoms: ["Schermo\u0000 rotto"],
-        description: "Non si accende",
-        intakeMode: "banco",
+        title: "Sito\u0000 vetrina",
+        projectType: "sito_vetrina",
+        description: "Brief\u0007 del sito",
         urgency: "standard",
       }),
       "u1",
@@ -91,8 +90,9 @@ describe("JSON columns (fix round 1, m1)", () => {
     const dataUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
     const sig: JobSignature = { mode: "schermo", name: "Luca\u0000 Bianchi\u000B", dataUrl, signedAt: 1, userAgent: "UA\u0001/1" };
     db.update(job).set({ signature: sig }).where(eq(job.id, j.id)).run();
-    const row = db.select({ signature: job.signature, symptoms: job.symptoms }).from(job).where(eq(job.id, j.id)).get()!;
+    const row = db.select({ signature: job.signature, title: job.title, description: job.description }).from(job).where(eq(job.id, j.id)).get()!;
     expect(row.signature).toEqual({ mode: "schermo", name: "Luca Bianchi", dataUrl, signedAt: 1, userAgent: "UA/1" });
-    expect(row.symptoms).toEqual(["Schermo rotto"]);
+    expect(row.title).toBe("Sito vetrina");
+    expect(row.description).toBe("Brief del sito");
   });
 });

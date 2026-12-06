@@ -103,7 +103,7 @@ export function UsersPanel({ users }: { users: TeamRow[] }) {
     <SettingsCard
       id="utenti"
       title="Utenti"
-      description={`${active} ${active === 1 ? "utente attivo" : "utenti attivi"}. Gli utenti disattivati non possono accedere, non ricevono pratiche né notifiche.`}
+      description={`${active} ${active === 1 ? "utente attivo" : "utenti attivi"}. Gli utenti disattivati non possono accedere, non ricevono progetti né notifiche.`}
       action={
         <Button className="h-11 md:h-8" onClick={() => setAdding(true)} disabled={!hydrated} data-hydrated={hydrated}>
           <UserPlus aria-hidden />
@@ -200,10 +200,10 @@ function ConfirmText({ c }: { c: NonNullable<Pending> }) {
         ? [`Rendere ${name} amministratore?`, "Potrà gestire utenti, regole, condizioni e messaggi."]
         : [`Rendere ${name} operatore?`, "Non potrà più aprire le impostazioni."]
       : c.active
-        ? [`Riattivare ${name}?`, "Potrà accedere di nuovo con la sua password e ricevere pratiche e notifiche."]
+        ? [`Riattivare ${name}?`, "Potrà accedere di nuovo con la sua password e ricevere progetti e notifiche."]
         : [
             `Disattivare ${name}?`,
-            "Non potrà più accedere e le sue sessioni aperte vengono chiuse subito. Non riceverà nuove pratiche né notifiche. Le pratiche e lo storico restano. Puoi riattivarlo quando vuoi.",
+            "Non potrà più accedere e le sue sessioni aperte vengono chiuse subito. Non riceverà nuovi progetti né notifiche. I progetti e lo storico restano. Puoi riattivarlo quando vuoi.",
           ];
   return (
     <AlertDialogHeader>
@@ -478,7 +478,7 @@ function NewUserForm({ onCreated }: { onCreated: (h: Handover) => void }) {
             </ToggleGroupItem>
           </ToggleGroup>
           <FieldDescription>
-            {role === "admin" ? "Può gestire utenti e impostazioni." : "Lavora sulle pratiche; non vede le impostazioni."}
+            {role === "admin" ? "Può gestire utenti e impostazioni." : "Lavora sui progetti; non vede le impostazioni."}
           </FieldDescription>
         </Field>
       </FieldGroup>

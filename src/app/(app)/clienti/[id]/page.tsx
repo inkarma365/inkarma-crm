@@ -5,17 +5,22 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { AddressSummary } from "@/components/address/address-summary";
+import { CustomerDocumentsCard } from "@/components/customer/documents-card";
+import { CustomerDomainsCard } from "@/components/customer/domains-card";
 import { CustomerEditDialog } from "@/components/customer/customer-edit-dialog";
+import { CustomerRemindersCard } from "@/components/customer/reminders-card";
+import { CustomerServicesCard } from "@/components/customer/services-card";
 import { JobsTable } from "@/components/job/jobs-table";
 import { Card, CardContent } from "@/components/ui/card";
 import { getDb } from "@/db/client";
 import { customer } from "@/db/schema";
+import { isTerminal } from "@/domain/status";
 import { formatDate } from "@/lib/format";
 import { requireUser } from "@/lib/session";
 import { listJobs } from "@/server/job-list";
 import { getSettings } from "@/server/settings";
 
-export const metadata: Metadata = { title: "Cliente · Dataflow CRM" };
+export const metadata: Metadata = { title: "Cliente · inKarma CRM" };
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -26,7 +31,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** Customer card: contact data and every job in both workspaces. */
+/** Customer card: contact data and every project in both work lines. */
 export default async function ClientePage({ params }: { params: Promise<{ id: string }> }) {
   await requireUser();
   const { id } = await params;
@@ -36,7 +41,7 @@ export default async function ClientePage({ params }: { params: Promise<{ id: st
   const jobs = listJobs(db, { customerId: id, status: "tutte" });
   const { staleDays } = getSettings(db);
   const company = c.kind === "azienda" && c.companyName;
-  const open = jobs.filter((j) => j.status !== "riconsegnato" && j.status !== "annullato").length;
+  const open = jobs.filter((j) => !isTerminal(j.status)).length;
 
   return (
     <>
@@ -92,10 +97,16 @@ export default async function ClientePage({ params }: { params: Promise<{ id: st
         </CardContent>
       </Card>
 
+      {/* each card is a server component owned by one module (docs/domini-servizi/DESIGN.md) */}
+      <CustomerDomainsCard customerId={c.id} />
+      <CustomerServicesCard customerId={c.id} />
+      <CustomerRemindersCard customerId={c.id} />
+      <CustomerDocumentsCard customerId={c.id} />
+
       <h2 className="mb-3 font-semibold">
-        Pratiche <span className="font-normal text-muted-foreground">· {jobs.length}{open > 0 && ` (${open} ${open === 1 ? "aperta" : "aperte"})`}</span>
+        Progetti <span className="font-normal text-muted-foreground">· {jobs.length}{open > 0 && ` (${open} ${open === 1 ? "aperto" : "aperti"})`}</span>
       </h2>
-      <JobsTable rows={jobs} staleDays={staleDays} showWorkspace showCustomer={false} empty="Nessuna pratica per questo cliente." />
+      <JobsTable rows={jobs} staleDays={staleDays} showWorkspace showCustomer={false} empty="Nessun progetto per questo cliente." />
     </>
   );
 }

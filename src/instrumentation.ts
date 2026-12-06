@@ -13,5 +13,10 @@ export async function register() {
     const { getDb } = await import("./db/client");
     const { runMigrations } = await import("./db/migrate");
     runMigrations(getDb());
+    if (process.env.MONITOR_WORKER !== "off" && process.env.NEXT_PHASE !== "phase-production-build") {
+      const { getDeps } = await import("./server/deps");
+      const { startMonitorWorker } = await import("./server/monitor-worker");
+      startMonitorWorker(getDb, getDeps);
+    }
   }
 }

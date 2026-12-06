@@ -5,27 +5,25 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
 import { testDeps } from "../helpers/deps";
-import { attachment, job, note, secretReveal, statusEvent, user } from "@/db/schema";
+import { attachment, job, note, statusEvent, user } from "@/db/schema";
 import { updateSettings } from "@/server/settings";
 import { createCustomer, type CustomerInput } from "@/server/customers";
 import { createJob, intakeInput } from "@/server/jobs";
+import { projectInput } from "../helpers/project";
 import { changeStatus, markWhatsAppClicked, STALE_STATUS } from "@/server/status";
 import { addNote } from "@/server/notes";
 import { AttachmentError, readAttachment, saveAttachment } from "@/server/attachments";
-import { revealSecret } from "@/server/secrets";
 import { createServer, type AddressInfo, type Socket } from "node:net";
 import { mailerFromEnv, outboxMailer, SMTP_MISSING, smtpMailer } from "@/server/mailer";
 
-const KEY = Buffer.alloc(32, 7).toString("base64");
 let dataDir = "";
 beforeAll(() => {
-  process.env.SECRETS_KEY = KEY;
   dataDir = mkdtempSync(path.join(tmpdir(), "crm-status-"));
   process.env.DATA_DIR = dataDir;
 });
 afterAll(() => rmSync(dataDir, { recursive: true, force: true }));
 
-function setup(c: Partial<CustomerInput> = {}, secret?: string) {
+function setup(c: Partial<CustomerInput> = {}) {
   const db = createTestDb();
   db.insert(user).values({ id: "u1", name: "Anna", email: "anna@x.it", role: "user" }).run();
   const customer = createCustomer(db, {
@@ -35,21 +33,7 @@ function setup(c: Partial<CustomerInput> = {}, secret?: string) {
     ...c,
   });
   const { deps } = testDeps();
-  const { job: j } = createJob(
-    db,
-    intakeInput.parse({
-      workspace: "rd",
-      customerId: customer.id,
-      devices: [{ type: "hdd", brand: "WD", model: "Blue", serial: "WD-AAA111" }],
-      symptoms: [],
-      description: "Disco non rilevato",
-      intakeMode: "banco",
-      urgency: "standard",
-      secret,
-    }),
-    "u1",
-    deps,
-  );
+  const { job: j } = createJob(db, intakeInput.parse(projectInput(customer.id)), "u1", deps);
   return { db, customer, job: j };
 }
 
@@ -57,40 +41,42 @@ describe("changeStatus", () => {
   it("sends email when customer has email", async () => {
     const { db, job: j } = setup();
     const { deps, sent } = testDeps();
-    const r = await changeStatus(db, { jobId: j.id, to: "in_diagnosi", byUserId: "u1", sendEmail: true }, deps);
+    const r = await changeStatus(db, { jobId: j.id, to: "in_sviluppo", byUserId: "u1", sendEmail: true }, deps);
     expect(r.emailStatus).toBe("inviata");
     expect(sent).toHaveLength(1);
     expect(sent[0].to).toBe("mario@example.com");
-    expect(sent[0].subject).toBe(`Il suo HDD WD Blue è in diagnosi — pratica ${j.code}`);
+    expect(sent[0].subject).toBe(`Abbiamo avviato lo sviluppo — Sito vetrina (${j.code})`);
     expect(sent[0].text).toContain("Gentile Mario Rossi");
-    expect(sent[0].text).toContain(`http://localhost:3000/s/${j.publicToken}`);
+    expect(sent[0].text).toContain(`Segui il progetto: http://localhost:3000/s/${j.publicToken}`);
+    expect(sent[0].html).toContain(`<a href="http://localhost:3000/s/${j.publicToken}"`);
+    expect(sent[0].html).toContain("Segui il progetto");
     const row = db.select().from(job).where(eq(job.id, j.id)).get()!;
-    expect(row.status).toBe("in_diagnosi");
+    expect(row.status).toBe("in_sviluppo");
     expect(row.statusChangedAt.toISOString()).toBe("2026-12-02T09:00:00.000Z");
     const ev = db.select().from(statusEvent).where(eq(statusEvent.id, r.event.id)).get()!;
-    expect(ev).toMatchObject({ from: "preso_in_carico", to: "in_diagnosi", byUserId: "u1", emailStatus: "inviata" });
+    expect(ev).toMatchObject({ from: "brief", to: "in_sviluppo", byUserId: "u1", emailStatus: "inviata" });
   });
 
   it("no email → status changes, emailStatus non_inviata_no_email", async () => {
     const { db, job: j } = setup({ email: undefined });
     const { deps, sent } = testDeps();
-    const r = await changeStatus(db, { jobId: j.id, to: "in_diagnosi", byUserId: "u1", sendEmail: true }, deps);
+    const r = await changeStatus(db, { jobId: j.id, to: "in_sviluppo", byUserId: "u1", sendEmail: true }, deps);
     expect(r.emailStatus).toBe("non_inviata_no_email");
     expect(sent).toHaveLength(0);
-    expect(db.select().from(job).where(eq(job.id, j.id)).get()!.status).toBe("in_diagnosi");
+    expect(db.select().from(job).where(eq(job.id, j.id)).get()!.status).toBe("in_sviluppo");
   });
 
   it("no valid phone → whatsappUrl null", async () => {
     const { db, job: j } = setup({ phone: "12" });
     const { deps } = testDeps();
-    const r = await changeStatus(db, { jobId: j.id, to: "in_diagnosi", byUserId: "u1", sendEmail: true }, deps);
+    const r = await changeStatus(db, { jobId: j.id, to: "in_sviluppo", byUserId: "u1", sendEmail: true }, deps);
     expect(r.whatsappUrl).toBeNull();
   });
 
   it("sendEmail false → disattivata", async () => {
     const { db, job: j } = setup();
     const { deps, sent } = testDeps();
-    const r = await changeStatus(db, { jobId: j.id, to: "in_diagnosi", byUserId: "u1", sendEmail: false }, deps);
+    const r = await changeStatus(db, { jobId: j.id, to: "in_sviluppo", byUserId: "u1", sendEmail: false }, deps);
     expect(r.emailStatus).toBe("disattivata");
     expect(sent).toHaveLength(0);
   });
@@ -112,40 +98,30 @@ describe("changeStatus", () => {
         },
       },
     });
-    const r = await changeStatus(db, { jobId: j.id, to: "in_diagnosi", byUserId: "u1", sendEmail: true }, deps);
+    const r = await changeStatus(db, { jobId: j.id, to: "in_sviluppo", byUserId: "u1", sendEmail: true }, deps);
     expect(r.emailStatus).toBe("errore");
-    expect(db.select().from(job).where(eq(job.id, j.id)).get()!.status).toBe("in_diagnosi");
+    expect(db.select().from(job).where(eq(job.id, j.id)).get()!.status).toBe("in_sviluppo");
     expect(db.select().from(statusEvent).where(eq(statusEvent.id, r.event.id)).get()!.emailStatus).toBe("errore");
-  });
-
-  it("terminal status clears secretEnc", async () => {
-    const { db, job: j } = setup({}, "pin 1234");
-    expect(db.select().from(job).where(eq(job.id, j.id)).get()!.secretEnc).not.toBeNull();
-    const { deps } = testDeps();
-    await changeStatus(db, { jobId: j.id, to: "pronto", byUserId: "u1", sendEmail: false }, deps);
-    expect(db.select().from(job).where(eq(job.id, j.id)).get()!.secretEnc).not.toBeNull();
-    await changeStatus(db, { jobId: j.id, to: "riconsegnato", byUserId: "u1", sendEmail: false }, deps);
-    expect(db.select().from(job).where(eq(job.id, j.id)).get()!.secretEnc).toBeNull();
   });
 
   it("whatsappUrl contains public link", async () => {
     const { db, job: j } = setup();
-    const { deps } = testDeps({ baseUrl: "https://crm.data-flow.pro" });
-    const r = await changeStatus(db, { jobId: j.id, to: "pronto", byUserId: "u1", sendEmail: false }, deps);
+    const { deps } = testDeps({ baseUrl: "https://crm.example.test" });
+    const r = await changeStatus(db, { jobId: j.id, to: "in_revisione", byUserId: "u1", sendEmail: false }, deps);
     expect(r.whatsappUrl).toMatch(/^https:\/\/wa\.me\/393471234567\?text=/);
     const text = decodeURIComponent(r.whatsappUrl!.split("?text=")[1]);
-    expect(text).toContain(`https://crm.data-flow.pro/s/${j.publicToken}`);
-    expect(text).toContain(j.code);
+    expect(text).toContain(`https://crm.example.test/s/${j.publicToken}`);
+    expect(text).toContain("Sito vetrina");
   });
 
-  it("emailOverride replaces subject and body; secret never in the email", async () => {
-    const { db, job: j } = setup({}, "segreto-xyz");
+  it("emailOverride replaces subject and body", async () => {
+    const { db, job: j } = setup();
     const { deps, sent } = testDeps();
     await changeStatus(
       db,
       {
         jobId: j.id,
-        to: "preventivo_inviato",
+        to: "proposta_inviata",
         byUserId: "u1",
         sendEmail: true,
         emailOverride: { subject: "Preventivo {{codice}}", body: "Gentile {{cliente}}, {{link}}" },
@@ -153,62 +129,63 @@ describe("changeStatus", () => {
       deps,
     );
     expect(sent[0].subject).toBe(`Preventivo ${j.code}`);
-    expect(sent[0].text).toBe(`Gentile Mario Rossi, http://localhost:3000/s/${j.publicToken}`);
-    expect(JSON.stringify(sent)).not.toContain("segreto-xyz");
+    expect(sent[0].text).toContain(`Gentile Mario Rossi, http://localhost:3000/s/${j.publicToken}`);
+    // the proposal state invites to approve, not just to follow
+    expect(sent[0].html).toContain("Vedi e approva la proposta");
   });
 
   it("customized template from settings is used; byCustomer events have no user", async () => {
     const { db, job: j } = setup();
-    updateSettings(db, { templates: { in_diagnosi: { subject: "Diagnosi {{codice}} per {{cliente}}" } } });
+    updateSettings(db, { templates: { in_sviluppo: { subject: "Sviluppo {{codice}} per {{cliente}}" } } });
     const { deps, sent } = testDeps();
-    const r = await changeStatus(db, { jobId: j.id, to: "in_diagnosi", byUserId: null, byCustomer: true, sendEmail: true }, deps);
-    expect(sent[0].subject).toBe(`Diagnosi ${j.code} per Mario Rossi`);
+    const r = await changeStatus(db, { jobId: j.id, to: "in_sviluppo", byUserId: null, byCustomer: true, sendEmail: true }, deps);
+    expect(sent[0].subject).toBe(`Sviluppo ${j.code} per Mario Rossi`);
     expect(r.event).toMatchObject({ byCustomer: true, byUserId: null });
   });
 
   it("rejects unknown jobs, invalid and unchanged statuses", async () => {
     const { db, job: j } = setup();
     const { deps } = testDeps();
-    await expect(changeStatus(db, { jobId: "nope", to: "pronto", byUserId: "u1", sendEmail: false }, deps)).rejects.toThrow(
-      "Pratica non trovata",
+    await expect(changeStatus(db, { jobId: "nope", to: "in_revisione", byUserId: "u1", sendEmail: false }, deps)).rejects.toThrow(
+      "Progetto non trovato",
     );
     await expect(
       changeStatus(db, { jobId: j.id, to: "boh" as never, byUserId: "u1", sendEmail: false }, deps),
     ).rejects.toThrow();
     await expect(
-      changeStatus(db, { jobId: j.id, to: "preso_in_carico", byUserId: "u1", sendEmail: false }, deps),
-    ).rejects.toThrow("La pratica è già in questo stato");
+      changeStatus(db, { jobId: j.id, to: "brief", byUserId: "u1", sendEmail: false }, deps),
+    ).rejects.toThrow("Il progetto è già in questo stato");
   });
 
   it("stale expectedFrom → rejected, nothing written, no email", async () => {
     const { db, job: j } = setup();
     const { deps, sent } = testDeps();
-    // someone else moved the job to "in_diagnosi"; this page still shows "preso_in_carico"
-    await changeStatus(db, { jobId: j.id, to: "in_diagnosi", byUserId: "u2", sendEmail: false }, deps);
+    // someone else moved the job to "in_sviluppo"; this page still shows "brief"
+    await changeStatus(db, { jobId: j.id, to: "in_sviluppo", byUserId: "u2", sendEmail: false }, deps);
     await expect(
       changeStatus(
         db,
-        { jobId: j.id, to: "annullato", expectedFrom: "preso_in_carico", byUserId: "u1", sendEmail: true },
+        { jobId: j.id, to: "annullato", expectedFrom: "brief", byUserId: "u1", sendEmail: true },
         deps,
       ),
     ).rejects.toThrow(STALE_STATUS);
-    expect(STALE_STATUS).toBe("La pratica è stata aggiornata da un altro utente: ricarica la pagina");
-    expect(db.select().from(job).where(eq(job.id, j.id)).get()!.status).toBe("in_diagnosi");
+    expect(STALE_STATUS).toBe("Il progetto è stato aggiornato da un altro utente: ricarica la pagina");
+    expect(db.select().from(job).where(eq(job.id, j.id)).get()!.status).toBe("in_sviluppo");
     expect(db.select().from(statusEvent).where(eq(statusEvent.jobId, j.id)).all()).toHaveLength(2);
     expect(sent).toHaveLength(0);
     // matching expectedFrom goes through
     const ok = await changeStatus(
       db,
-      { jobId: j.id, to: "annullato", expectedFrom: "in_diagnosi", byUserId: "u1", sendEmail: false },
+      { jobId: j.id, to: "annullato", expectedFrom: "in_sviluppo", byUserId: "u1", sendEmail: false },
       deps,
     );
-    expect(ok.event.from).toBe("in_diagnosi");
+    expect(ok.event.from).toBe("in_sviluppo");
   });
 
   it("markWhatsAppClicked stamps the event once", async () => {
     const { db, job: j } = setup();
     const { deps } = testDeps();
-    const r = await changeStatus(db, { jobId: j.id, to: "pronto", byUserId: "u1", sendEmail: false }, deps);
+    const r = await changeStatus(db, { jobId: j.id, to: "in_revisione", byUserId: "u1", sendEmail: false }, deps);
     expect(markWhatsAppClicked(db, r.event.id, new Date("2026-12-02T10:00:00Z"))).toEqual({ jobId: j.id });
     markWhatsAppClicked(db, r.event.id, new Date("2026-12-02T11:00:00Z"));
     const ev = db.select().from(statusEvent).where(eq(statusEvent.id, r.event.id)).get()!;
@@ -216,14 +193,14 @@ describe("changeStatus", () => {
   });
 });
 
-describe("notes, attachments, secrets", () => {
+describe("notes and attachments", () => {
   it("addNote stores a trimmed note and rejects empty bodies", () => {
     const { db, job: j } = setup();
-    const n = addNote(db, { jobId: j.id, authorId: "u1", body: "  Disco con testine bloccate \n" });
-    expect(n.body).toBe("Disco con testine bloccate");
+    const n = addNote(db, { jobId: j.id, authorId: "u1", body: "  Cliente chiede home più chiara \n" });
+    expect(n.body).toBe("Cliente chiede home più chiara");
     expect(db.select().from(note).where(eq(note.jobId, j.id)).all()).toHaveLength(1);
     expect(() => addNote(db, { jobId: j.id, authorId: "u1", body: "   " })).toThrow("La nota è vuota");
-    expect(() => addNote(db, { jobId: "nope", authorId: "u1", body: "x" })).toThrow("Pratica non trovata");
+    expect(() => addNote(db, { jobId: "nope", authorId: "u1", body: "x" })).toThrow("Progetto non trovato");
   });
 
   it("a photo's browser-made thumbnail is stored next to it and served for ?v=thumb (T9 M9)", () => {
@@ -277,14 +254,6 @@ describe("notes, attachments, secrets", () => {
       saveAttachment(db, { jobId: j.id, kind: "foto", file: { buffer: big, mime: "image/jpeg" } }, "u1"),
     ).toThrow("File troppo grande (massimo 8 MB)");
   });
-
-  it("revealSecret decrypts and logs a secret_reveal row; null without a secret", () => {
-    const { db, job: j } = setup({}, "pin 1234");
-    expect(revealSecret(db, j.id, "u1")).toBe("pin 1234");
-    expect(db.select().from(secretReveal).where(eq(secretReveal.jobId, j.id)).all()).toHaveLength(1);
-    const other = setup();
-    expect(revealSecret(other.db, other.job.id, "u1")).toBeNull();
-  });
 });
 
 describe("outbox mailer", () => {
@@ -311,7 +280,7 @@ describe("mailer configuration", () => {
     expect(SMTP_MISSING).toMatch(/manca SMTP_HOST/);
     const { db, job: j } = setup();
     const { deps } = testDeps({ mailer: m });
-    const r = await changeStatus(db, { jobId: j.id, to: "in_diagnosi", byUserId: "u1", sendEmail: true }, deps);
+    const r = await changeStatus(db, { jobId: j.id, to: "in_sviluppo", byUserId: "u1", sendEmail: true }, deps);
     expect(r.emailStatus).toBe("errore");
   });
 

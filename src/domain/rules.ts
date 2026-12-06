@@ -6,8 +6,8 @@ export type Urgency = "standard" | "priorita" | "emergenza";
 export type Rule = {
   id: string;
   workspace: Workspace;
-  deviceType: string | null;
-  category: string | null;
+  /** Project type key (`job.category`); null = any type. */
+  projectType: string | null;
   urgency: Urgency | null;
   userIds: string[];
   position: number;
@@ -16,16 +16,15 @@ export type Rule = {
 
 export type RuleJob = {
   workspace: Workspace;
-  deviceTypes: string[];
-  category?: string | null;
+  /** The project's type (`job.category`). */
+  projectType: string | null;
   urgency: Urgency;
 };
 
 /** Whether an enabled rule applies to the job (null field = any). */
 export function ruleMatches(r: Rule, job: RuleJob): boolean {
   if (!r.enabled || r.workspace !== job.workspace) return false;
-  if (r.deviceType != null && !job.deviceTypes.includes(r.deviceType)) return false;
-  if (r.category != null && r.category !== (job.category ?? null)) return false;
+  if (r.projectType != null && r.projectType !== (job.projectType ?? null)) return false;
   if (r.urgency != null && r.urgency !== job.urgency) return false;
   return true;
 }

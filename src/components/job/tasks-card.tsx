@@ -190,7 +190,7 @@ function AddTaskForm({ jobId, users, meId }: { jobId: string; users: TaskUser[];
 
 /**
  * Job page "Attività": checklist (open first, completed at the bottom) and a quick add with
- * assignee and due date. `closed` (riconsegnata / annullata): read-only, the server refuses too.
+ * assignee and due date. `closed` (chiuso / annullato): read-only, the server refuses too.
  */
 export function TasksCard({
   jobId,
@@ -232,7 +232,7 @@ export function TasksCard({
         </div>
       )}
       {closed ? (
-        <p className="text-xs text-muted-foreground">Pratica chiusa: le attività non si modificano.</p>
+        <p className="text-xs text-muted-foreground">Progetto chiuso: le attività non si modificano.</p>
       ) : (
         <AddTaskForm jobId={jobId} users={users} meId={meId} />
       )}

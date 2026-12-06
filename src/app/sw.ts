@@ -77,7 +77,7 @@ async function updateBadge(badge: unknown) {
 
 self.addEventListener("push", (event) => {
   const data = readPush(event);
-  const title = typeof data.title === "string" && data.title ? data.title : "Dataflow";
+  const title = typeof data.title === "string" && data.title ? data.title : "inKarma";
   const url = typeof data.url === "string" ? data.url : "/";
   const tag = typeof data.tag === "string" && data.tag ? data.tag : undefined;
   event.waitUntil(

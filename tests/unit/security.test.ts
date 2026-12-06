@@ -1,19 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { NextRequest } from "next/server";
-import { eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
-import { testDeps } from "../helpers/deps";
-import { job } from "@/db/schema";
 import { isWorkspace } from "@/domain/catalog";
 import { decryptSecret, encryptSecret } from "@/domain/crypto";
 import { createAuth } from "@/lib/auth-core";
 import { clientIp, TRUSTED_IP_HEADER } from "@/lib/client-ip";
 import { PUBLIC_POST_MAX, publicPostTooLarge } from "@/lib/public-paths";
 import { config as proxyConfig, proxy } from "@/proxy";
-import { createCustomer } from "@/server/customers";
-import { createJob, intakeInput, updateJobDetails } from "@/server/jobs";
 import { smtpTransportOptions } from "@/server/mailer";
-import { revealSecret } from "@/server/secrets";
 
 const KEY = Buffer.alloc(32, 7).toString("base64");
 process.env.SECRETS_KEY = KEY;
@@ -90,9 +84,9 @@ describe("clientIp (trusts only what our proxies set)", () => {
 
 describe("isWorkspace", () => {
   it("accepts only own keys", () => {
-    expect(isWorkspace("rd")).toBe(true);
-    expect(isWorkspace("re")).toBe(true);
-    for (const k of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf", "RD", "", "x"]) {
+    expect(isWorkspace("web")).toBe(true);
+    expect(isWorkspace("mkt")).toBe(true);
+    for (const k of ["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf", "WEB", "rd", "re", "", "x"]) {
       expect(isWorkspace(k), k).toBe(false);
     }
   });
@@ -109,7 +103,7 @@ describe("proxy: public POST body cap", () => {
   it("the matcher no longer skips paths with a file extension", () => {
     const matchers = proxyConfig.matcher.map((m) => new RegExp(`^${m}$`));
     const matched = (p: string) => matchers.some((r) => r.test(p));
-    for (const p of ["/firma/x.png", "/s/abc.json", "/firma/abc", "/pratiche/a.b", "/login", "/api/files/1234"]) {
+    for (const p of ["/firma/x.png", "/s/abc.json", "/firma/abc", "/progetti/a.b", "/login", "/api/files/1234"]) {
       expect(matched(p), p).toBe(true);
     }
     for (const p of ["/_next/static/chunks/a.js", "/_next/image"]) expect(matched(p), p).toBe(false);
@@ -123,7 +117,7 @@ describe("proxy: public POST body cap", () => {
       expect(publicPostTooLarge("POST", p, String(PUBLIC_POST_MAX)), p).toBe(false);
       expect(publicPostTooLarge("GET", p, null), p).toBe(false);
     }
-    expect(publicPostTooLarge("POST", "/pratiche/x", null)).toBe(false);
+    expect(publicPostTooLarge("POST", "/progetti/x", null)).toBe(false);
   });
 
   it("413 for an oversized action POST to /firma/x.png (the old bypass)", () => {
@@ -136,7 +130,7 @@ describe("proxy: public POST body cap", () => {
   it("static files still pass without a session; a dotted protected path POST without session is redirected", () => {
     expect(proxy(req("/file.svg")).headers.get("location")).toBeNull();
     expect(proxy(req("/icons/icon-192.png")).headers.get("location")).toBeNull();
-    const post = proxy(req("/pratiche/x.png", { method: "POST", headers: { "content-length": "10", "next-action": "abc" } }));
+    const post = proxy(req("/progetti/x.png", { method: "POST", headers: { "content-length": "10", "next-action": "abc" } }));
     expect(post.headers.get("location")).toMatch(/\/login/);
   });
 
@@ -177,7 +171,7 @@ describe("smtpTransportOptions", () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// M10: RD secret bound to its job (AES-GCM AAD)
+// M10: secrets bound to their record (AES-GCM AAD)
 // ---------------------------------------------------------------------------------------------
 
 describe("secret ciphertext bound to the job", () => {
@@ -194,40 +188,5 @@ describe("secret ciphertext bound to the job", () => {
     expect(v1.startsWith("v1.")).toBe(true);
     expect(decryptSecret(v1, KEY)).toBe("legacy");
     expect(decryptSecret(v1, KEY, "any-job")).toBe("legacy");
-  });
-
-  it("createJob and updateJobDetails store v2; a ciphertext moved to another job no longer reveals", () => {
-    const db = createTestDb();
-    const c = createCustomer(db, { name: "Mario Rossi", phone: "333 1234567" });
-    const { deps } = testDeps();
-    const mk = (serial: string) =>
-      createJob(
-        db,
-        intakeInput.parse({
-          workspace: "rd",
-          customerId: c.id,
-          devices: [{ type: "hdd", serial }],
-          description: "Disco non rilevato",
-          intakeMode: "banco",
-          urgency: "standard",
-          secret: "pin-1",
-        }),
-        "u1",
-        deps,
-      ).job;
-    const a = mk("AAD-1");
-    const b = mk("AAD-2");
-    expect(a.secretEnc!.startsWith("v2.")).toBe(true);
-    expect(revealSecret(db, a.id, "u1")).toBe("pin-1");
-    updateJobDetails(db, a.id, { secret: "pin-2" }, "u1", deps);
-    const enc = db.select().from(job).where(eq(job.id, a.id)).get()!.secretEnc!;
-    expect(enc.startsWith("v2.")).toBe(true);
-    expect(revealSecret(db, a.id, "u1")).toBe("pin-2");
-    // swapped into job b: authentication fails
-    db.update(job).set({ secretEnc: enc }).where(eq(job.id, b.id)).run();
-    expect(() => revealSecret(db, b.id, "u1")).toThrow();
-    // a legacy v1 value on a job still reveals
-    db.update(job).set({ secretEnc: encryptSecret("old", KEY) }).where(eq(job.id, b.id)).run();
-    expect(revealSecret(db, b.id, "u1")).toBe("old");
   });
 });

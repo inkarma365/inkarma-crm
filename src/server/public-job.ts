@@ -1,10 +1,10 @@
 import { asc, eq, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { device, job, jobDevice, statusEvent } from "@/db/schema";
-import { WORKSPACES, type Workspace } from "@/domain/catalog";
+import { job, statusEvent } from "@/db/schema";
+import { deadlineLabel } from "@/domain/calendar";
+import { projectTypeLabel, WORKSPACES, type Workspace } from "@/domain/catalog";
 import type { Settings } from "@/domain/defaults";
-import { deviceTypeLabel } from "@/domain/intake";
-import type { Status } from "@/domain/status";
+import { phaseIndex, type Status } from "@/domain/status";
 import { getSettings } from "@/server/settings";
 
 /** Public tokens are 32 random bytes in base64url (43 chars); anything else is not looked up. */
@@ -16,13 +16,22 @@ export function isPublicToken(token: string): boolean {
 
 export type PublicJob = {
   code: string;
+  title: string;
   workspace: Workspace;
+  /** Work line label ("Siti ed e-commerce"). */
   workspaceLabel: string;
+  /** Project type label ("Sito vetrina"), "" when none. */
+  typeLabel: string;
   status: Status;
+  /** Index (0-5) of the last phase reached in `PROJECT_PHASES`; -1 for rifiutato / annullato. */
+  phaseIndex: number;
   statusChangedAt: Date;
   createdAt: Date;
-  devices: { type: string; brand: string | null; model: string | null }[];
-  /** Oldest first; `revised` marks a revised quote (preventivo_inviato → preventivo_inviato). */
+  /** Expected delivery, Rome day `YYYY-MM-DD`, or null. */
+  deadline: string | null;
+  /** "24 dicembre 2026", or null. */
+  deadlineLabel: string | null;
+  /** Oldest first; `revised` marks a revised quote (proposta_inviata → proposta_inviata). */
   timeline: { status: Status; at: Date; revised: boolean }[];
   /** A quote was ever sent: the page keeps the quote panel mounted (outcome messages survive). */
   hasQuote: boolean;
@@ -42,24 +51,14 @@ export type PublicJob = {
 };
 
 /**
- * Everything the customer page `/s/<token>` may show, and nothing else: code, workspace,
- * device type/brand/model, status history with dates, the quote,
- * and the company contacts.
- * No ids, serials, secret, notes, problem description, customer contacts or operator names.
+ * Everything the customer page `/s/<token>` may show, and nothing else: code, title, work line and
+ * type, status with phase, expected delivery, status history with dates, the quote and the company
+ * contacts. No ids, internal notes, the brief, customer contacts, domain or operator names.
  */
 export function loadPublicJob(db: Db, token: string): PublicJob | null {
   if (!isPublicToken(token)) return null;
   const j = db.select().from(job).where(eq(job.publicToken, token)).get();
   if (!j) return null;
-
-  const devices = db
-    .select({ type: device.type, brand: device.brand, model: device.model })
-    .from(jobDevice)
-    .innerJoin(device, eq(device.id, jobDevice.deviceId))
-    .where(eq(jobDevice.jobId, j.id))
-    .orderBy(asc(jobDevice.position))
-    .all()
-    .map((d) => ({ type: deviceTypeLabel(d.type), brand: d.brand, model: d.model }));
 
   const timeline = db
     .select({ from: statusEvent.from, to: statusEvent.to, at: statusEvent.at })
@@ -70,7 +69,7 @@ export function loadPublicJob(db: Db, token: string): PublicJob | null {
     .map((e) => ({ status: e.to, at: e.at, revised: e.from === e.to }));
 
   const answered = j.quoteResponse && j.quoteResponse.version === j.quoteVersion ? j.quoteResponse : null;
-  const canRespond = j.status === "preventivo_inviato" && !answered;
+  const canRespond = j.status === "proposta_inviata" && !answered;
   const quote =
     j.quoteVersion > 0 && j.quoteAmountCents != null && (canRespond || answered)
       ? {
@@ -87,12 +86,16 @@ export function loadPublicJob(db: Db, token: string): PublicJob | null {
   const c = settings.company;
   return {
     code: j.code,
+    title: j.title,
     workspace: j.workspace,
     workspaceLabel: WORKSPACES[j.workspace].label,
+    typeLabel: j.category ? projectTypeLabel(j.workspace, j.category) : "",
     status: j.status,
+    phaseIndex: phaseIndex(j.status),
     statusChangedAt: j.statusChangedAt,
     createdAt: j.createdAt,
-    devices,
+    deadline: j.deadline,
+    deadlineLabel: j.deadline ? deadlineLabel(j.deadline) : null,
     timeline,
     hasQuote: j.quoteVersion > 0,
     quote,

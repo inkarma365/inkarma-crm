@@ -12,6 +12,7 @@ import type { Deps } from "@/server/deps";
 import { UserError } from "@/server/errors";
 import { JOB_CLOSED } from "@/server/job-edit";
 import { fireNotify } from "@/server/jobs";
+import { projectHref } from "@/domain/paths";
 
 /** Calendar event as the views, the job page and the ICS feed use it. */
 export type CalendarEvent = {
@@ -22,7 +23,7 @@ export type CalendarEvent = {
   /** Exclusive end; for all-day events the Rome midnight after the last day. */
   endsAt: Date | null;
   allDay: boolean;
-  /** null = both workspaces. */
+  /** null = both work lines. */
   workspace: Workspace | null;
   /** `customer`: display name for the CRM views (never put in the ICS feed). */
   job: { id: string; code: string; customer: string } | null;
@@ -52,7 +53,7 @@ export const eventInput = z
       .refine((d) => isDateKey(d) && d >= "2000-01-01" && d <= "2099-12-31", "Data non valida"),
     startTime: timeField.optional(),
     endTime: timeField.optional(),
-    workspace: z.enum(["rd", "re"], { error: "Workspace non valido" }).nullable(),
+    workspace: z.enum(["web", "mkt"], { error: "Linea di lavoro non valida" }).nullable(),
     jobId: z.string().min(1).max(100).nullable(),
     assigneeIds: z
       .array(z.string().min(1).max(100), { error: "Scegli almeno una persona" })
@@ -90,7 +91,7 @@ function assertAssignees(tx: Db, ids: string[]) {
 
 function jobOf(tx: Db, jobId: string): { workspace: Workspace; closed: boolean } {
   const j = tx.select({ workspace: job.workspace, status: job.status }).from(job).where(eq(job.id, jobId)).get();
-  if (!j) throw new UserError("Pratica non trovata");
+  if (!j) throw new UserError("Progetto non trovato");
   return { workspace: j.workspace, closed: isTerminal(j.status) };
 }
 
@@ -143,7 +144,7 @@ export function getEvent(db: Db, id: string): CalendarEvent | null {
 }
 
 function notifyUrl(e: CalendarEvent): string {
-  return e.job ? `/pratiche/${e.job.id}` : `/calendario?d=${romeDateKey(e.startsAt)}`;
+  return e.job ? projectHref(e.job.id) : `/calendario?d=${romeDateKey(e.startsAt)}`;
 }
 
 function notifyBody(e: CalendarEvent): string {
@@ -259,7 +260,7 @@ export function deleteEvent(db: Db, id: string, byUserId: string, deps: Deps): {
     userIds: prev.assignees.map((a) => a.id).filter((u) => u !== byUserId),
     title: `Appuntamento annullato · ${prev.title}`,
     body: notifyBody(prev),
-    url: prev.job ? `/pratiche/${prev.job.id}` : `/calendario?d=${romeDateKey(prev.startsAt)}`,
+    url: prev.job ? projectHref(prev.job.id) : `/calendario?d=${romeDateKey(prev.startsAt)}`,
   });
   return { jobId: prev.job?.id ?? null, date: romeDateKey(prev.startsAt) };
 }
@@ -296,10 +297,10 @@ export function listJobEvents(db: Db, jobId: string): CalendarEvent[] {
 }
 
 export type NextJobEvent = { id: string; kind: EventKind; startsAt: Date; allDay: boolean };
-const DUE_KINDS = ["consegna", "ritiro", "scadenza"] as const;
+const DUE_KINDS = ["consegna", "scadenza"] as const;
 
 /**
- * The next consegna / ritiro / scadenza of each job (Task 15b "scadenza della pratica"). Events
+ * The next consegna / scadenza of each job (Task 15b "scadenza del progetto"). Events
  * of today's Rome day count even when already over (a deadline at 10:00 is still "oggi" at 15:00);
  * earlier days do not. Jobs without one are absent from the map.
  */
@@ -328,13 +329,13 @@ export function nextEventByJob(db: Db, jobIds: string[], now: Date): Map<string,
 export type JobDue = { jobId: string; kind: EventKind; startsAt: Date; allDay: boolean; overdue: boolean };
 
 /**
- * Task 15b "scadenza della pratica" = its next linked event, any kind. Per job: the earliest event
+ * Task 15b "scadenza del progetto" = its next linked event, any kind. Per job: the earliest event
  * whose start is on today's Rome day or later (one earlier today still counts, `overdue: false`);
  * when there is none, the most recent earlier event with `overdue: true`. Jobs without events are
  * absent from the map.
  *
  * `overdueKinds`: only past events of these kinds make a job overdue (the home list passes
- * `["scadenza"]`: a past consegna / ritiro / appuntamento is history, not a missed deadline).
+ * `["scadenza"]`: a past consegna / appuntamento is history, not a missed deadline).
  */
 export function jobDueByJob(
   db: Db,
@@ -367,7 +368,7 @@ export function jobDueByJob(
 // --- ICS feed ---
 
 /*
- * Token = base64url(nonce ‖ HMAC-SHA256(secret, "dataflow-ics-v1:" ‖ nonce)), 16 + 32 bytes → 64
+ * Token = base64url(nonce ‖ HMAC-SHA256(secret, "inkarma-ics-v1:" ‖ nonce)), 16 + 32 bytes → 64
  * chars. `user.ical_token` holds only the nonce, so a copy of the database without the server
  * secret (BETTER_AUTH_SECRET) cannot produce a working link; the feed recomputes the MAC and
  * compares it in constant time. "Rigenera" replaces the nonce: the old link stops working.
@@ -375,7 +376,7 @@ export function jobDueByJob(
 const NONCE_BYTES = 16;
 const MAC_BYTES = 32;
 const TOKEN_RE = /^[A-Za-z0-9_-]{64}$/;
-const DEV_ICS_SECRET = "dataflow-dev-only-ics-secret";
+const DEV_ICS_SECRET = "inkarma-dev-only-ics-secret";
 
 /** HMAC key for the feed links: BETTER_AUTH_SECRET (required in production by env-check). */
 export function icsSecret(env: Record<string, string | undefined> = process.env): string {
@@ -386,7 +387,7 @@ export function icsSecret(env: Record<string, string | undefined> = process.env)
 }
 
 function icsMac(nonce: Buffer, secret: string): Buffer {
-  return createHmac("sha256", secret).update("dataflow-ics-v1:").update(nonce).digest();
+  return createHmac("sha256", secret).update("inkarma-ics-v1:").update(nonce).digest();
 }
 
 function tokenFor(nonce: Buffer, secret: string): string {
@@ -469,7 +470,7 @@ export function calendarFeedResponse(
   });
   const body = buildIcs(
     events.map((e) => ({ ...e, job: e.job ? { id: e.job.id, code: e.job.code } : null })),
-    `Dataflow CRM · ${u.name}`,
+    `inKarma CRM · ${u.name}`,
     { baseUrl: deps.baseUrl, now },
   );
   return new Response(body, {

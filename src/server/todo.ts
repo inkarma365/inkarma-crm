@@ -56,7 +56,7 @@ function myItems(db: Db, userId: string, now: Date, baseUrl?: string): { items: 
   // every open job of mine (no list cap: a dropped job would vanish from the home and the badge)
   const rows = listJobs(db, { assigneeId: userId, status: "aperte" }, null);
   const jobIds = rows.map((r) => r.id);
-  // a past consegna / ritiro / appuntamento is history: only a missed "scadenza" makes a job overdue
+  // a past consegna / appuntamento is history: only a missed "scadenza" makes a job overdue
   const due = jobDueByJob(db, jobIds, now, { overdueKinds: ["scadenza"] });
   const waitingUrls = baseUrl
     ? currentStatusWhatsAppUrls(db, rows.filter((r) => WAITING_STATUSES.includes(r.status)).map((r) => r.id), baseUrl)
@@ -82,9 +82,9 @@ function myItems(db: Db, userId: string, now: Date, baseUrl?: string): { items: 
       status: r.status,
       urgency: r.urgency,
       statusChangedAt: r.statusChangedAt,
-      dueDay: d ? romeDateKey(d.startsAt) : null,
+      dueDay: [r.deadline, d ? romeDateKey(d.startsAt) : null].filter((x): x is string => !!x).sort()[0] ?? null,
       customer: shortCustomer(r.customer),
-      devices: r.devices,
+      title: r.title,
       next: suggestedNext(r.status),
       openTasks: openTasks.get(r.id) ?? 0,
       ...(waitingUrls?.has(r.id) ? { whatsappUrl: waitingUrls.get(r.id) ?? null } : {}),
@@ -150,7 +150,7 @@ export function getTodo(db: Db, userId: string, now: Date, opts: { baseUrl?: str
   const ranked = rankTodo(items, userPins(db, userId), now, order);
   const saved = new Set(order.map((o) => itemKey(o.kind, o.refId)));
   const today = romeDateKey(now);
-  const counts: Record<Workspace, number> = { rd: 0, re: 0 };
+  const counts: Record<Workspace, number> = { web: 0, mkt: 0 };
   for (const j of jobs) counts[j.workspace]++;
   return {
     todayEvents: listEvents(db, { from: romeToUtc(today), to: romeToUtc(addDaysKey(today, 1)), userId }),

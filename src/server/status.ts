@@ -1,14 +1,18 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { z } from "@/lib/zod-it";
 import type { Db } from "@/db/client";
-import { customer, device, EMAIL_STATUSES, job, jobDevice, statusEvent } from "@/db/schema";
-import { deviceTypeLabel } from "@/domain/intake";
+import { customer, EMAIL_STATUSES, job, statusEvent } from "@/db/schema";
+import { deadlineLabel } from "@/domain/calendar";
+import { projectTypeLabel, WORKSPACES } from "@/domain/catalog";
 import { buildWhatsAppUrl } from "@/domain/phone";
 import { isTerminal, STATUS_LABELS, STATUSES, type Status } from "@/domain/status";
 import { renderTemplate } from "@/domain/templates";
 import { formatEuro } from "@/lib/format";
 import type { Deps } from "@/server/deps";
 import { UserError } from "@/server/errors";
+import { brandFromSettings } from "@/server/email/brand";
+import { projectMessageEmail, statusButtonLabel } from "@/server/email/content";
+import { sendCustomerEmail } from "@/server/email/send";
 import { removeFutureJobEvents } from "@/server/event-cleanup";
 import { getSettings } from "@/server/settings";
 
@@ -37,7 +41,7 @@ export type ChangeStatusInput = {
   emailOverride?: { subject: string; body: string };
   /**
    * Records an event even when the job is already in `to` (a revised quote:
-   * preventivo_inviato → preventivo_inviato). Otherwise that throws "La pratica è già in questo stato".
+   * proposta_inviata → proposta_inviata). Otherwise that throws "Il progetto è già in questo stato".
    */
   allowSame?: boolean;
   /**
@@ -66,35 +70,18 @@ const inputSchema = z.object({
 /** Author of system notes written for a customer-made change (same value as signature.ts CUSTOMER_ACTOR). */
 const CUSTOMER_NOTE_AUTHOR = "cliente";
 
-export const STALE_STATUS = "La pratica è stata aggiornata da un altro utente: ricarica la pagina";
-
-type DeviceLike = { type: string; brand: string | null; model: string | null };
-
-/**
- * "HDD WD Blue" for one device; "NAS (4 dischi)" for several of one type;
- * otherwise the distinct type labels joined by ", ".
- */
-export function describeDevices(devs: DeviceLike[]): string {
-  if (devs.length === 0) return "dispositivo";
-  if (devs.length === 1) {
-    const d = devs[0];
-    return [deviceTypeLabel(d.type), d.brand, d.model].filter(Boolean).join(" ");
-  }
-  const types = [...new Set(devs.map((d) => d.type))];
-  if (types.length === 1) return `${deviceTypeLabel(types[0])} (${devs.length} dischi)`;
-  return types.map(deviceTypeLabel).join(", ");
-}
+export const STALE_STATUS = "Il progetto è stato aggiornato da un altro utente: ricarica la pagina";
 
 export type JobMessageContext = {
   job: typeof job.$inferSelect;
   customer: typeof customer.$inferSelect;
-  /** Template placeholders: cliente, codice, dispositivo, link, azienda, importo, preventivo, stato. */
+  /** Template placeholders: cliente, codice, progetto, tipo, linea, link, azienda, importo, preventivo, stato, consegna. */
   vars: Record<string, string>;
 };
 
 /**
- * Everything a customer message about a job needs. Never includes the RD secret or internal notes.
- * `{{link}}` is the public status page `<baseUrl>/s/<publicToken>`.
+ * Everything a customer message about a project needs. Never includes internal notes.
+ * `{{link}}` is the public project page `<baseUrl>/s/<publicToken>`.
  */
 export function jobMessageContext(db: Db, jobId: string, baseUrl: string): JobMessageContext | null {
   const row = db
@@ -104,14 +91,7 @@ export function jobMessageContext(db: Db, jobId: string, baseUrl: string): JobMe
     .where(eq(job.id, jobId))
     .get();
   if (!row) return null;
-  const devs = db
-    .select({ type: device.type, brand: device.brand, model: device.model })
-    .from(jobDevice)
-    .innerJoin(device, eq(device.id, jobDevice.deviceId))
-    .where(eq(jobDevice.jobId, jobId))
-    .orderBy(asc(jobDevice.position))
-    .all();
-  return buildContext(row.job, row.customer, devs, getSettings(db), baseUrl);
+  return buildContext(row.job, row.customer, getSettings(db), baseUrl);
 }
 
 type Settings = ReturnType<typeof getSettings>;
@@ -119,7 +99,6 @@ type Settings = ReturnType<typeof getSettings>;
 function buildContext(
   j: typeof job.$inferSelect,
   c: typeof customer.$inferSelect,
-  devs: DeviceLike[],
   settings: Settings,
   baseUrl: string,
 ): JobMessageContext {
@@ -129,13 +108,17 @@ function buildContext(
     vars: {
       cliente: c.kind === "azienda" && c.companyName ? c.companyName : c.name,
       codice: j.code,
-      dispositivo: describeDevices(devs),
+      progetto: j.title,
+      tipo: j.category ? projectTypeLabel(j.workspace, j.category) : "",
+      linea: WORKSPACES[j.workspace].label,
       link: `${baseUrl.replace(/\/+$/, "")}/s/${j.publicToken}`,
       azienda: settings.company.name,
       importo: j.quoteAmountCents == null ? "" : formatEuro(j.quoteAmountCents),
       /** The quote description (what the amount covers). */
       preventivo: j.quoteDescription ?? "",
       stato: STATUS_LABELS[j.status],
+      /** Expected delivery, "24 dicembre 2026", or empty. */
+      consegna: j.deadline ? deadlineLabel(j.deadline) : "",
     },
   };
 }
@@ -153,32 +136,25 @@ export function statusWhatsAppUrl(db: Db, jobId: string, status: Status, baseUrl
 }
 
 /**
- * `statusWhatsAppUrl` for many jobs, each with its current status, in three queries (jobs with
- * customers, devices, settings once): the home list's "Sollecita su WhatsApp".
+ * `statusWhatsAppUrl` for many jobs, each with its current status, in two queries (jobs with
+ * customers, settings once): the home list's "Sollecita su WhatsApp".
  */
 export function currentStatusWhatsAppUrls(db: Db, jobIds: string[], baseUrl: string): Map<string, string | null> {
   const out = new Map<string, string | null>();
   if (jobIds.length === 0) return out;
   const ids = [...new Set(jobIds)];
   const rows = db.select({ job, customer }).from(job).innerJoin(customer, eq(customer.id, job.customerId)).where(inArray(job.id, ids)).all();
-  const devs = db
-    .select({ jobId: jobDevice.jobId, type: device.type, brand: device.brand, model: device.model })
-    .from(jobDevice)
-    .innerJoin(device, eq(device.id, jobDevice.deviceId))
-    .where(inArray(jobDevice.jobId, ids))
-    .orderBy(asc(jobDevice.position))
-    .all();
   const settings = getSettings(db);
   for (const r of rows) {
-    const ctx = buildContext(r.job, r.customer, devs.filter((d) => d.jobId === r.job.id), settings, baseUrl);
+    const ctx = buildContext(r.job, r.customer, settings, baseUrl);
     out.set(r.job.id, whatsAppUrlFor(ctx, r.job.status, settings));
   }
   return out;
 }
 
 /**
- * Changes the job status: status_event + statusChangedAt, secret cleared on terminal states,
- * then the customer email (template enabled + sendEmail + customer email). A failed send
+ * Changes the project status: status_event + statusChangedAt, an open sign link closed on terminal
+ * states, then the customer email (template enabled + sendEmail + customer email). A failed send
  * leaves the change in place with emailStatus "errore".
  */
 export async function changeStatus(db: Db, rawInput: ChangeStatusInput, deps: Deps): Promise<ChangeStatusResult> {
@@ -196,11 +172,11 @@ export async function changeStatus(db: Db, rawInput: ChangeStatusInput, deps: De
       .innerJoin(customer, eq(customer.id, job.customerId))
       .where(eq(job.id, input.jobId))
       .get();
-    if (!row) throw new UserError("Pratica non trovata");
+    if (!row) throw new UserError("Progetto non trovato");
     const current = { status: row.job.status, email: row.email };
     if (input.expectedFrom && current.status !== input.expectedFrom) throw new UserError(STALE_STATUS);
     const extras = hook?.(tx as unknown as Db, row.job) ?? {};
-    if (current.status === input.to && !input.allowSame) throw new UserError("La pratica è già in questo stato");
+    if (current.status === input.to && !input.allowSame) throw new UserError("Il progetto è già in questo stato");
     const to = current.email?.trim() || null;
     const willSend = !!to && input.sendEmail && emailEnabled;
     // "errore" until the send succeeds: a crash mid-send never claims the email went out
@@ -211,8 +187,8 @@ export async function changeStatus(db: Db, rawInput: ChangeStatusInput, deps: De
         status: input.to,
         statusChangedAt: now,
         updatedAt: now,
-        // terminal: the RD secret is erased and an open sign link is closed for good (reopening must not revive it)
-        ...(isTerminal(input.to) ? { secretEnc: null, signToken: null, signTokenExpiresAt: null } : {}),
+        // terminal: an open sign link is closed for good (reopening must not revive it)
+        ...(isTerminal(input.to) ? { signToken: null, signTokenExpiresAt: null } : {}),
       })
       .where(eq(job.id, input.jobId))
       .run();
@@ -242,11 +218,8 @@ export async function changeStatus(db: Db, rawInput: ChangeStatusInput, deps: De
     const body = input.emailOverride?.body ?? tpl.body;
     let sent: EmailStatus = "errore";
     try {
-      await deps.mailer.send({
-        to: email,
-        subject: renderTemplate(subject, ctx.vars),
-        text: renderTemplate(body, ctx.vars),
-      });
+      const mail = projectMessageEmail({ subject, body }, ctx.vars, statusButtonLabel(input.to));
+      await sendCustomerEmail(deps, { to: email, ...mail, brand: brandFromSettings(settings) });
       sent = "inviata";
     } catch (e) {
       console.error(`[status] invio email non riuscito per ${ctx.job.code}:`, e instanceof Error ? e.message : e);

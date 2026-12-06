@@ -18,6 +18,8 @@ export const DEPLOY_ENV_KEYS = [
   "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "NEXT_PUBLIC_VAPID_PUBLIC_KEY", "SMTP_HOST", "MAIL_FROM",
   "MAIL_TRANSPORT", "TRUSTED_PROXY_HOPS", "AUTH_RATE_LIMIT_DISABLED",
   "GOOGLE_PLACES_API_KEY", "NEXT_PUBLIC_GOOGLE_PLACES_API_KEY", "PLACES_TRANSPORT",
+  "MONITOR_WORKER", "DOMAIN_LOOKUP", "FILES_LOCAL_ROOT", "FILES_MAX_UPLOAD_MB",
+  "HETZNER_WEBDAV_URL", "HETZNER_WEBDAV_USER", "HETZNER_WEBDAV_PASS", "HETZNER_WEBDAV_ROOT",
 ] as const;
 
 /**
@@ -81,7 +83,7 @@ export function deployEnvReport(env: Env, opts: { appDir: string; envMode: numbe
   if (val("MAIL_TRANSPORT") === "outbox") {
     warnings.push("MAIL_TRANSPORT=outbox: le email ai clienti NON partono, finiscono in DATA_DIR/outbox. Toglila e configura SMTP_HOST.");
   } else if (!val("SMTP_HOST")) {
-    warnings.push("SMTP_HOST non impostato: le email ai clienti non partono e la pratica mostra «errore» (attivazione SMTP in docs/deploy.md).");
+    warnings.push("SMTP_HOST non impostato: le email ai clienti non partono e il progetto mostra «errore» (attivazione SMTP in docs/deploy.md).");
   } else if (!val("MAIL_FROM")) {
     warnings.push("MAIL_FROM non impostato: il mittente sarà SMTP_USER.");
   }

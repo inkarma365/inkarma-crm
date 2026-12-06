@@ -1,55 +1,30 @@
-import { desc, eq, and, inArray } from "drizzle-orm";
+import { desc, eq, and, ne } from "drizzle-orm";
 import { ZodError } from "zod";
 import type { Db } from "@/db/client";
-import { device, job, jobDevice } from "@/db/schema";
-import { DEVICE_TYPES } from "@/domain/catalog";
+import { domainName, job } from "@/db/schema";
 import {
   fieldErrorsFromIssues,
   intakeTarget,
   isIntakeId,
   type CustomerOption,
+  type DomainOption,
   type FieldErrors,
   type IntakeAfter,
   type LinkableJob,
-  type SerialCandidate,
-  type SerialCheckDto,
 } from "@/domain/intake";
 import { createCustomer, customerInput, type Customer } from "@/server/customers";
 import type { Deps } from "@/server/deps";
-import { checkSerial, DuplicateSerialError, InvalidSerialError, type SerialCheck } from "@/server/devices";
 import { createJob, IntakeFieldError, intakeInput } from "@/server/jobs";
 
-/** Server glue for the intake form: maps service results/errors to plain, Italian, JSON-safe results. */
+/** Server glue for the "Nuovo progetto" form: maps service results/errors to plain, Italian, JSON-safe results. */
 
 export type IntakeResult =
   | { ok: true; jobId: string; code: string; url: string }
-  | {
-      ok: false;
-      fieldErrors?: FieldErrors;
-      formError?: string;
-      duplicate?: { deviceIndex: number; existing: SerialCheckDto };
-    };
+  | { ok: false; fieldErrors?: FieldErrors; formError?: string };
 
 export type CustomerResult = { ok: true; customer: CustomerOption } | { ok: false; fieldErrors: FieldErrors };
 
 const GENERIC = "Salvataggio non riuscito. Riprova tra poco.";
-
-function candidate(h: NonNullable<SerialCheck["existing"]>): SerialCandidate {
-  const { id, type, brand, model, serial } = h.device;
-  return {
-    device: { id, type, brand, model, serial },
-    jobs: h.jobs.map((j) => ({ id: j.id, code: j.code, createdAt: j.createdAt.toISOString(), status: j.status })),
-  };
-}
-
-export function toSerialCheckDto(c: SerialCheck): SerialCheckDto {
-  return {
-    normalized: c.normalized,
-    noSerial: c.noSerial,
-    existing: c.existing ? candidate(c.existing) : null,
-    printedMatches: c.printedMatches.map(candidate),
-  };
-}
 
 export function toCustomerOption(c: Customer): CustomerOption {
   return {
@@ -65,10 +40,10 @@ export function toCustomerOption(c: Customer): CustomerOption {
 }
 
 /**
- * Submit idempotency without a schema change: the jobs created for recent client intakeIds
+ * Submit idempotency without a schema change: the projects created for recent client intakeIds
  * (per user), kept in memory for ~10 minutes; past 500 entries the oldest are dropped.
  * A save whose response got lost is retried with the same intakeId (it lives in the draft) and
- * gets the job already created back, never a second one.
+ * gets the project already created back, never a second one.
  * Assumes the single-process deploy (pm2, one instance): with several processes, or across a
  * restart, the memory isn't shared and a retry could still create a duplicate.
  */
@@ -97,8 +72,8 @@ function rememberIntake(key: string, jobId: string, code: string, now: number) {
 }
 
 /**
- * Validates and creates the job; never throws for user errors. With an `intakeId` already used by
- * the same user in the last ~10 minutes, returns that job instead of creating a second one.
+ * Validates and creates the project; never throws for user errors. With an `intakeId` already used
+ * by the same user in the last ~10 minutes, returns that project instead of creating a second one.
  */
 export function submitIntake(
   db: Db,
@@ -119,15 +94,6 @@ export function submitIntake(
     if (key) rememberIntake(key, row.id, row.code, now);
     return { ok: true, jobId: row.id, code: row.code, url: intakeTarget(row.id, after) };
   } catch (e) {
-    if (e instanceof DuplicateSerialError) {
-      const serial = parsed.data.devices[e.deviceIndex]?.serial ?? "";
-      return { ok: false, duplicate: { deviceIndex: e.deviceIndex, existing: toSerialCheckDto(checkSerial(db, serial)) } };
-    }
-    if (e instanceof InvalidSerialError) {
-      return e.deviceIndex >= 0
-        ? { ok: false, fieldErrors: { [`devices.${e.deviceIndex}.serial`]: e.message } }
-        : { ok: false, formError: e.message };
-    }
     if (e instanceof IntakeFieldError) {
       return e.field ? { ok: false, fieldErrors: { [e.field]: e.message } } : { ok: false, formError: e.message };
     }
@@ -143,31 +109,27 @@ export function submitCustomer(db: Db, raw: unknown, now: Date): CustomerResult 
   return { ok: true, customer: toCustomerOption(createCustomer(db, parsed.data, now)) };
 }
 
-/** Recovery (RD) jobs of a customer, newest first, for "Collega a pratica di recupero". */
-export function linkableRecoveryJobs(db: Db, customerId: string, limit = 30): LinkableJob[] {
-  const rows = db
-    .select({ id: job.id, code: job.code, createdAt: job.createdAt, status: job.status })
+/**
+ * Other projects of a customer, newest first, for "Progetto collegato". `exceptJobId`: the project
+ * being edited (it cannot link to itself).
+ */
+export function linkableJobs(db: Db, customerId: string, opts: { exceptJobId?: string; limit?: number } = {}): LinkableJob[] {
+  return db
+    .select({ id: job.id, code: job.code, title: job.title, createdAt: job.createdAt, status: job.status })
     .from(job)
-    .where(and(eq(job.customerId, customerId), eq(job.workspace, "rd")))
+    .where(and(eq(job.customerId, customerId), opts.exceptJobId ? ne(job.id, opts.exceptJobId) : undefined))
     .orderBy(desc(job.createdAt))
-    .limit(limit)
+    .limit(opts.limit ?? 30)
+    .all()
+    .map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }));
+}
+
+/** Domains of a customer, by name, for the project's "Dominio" field. */
+export function customerDomainOptions(db: Db, customerId: string): DomainOption[] {
+  return db
+    .select({ id: domainName.id, name: domainName.name })
+    .from(domainName)
+    .where(eq(domainName.customerId, customerId))
+    .orderBy(domainName.name)
     .all();
-  if (!rows.length) return [];
-  const devs = db
-    .select({ jobId: jobDevice.jobId, type: device.type, brand: device.brand, model: device.model })
-    .from(jobDevice)
-    .innerJoin(device, eq(device.id, jobDevice.deviceId))
-    .where(inArray(jobDevice.jobId, rows.map((r) => r.id)))
-    .all();
-  const label = (t: string) => DEVICE_TYPES.rd.find((x) => x.key === t)?.label ?? t;
-  return rows.map((r) => ({
-    id: r.id,
-    code: r.code,
-    createdAt: r.createdAt.toISOString(),
-    status: r.status,
-    devices: devs
-      .filter((d) => d.jobId === r.id)
-      .map((d) => [label(d.type), d.brand, d.model].filter(Boolean).join(" "))
-      .join(", "),
-  }));
 }

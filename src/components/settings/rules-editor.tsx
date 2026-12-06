@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Toggle } from "@/components/ui/toggle";
-import { DEVICE_TYPES, WORKSPACES, type Workspace } from "@/domain/catalog";
+import { PROJECT_TYPES, WORKSPACES, type Workspace } from "@/domain/catalog";
 import { URGENCY_OPTIONS, type Urgency } from "@/domain/intake";
 import { matchAssignees, ruleMatches, type Rule } from "@/domain/rules";
 import { cn } from "@/lib/utils";
@@ -19,7 +19,7 @@ import { SettingsCard } from "./section";
 export type RuleUser = { id: string; name: string; active: boolean };
 export type RuleRow = {
   workspace: Workspace;
-  deviceType: string | null;
+  projectType: string | null;
   urgency: Urgency | null;
   userIds: string[];
   enabled: boolean;
@@ -27,21 +27,21 @@ export type RuleRow = {
 type Draft = RuleRow & { key: string };
 
 const ANY = "__any";
-const WS: Workspace[] = ["rd", "re"];
+const WS: Workspace[] = ["web", "mkt"];
 const URGENCY_PHRASE: Record<Urgency, string> = {
-  standard: "standard",
-  priorita: "con priorità",
-  emergenza: "in emergenza",
+  standard: "con urgenza normale",
+  priorita: "con urgenza alta",
+  emergenza: "urgente",
 };
 
 const strip = (rs: Draft[]): RuleRow[] =>
-  rs.map(({ workspace, deviceType, urgency, userIds, enabled }) => ({ workspace, deviceType, urgency, userIds, enabled }));
+  rs.map(({ workspace, projectType, urgency, userIds, enabled }) => ({ workspace, projectType, urgency, userIds, enabled }));
 const withKeys = (rs: RuleRow[]): Draft[] => rs.map((r) => ({ ...r, key: crypto.randomUUID() }));
-const typeLabel = (ws: Workspace, t: string | null) => (t ? (DEVICE_TYPES[ws].find((d) => d.key === t)?.label ?? t) : null);
+const typeLabel = (ws: Workspace, t: string | null) => (t ? (PROJECT_TYPES[ws].find((d) => d.key === t)?.label ?? t) : null);
 const urgencyLabel = (u: Urgency | null) => (u ? URGENCY_OPTIONS.find((o) => o.key === u)!.label : null);
 
 function toRule(d: RuleRow, i: number): Rule {
-  return { id: String(i), category: null, position: i, ...d };
+  return { id: String(i), position: i, ...d };
 }
 
 /** Settings → Regole: ordered rules per workspace, multi-user targets and a live routing preview. */
@@ -57,7 +57,7 @@ export function RulesEditor({ initial, users }: { initial: RuleRow[]; users: Rul
     if (patch.userIds?.length) setInvalid((s) => new Set([...s].filter((k) => k !== key)));
   }
   function add(ws: Workspace) {
-    setRules((rs) => [...rs, { key: crypto.randomUUID(), workspace: ws, deviceType: null, urgency: null, userIds: [], enabled: true }]);
+    setRules((rs) => [...rs, { key: crypto.randomUUID(), workspace: ws, projectType: null, urgency: null, userIds: [], enabled: true }]);
   }
   function remove(key: string) {
     setRules((rs) => rs.filter((r) => r.key !== key));
@@ -100,8 +100,8 @@ export function RulesEditor({ initial, users }: { initial: RuleRow[]; users: Rul
   return (
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">
-        Alla creazione di una pratica valgono <strong className="font-medium text-foreground">tutte</strong> le regole attive che
-        corrispondono: gli utenti si sommano. Se nessuna regola corrisponde, la pratica va a{" "}
+        Alla creazione di un progetto valgono <strong className="font-medium text-foreground">tutte</strong> le regole attive che
+        corrispondono: gli utenti si sommano. Se nessuna regola corrisponde, il progetto va a{" "}
         <strong className="font-medium text-foreground">tutti gli utenti attivi</strong>. Un campo su «Qualsiasi» vale per ogni valore.
       </p>
       {WS.map((ws) => {
@@ -121,7 +121,7 @@ export function RulesEditor({ initial, users }: { initial: RuleRow[]; users: Rul
             <div className="space-y-3">
               {list.length === 0 && (
                 <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                  Nessuna regola: ogni nuova pratica va a tutti gli utenti attivi.
+                  Nessuna regola: ogni nuovo progetto va a tutti gli utenti attivi.
                 </p>
               )}
               {list.map((r, i) => (
@@ -178,7 +178,7 @@ function RuleCard({
   // deactivated users stay visible only while a rule still names them (so they can be removed)
   const shown = users.filter((u) => u.active || rule.userIds.includes(u.id));
   const names = rule.userIds.map((uid) => users.find((u) => u.id === uid)?.name).filter(Boolean);
-  const when = [typeLabel(ws, rule.deviceType) ?? "ogni tipo", urgencyLabel(rule.urgency)?.toLowerCase() ?? "qualsiasi urgenza"].join(", ");
+  const when = [typeLabel(ws, rule.projectType) ?? "ogni tipo", rule.urgency ? `urgenza ${urgencyLabel(rule.urgency)!.toLowerCase()}` : "qualsiasi urgenza"].join(", ");
   return (
     <div
       role="group"
@@ -211,14 +211,14 @@ function RuleCard({
 
       <div className="mt-2 grid gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-type`}>Tipo di dispositivo</Label>
-          <Select value={rule.deviceType ?? ANY} onValueChange={(v) => onChange({ deviceType: v === ANY ? null : v })}>
+          <Label htmlFor={`${id}-type`}>Tipo di progetto</Label>
+          <Select value={rule.projectType ?? ANY} onValueChange={(v) => onChange({ projectType: v === ANY ? null : v })}>
             <SelectTrigger id={`${id}-type`} className="h-11! w-full md:h-9!">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={ANY}>Qualsiasi</SelectItem>
-              {DEVICE_TYPES[ws].map((t) => (
+              {PROJECT_TYPES[ws].map((t) => (
                 <SelectItem key={t.key} value={t.key}>
                   {t.label}
                 </SelectItem>
@@ -274,18 +274,18 @@ function RuleCard({
       </div>
 
       <p className="mt-3 text-sm text-muted-foreground">
-        {rule.enabled ? "" : "Spenta · "}Pratiche {when} → {names.length ? names.join(", ") : "nessuno"}
+        {rule.enabled ? "" : "Spenta · "}Progetti {when} → {names.length ? names.join(", ") : "nessuno"}
       </p>
     </div>
   );
 }
 
 function RulePreview({ ws, rules, users }: { ws: Workspace; rules: RuleRow[]; users: RuleUser[] }) {
-  const [type, setType] = useState(DEVICE_TYPES[ws][ws === "rd" ? 2 : 0].key);
+  const [type, setType] = useState(PROJECT_TYPES[ws][0].key);
   const [urgency, setUrgency] = useState<Urgency>("standard");
   const id = `preview-${ws}`;
   const active = users.filter((u) => u.active);
-  const job = { workspace: ws, deviceTypes: [type], category: null, urgency };
+  const job = { workspace: ws, projectType: type, urgency };
   // positions follow the on-screen order of this workspace
   const own = rules.filter((r) => r.workspace === ws).map(toRule);
   const activeIds = active.map((u) => u.id);
@@ -308,7 +308,7 @@ function RulePreview({ ws, rules, users }: { ws: Workspace; rules: RuleRow[]; us
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {DEVICE_TYPES[ws].map((t) => (
+              {PROJECT_TYPES[ws].map((t) => (
                 <SelectItem key={t.key} value={t.key}>
                   {t.label}
                 </SelectItem>
@@ -333,7 +333,7 @@ function RulePreview({ ws, rules, users }: { ws: Workspace; rules: RuleRow[]; us
         </div>
       </div>
       <p className="mt-3 text-sm" aria-live="polite">
-        Una pratica {typeLabel(ws, type)} {URGENCY_PHRASE[urgency]} andrebbe a:{" "}
+        Un progetto «{typeLabel(ws, type)}» {URGENCY_PHRASE[urgency]} andrebbe a:{" "}
         <strong className="font-semibold">{names.join(", ") || "nessuno"}</strong>
         <span className="block text-muted-foreground">
           {fallback

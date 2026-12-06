@@ -1,10 +1,14 @@
 import { Inbox } from "lucide-react";
 import Link from "next/link";
 import { WS_DOT } from "@/components/shell/nav-items";
+import { projectTypeLabel } from "@/domain/catalog";
+import { projectHref } from "@/domain/paths";
+import { isTerminal } from "@/domain/status";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { daysSince, initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { JobListRow } from "@/server/job-list";
+import { formatDeadlineShort, isOverdue } from "./deadline";
 import { StatusBadge, UrgencyBadge } from "./status-badge";
 
 function Assignees({ list }: { list: JobListRow["assignees"] }) {
@@ -25,28 +29,44 @@ function Assignees({ list }: { list: JobListRow["assignees"] }) {
   );
 }
 
-function Days({ at, staleDays, closed, now }: { at: Date; staleDays: number; closed: boolean; now: Date }) {
+function Updated({ at, staleDays, closed, now }: { at: Date; staleDays: number; closed: boolean; now: Date }) {
   const d = daysSince(at, now);
   const stale = !closed && d >= staleDays;
   return (
-    <span className={cn("tabular-nums", stale ? "font-semibold text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
-      {d === 0 ? "oggi" : `${d} g`}
+    <span className="inline-flex flex-wrap items-center justify-end gap-1.5">
+      <span className="tabular-nums text-muted-foreground">{d === 0 ? "oggi" : `${d} g fa`}</span>
+      {stale && (
+        <span className="inline-flex h-5 items-center rounded-full bg-amber-500/15 px-2 text-xs font-medium whitespace-nowrap text-amber-800 dark:text-amber-300">
+          Fermo da {d} {d === 1 ? "giorno" : "giorni"}
+        </span>
+      )}
     </span>
   );
 }
 
-const isClosed = (s: JobListRow["status"]) => s === "riconsegnato" || s === "annullato";
+function Deadline({ row, now }: { row: JobListRow; now: Date }) {
+  if (!row.deadline) return <span className="text-muted-foreground">—</span>;
+  const late = isOverdue(row.deadline, row.status, now);
+  return (
+    <span className={cn("tabular-nums", late ? "font-semibold text-destructive" : "text-muted-foreground")}>
+      {formatDeadlineShort(row.deadline, now)}
+      {late && <span className="sr-only"> (in ritardo)</span>}
+    </span>
+  );
+}
+
+const typeOf = (r: JobListRow) => (r.category ? projectTypeLabel(r.workspace, r.category) : "");
 
 /**
- * Job list: a table from md up, stacked cards on phones. Rows link to the job page.
- * `showWorkspace` adds the RD/RE dot (customer page lists both workspaces).
+ * Project list: a table from md up, stacked cards on phones. Rows link to the project page.
+ * `showWorkspace` adds the work-line dot (the customer page lists both lines).
  */
 export function JobsTable({
   rows,
   staleDays,
   showWorkspace = false,
   showCustomer = true,
-  empty = "Nessuna pratica.",
+  empty = "Nessun progetto.",
 }: {
   rows: JobListRow[];
   staleDays: number;
@@ -71,18 +91,21 @@ export function JobsTable({
       <ul className="divide-y rounded-lg border md:hidden">
         {rows.map((r) => (
           <li key={r.id}>
-            <Link href={`/pratiche/${r.id}`} className="block space-y-1.5 px-3 py-3 active:bg-muted/60">
+            <Link href={projectHref(r.id)} className="block space-y-1.5 px-3 py-3 active:bg-muted/60">
               <span className="flex items-center gap-2">
                 {showWorkspace && <span className={cn("size-2 rounded-full", WS_DOT[r.workspace])} aria-hidden />}
                 <span className="font-mono text-sm font-semibold">{r.code}</span>
                 <UrgencyBadge urgency={r.urgency} hideStandard />
                 <span className="ml-auto text-xs">
-                  <Days at={r.statusChangedAt} staleDays={staleDays} closed={isClosed(r.status)} now={now} />
+                  <Updated at={r.statusChangedAt} staleDays={staleDays} closed={isTerminal(r.status)} now={now} />
                 </span>
               </span>
-              {showCustomer && <span className="block truncate text-sm font-medium">{r.customerName}</span>}
+              <span className="block truncate text-sm font-medium">{r.title}</span>
+              {showCustomer && <span className="block truncate text-sm text-muted-foreground">{r.customerName}</span>}
               <span className="flex items-center justify-between gap-2">
-                <span className="truncate text-sm text-muted-foreground">{r.devices}</span>
+                <span className="truncate text-sm text-muted-foreground">
+                  {[typeOf(r), r.deadline && `consegna ${formatDeadlineShort(r.deadline, now)}`].filter(Boolean).join(" · ")}
+                </span>
                 <StatusBadge status={r.status} />
               </span>
             </Link>
@@ -96,13 +119,13 @@ export function JobsTable({
           <TableHeader>
             <TableRow className="bg-muted/40 hover:bg-muted/40">
               <TableHead>Codice</TableHead>
+              <TableHead>Progetto</TableHead>
               {showCustomer && <TableHead>Cliente</TableHead>}
-              <TableHead>Dispositivo</TableHead>
               <TableHead>Stato</TableHead>
-              <TableHead>Urgenza</TableHead>
-              <TableHead>Assegnata a</TableHead>
+              <TableHead>Consegna</TableHead>
+              <TableHead>Assegnatari</TableHead>
               <TableHead className="text-right" title="Giorni dall'ultimo cambio di stato">
-                Fermo da
+                Aggiornato
               </TableHead>
             </TableRow>
           </TableHeader>
@@ -111,26 +134,32 @@ export function JobsTable({
               <TableRow key={r.id} className="relative">
                 <TableCell>
                   <Link
-                    href={`/pratiche/${r.id}`}
+                    href={projectHref(r.id)}
                     className="inline-flex items-center gap-2 font-mono font-semibold underline-offset-4 after:absolute after:inset-0 hover:underline"
                   >
                     {showWorkspace && <span className={cn("size-2 rounded-full", WS_DOT[r.workspace])} aria-hidden />}
                     {r.code}
                   </Link>
                 </TableCell>
+                <TableCell className="max-w-64">
+                  <span className="flex items-center gap-2">
+                    <span className="truncate font-medium">{r.title}</span>
+                    <UrgencyBadge urgency={r.urgency} hideStandard />
+                  </span>
+                  {typeOf(r) && <span className="block truncate text-xs text-muted-foreground">{typeOf(r)}</span>}
+                </TableCell>
                 {showCustomer && <TableCell className="max-w-56 truncate">{r.customerName}</TableCell>}
-                <TableCell className="max-w-56 truncate text-muted-foreground">{r.devices}</TableCell>
                 <TableCell>
                   <StatusBadge status={r.status} />
                 </TableCell>
                 <TableCell>
-                  <UrgencyBadge urgency={r.urgency} hideStandard />
+                  <Deadline row={r} now={now} />
                 </TableCell>
                 <TableCell>
                   <Assignees list={r.assignees} />
                 </TableCell>
                 <TableCell className="text-right">
-                  <Days at={r.statusChangedAt} staleDays={staleDays} closed={isClosed(r.status)} now={now} />
+                  <Updated at={r.statusChangedAt} staleDays={staleDays} closed={isTerminal(r.status)} now={now} />
                 </TableCell>
               </TableRow>
             ))}

@@ -1,4 +1,5 @@
 import { WORKSPACES, type Workspace } from "./catalog";
+import { projectHref } from "./paths";
 import { EVENT_KIND_LABELS, type EventKind } from "./calendar";
 import { addDaysKey, romeDateKey } from "./rome-time";
 
@@ -83,7 +84,7 @@ export function buildIcs(events: IcsEvent[], calName: string, opts: { baseUrl?: 
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Dataflow//CRM//IT",
+    "PRODID:-//inKarma//CRM//IT",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     `X-WR-CALNAME:${escapeIcsText(calName)}`,
@@ -110,12 +111,12 @@ export function buildIcs(events: IcsEvent[], calName: string, opts: { baseUrl?: 
     lines.push(`SUMMARY:${escapeIcsText(icsSummary(e))}`);
     const desc = [
       EVENT_KIND_LABELS[e.kind],
-      e.job ? `Pratica ${e.job.code}` : null,
+      e.job ? `Progetto ${e.job.code}` : null,
       e.workspace ? WORKSPACES[e.workspace].label : null,
     ].filter(Boolean);
     lines.push(`DESCRIPTION:${escapeIcsText(desc.join(" · "))}`);
     if (base) {
-      const url = e.job ? `${base}/pratiche/${encodeURIComponent(e.job.id)}` : `${base}/calendario?d=${startKey}`;
+      const url = e.job ? `${base}${projectHref(e.job.id)}` : `${base}/calendario?d=${startKey}`;
       lines.push(`URL:${url}`);
     }
     lines.push(`CATEGORIES:${escapeIcsText(EVENT_KIND_LABELS[e.kind])}`, "TRANSP:OPAQUE", "END:VEVENT");

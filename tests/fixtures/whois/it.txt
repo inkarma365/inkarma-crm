@@ -1,0 +1,24 @@
+*********************************************************************
+* Please note that the following result could be a subgroup of       *
+* the data contained in the database.                                *
+*********************************************************************
+
+Domain:             esempio.it
+Status:             ok
+Signed:             no
+Created:            2000-02-01 00:00:00
+Last Update:        2026-05-12 00:30:00
+Expire Date:        2027-05-10
+
+Registrant
+  Organization:     Example Agency
+
+Registrar
+  Organization:     Example Italy S.p.A.
+  Name:             EXAMPLE-REG
+  Web:              https://registrar.example
+  DNSSEC:           yes
+
+Nameservers
+  dns2.technorail.com
+  DNS.TECHNORAIL.COM.

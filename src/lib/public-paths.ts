@@ -2,13 +2,17 @@ const EXACT_OR_CHILD = [
   "/login",
   "/api/auth",
   "/api/healthz",
+  "/health",
   "/manifest.webmanifest",
   "/~offline",
 ];
 const PREFIXES = [
   "/s/",
   "/firma/",
+  "/t/",
+  "/api/t/",
   "/api/calendar/",
+  "/api/health/",
   "/serwist/",
   "/icons/",
   "/_next/",
@@ -36,7 +40,7 @@ export function answersUnauthorizedJson(method: string, pathname: string): boole
 
 /**
  * Largest POST accepted on an unauthenticated page: the sign action (a PNG data URL of at most
- * ~410 KB plus token and name), the quote answer and the login page. Next has no per-action body
+ * ~410 KB plus token and name), the quote answer, the share password form and the login page. Next has no per-action body
  * limit (the global serverActions.bodySizeLimit is 9 MB for scan uploads), so the proxy refuses
  * bigger or unsized bodies before Next buffers them.
  */
@@ -45,10 +49,10 @@ export const PUBLIC_POST_MAX = 512 * 1024;
 export const PUBLIC_SIGN_POST_MAX = PUBLIC_POST_MAX;
 
 /** Public pages whose POSTs (server actions) are capped. Server actions read the token from the form, not the URL. */
-const CAPPED_PUBLIC_POST = ["/firma/", "/s/"];
+const CAPPED_PUBLIC_POST = ["/firma/", "/s/", "/t/", "/api/t/"];
 
 /**
- * True when a POST to a public page (/firma/*, /s/*, /login) must be refused with 413: no
+ * True when a POST to a public page (/firma/*, /s/*, /t/*, /login) must be refused with 413: no
  * Content-Length (chunked), a malformed one, or more than PUBLIC_POST_MAX. Whatever the path
  * looks like (`/firma/x.png` reaches the same page worker). The declared length is the received
  * length: Node's HTTP parser frames the body by Content-Length, and a chunked body is refused here.

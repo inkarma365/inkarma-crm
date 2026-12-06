@@ -11,6 +11,7 @@ import { parseEuro } from "@/domain/money";
 import { createCustomer, type CustomerInput } from "@/server/customers";
 import { UserError } from "@/server/errors";
 import { createJob, intakeInput } from "@/server/jobs";
+import { projectInput } from "../helpers/project";
 import { loadJobPage } from "@/server/job-page";
 import { loadPublicJob } from "@/server/public-job";
 import { manualStatusError, quoteAwaitingAnswer, recordQuoteResponse, respondToQuote, sendQuote } from "@/server/quote";
@@ -38,16 +39,7 @@ function setup(c: Partial<CustomerInput> = {}) {
   const { deps } = testDeps();
   const { job: j } = createJob(
     db,
-    intakeInput.parse({
-      workspace: "rd",
-      customerId: customer.id,
-      devices: [{ type: "hdd", brand: "WD", model: "Blue", serial: "WD-AAA111" }],
-      symptoms: [],
-      description: "Disco non rilevato",
-      intakeMode: "banco",
-      urgency: "standard",
-      secret: "pin-4321",
-    }),
+    intakeInput.parse(projectInput(customer.id)),
     "u1",
     deps,
   );
@@ -61,7 +53,7 @@ const events = (db: ReturnType<typeof createTestDb>, id: string) =>
 async function quoted(c: Partial<CustomerInput> = {}) {
   const s = setup(c);
   const { deps } = testDeps();
-  await sendQuote(db(s), { jobId: s.job.id, amountCents: 25_000, description: "Recupero completo con sostituzione testine", byUserId: "u1" }, deps);
+  await sendQuote(db(s), { jobId: s.job.id, amountCents: 25_000, description: "Sito vetrina completo con modulo contatti", byUserId: "u1" }, deps);
   return s;
 }
 const db = (s: { db: ReturnType<typeof createTestDb> }) => s.db;
@@ -91,9 +83,9 @@ describe("respondToQuote", () => {
       version: 1,
     });
     const last = events(s.db, s.job.id).at(-1)!;
-    expect(last).toMatchObject({ from: "preventivo_inviato", to: "approvato", byUserId: null, byCustomer: true });
+    expect(last).toMatchObject({ from: "proposta_inviata", to: "approvato", byUserId: null, byCustomer: true });
     expect(notified).toEqual([
-      expect.objectContaining({ userIds: ["u1"], title: `Preventivo approvato · ${s.job.code}`, url: `/pratiche/${s.job.id}` }),
+      expect.objectContaining({ userIds: ["u1"], title: `Preventivo approvato · ${s.job.code}`, url: `/progetti/${s.job.id}` }),
     ]);
     // the "approvato" customer email is disabled by default: a customer change honours the template
     expect(last.emailStatus).toBe("disattivata");
@@ -125,12 +117,12 @@ describe("respondToQuote", () => {
     expect(r.job?.quoteVersion).toBe(2);
     expect(r.job?.quoteAmountCents).toBe(30_000);
     const row = getJob(s.db, s.job.id);
-    expect(row.status).toBe("preventivo_inviato");
+    expect(row.status).toBe("proposta_inviata");
     expect(row.quoteResponse).toBeNull();
     expect(notified).toHaveLength(0);
     // the revision is a real event and a second email
     expect(sent).toHaveLength(2);
-    expect(events(s.db, s.job.id).at(-1)).toMatchObject({ from: "preventivo_inviato", to: "preventivo_inviato" });
+    expect(events(s.db, s.job.id).at(-1)).toMatchObject({ from: "proposta_inviata", to: "proposta_inviata" });
   });
 
   it("reject moves to rifiutato", async () => {
@@ -169,7 +161,7 @@ describe("respondToQuote", () => {
     const s = await quoted();
     const { deps } = testDeps();
     await expect(respondToQuote(s.db, { ...customerInput(s.job.publicToken, 1), name: " M " }, deps)).rejects.toBeInstanceOf(ZodError);
-    expect(getJob(s.db, s.job.id).status).toBe("preventivo_inviato");
+    expect(getJob(s.db, s.job.id).status).toBe("proposta_inviata");
   });
 
   it("status moved on without a response → closed, nothing written", async () => {
@@ -188,7 +180,7 @@ describe("respondToQuote", () => {
     const { deps, sent } = testDeps();
     await respondToQuote(s.db, customerInput(s.job.publicToken, 1), deps);
     expect(sent).toHaveLength(1);
-    expect(sent[0].subject).toBe(`Preventivo approvato — pratica ${s.job.code}`);
+    expect(sent[0].subject).toBe(`Proposta approvata — Sito vetrina (${s.job.code})`);
     expect(sent[0].text).toContain("250,00");
   });
 });
@@ -199,22 +191,21 @@ describe("sendQuote", () => {
     const { deps, sent } = testDeps();
     const r = await sendQuote(
       s.db,
-      { jobId: s.job.id, amountCents: 123_450, description: "Sostituzione PCB e clonazione", byUserId: "u1" },
+      { jobId: s.job.id, amountCents: 123_450, description: "Sito vetrina con cinque pagine", byUserId: "u1" },
       deps,
     );
     expect(r.version).toBe(1);
     expect(r.emailStatus).toBe("inviata");
     expect(sent).toHaveLength(1);
-    expect(sent[0].subject).toBe(`Preventivo pratica ${s.job.code} — Dataflow`);
+    expect(sent[0].subject).toBe(`Proposta per «Sito vetrina» — ${s.job.code}`);
     expect(sent[0].text).toMatch(/1\.234,50\s€/); // thousands always grouped (formatEuro useGrouping "always")
     expect(sent[0].text).toContain(`http://localhost:3000/s/${s.job.publicToken}`);
-    expect(sent[0].text).toContain("Sostituzione PCB e clonazione");
-    expect(sent[0].text).not.toContain("pin-4321");
+    expect(sent[0].text).toContain("Sito vetrina con cinque pagine");
     const row = getJob(s.db, s.job.id);
     expect(row).toMatchObject({
-      status: "preventivo_inviato",
+      status: "proposta_inviata",
       quoteAmountCents: 123_450,
-      quoteDescription: "Sostituzione PCB e clonazione",
+      quoteDescription: "Sito vetrina con cinque pagine",
       quoteVersion: 1,
       quoteResponse: null,
     });
@@ -227,7 +218,7 @@ describe("sendQuote", () => {
     const { deps } = testDeps();
     await respondToQuote(s.db, customerInput(s.job.publicToken, 1, "reject"), deps);
     await sendQuote(s.db, { jobId: s.job.id, amountCents: 9_900, description: "Solo diagnosi avanzata", byUserId: "u1" }, deps);
-    expect(getJob(s.db, s.job.id)).toMatchObject({ status: "preventivo_inviato", quoteVersion: 2, quoteResponse: null });
+    expect(getJob(s.db, s.job.id)).toMatchObject({ status: "proposta_inviata", quoteVersion: 2, quoteResponse: null });
     expect((await respondToQuote(s.db, customerInput(s.job.publicToken, 2), deps)).result).toBe("ok");
   });
 
@@ -241,19 +232,19 @@ describe("sendQuote", () => {
       "Scrivi la descrizione del preventivo",
     );
     expect(sent).toHaveLength(0);
-    expect(getJob(s.db, s.job.id)).toMatchObject({ status: "preso_in_carico", quoteVersion: 0 });
+    expect(getJob(s.db, s.job.id)).toMatchObject({ status: "brief", quoteVersion: 0 });
   });
 
   it("refuses closed jobs and stale expectedFrom", async () => {
     const s = setup();
     const { deps } = testDeps();
     await expect(
-      sendQuote(s.db, { jobId: s.job.id, amountCents: 100, description: "x", byUserId: "u1", expectedFrom: "in_diagnosi" }, deps),
+      sendQuote(s.db, { jobId: s.job.id, amountCents: 100, description: "x", byUserId: "u1", expectedFrom: "analisi" }, deps),
     ).rejects.toThrow("ricarica la pagina");
     expect(getJob(s.db, s.job.id).quoteVersion).toBe(0);
     await changeStatus(s.db, { jobId: s.job.id, to: "annullato", byUserId: "u1", sendEmail: false }, deps);
     await expect(sendQuote(s.db, { jobId: s.job.id, amountCents: 100, description: "x", byUserId: "u1" }, deps)).rejects.toThrow(
-      "La pratica è chiusa",
+      "Il progetto è chiuso",
     );
   });
 
@@ -266,8 +257,8 @@ describe("sendQuote", () => {
   });
 
   it("generic status changes cannot move to preventivo_inviato", () => {
-    expect(manualStatusError("preventivo_inviato")).toMatch(/Invia preventivo/);
-    expect(manualStatusError("in_diagnosi")).toBeNull();
+    expect(manualStatusError("proposta_inviata")).toMatch(/Invia preventivo/);
+    expect(manualStatusError("analisi")).toBeNull();
   });
 });
 
@@ -279,20 +270,20 @@ describe("page data", () => {
     await sendQuote(s.db, { jobId: s.job.id, amountCents: 200, description: "b", byUserId: "u1" }, deps);
     const data = loadJobPage(s.db, s.job.id, deps.baseUrl)!;
     expect(data.quote).toMatchObject({ amountCents: 200, description: "b", version: 2, response: null, pending: true });
-    const quoteEvents = data.timeline.filter((t) => t.kind === "status" && t.to === "preventivo_inviato");
+    const quoteEvents = data.timeline.filter((t) => t.kind === "status" && t.to === "proposta_inviata");
     expect(quoteEvents.map((t) => (t.kind === "status" ? t.quoteVersion : 0))).toEqual([2, 1]);
   });
 
-  it("public data has no serial, secret, notes, contacts or internal users", async () => {
+  it("public data has no notes, contacts, brief or internal users", async () => {
     const s = await quoted();
     s.db.insert(note).values({ id: "n1", jobId: s.job.id, authorId: "u1", body: "nota interna riservata", createdAt: new Date() }).run();
     const pub = loadPublicJob(s.db, s.job.publicToken)!;
     expect(pub.code).toBe(s.job.code);
-    expect(pub.devices).toEqual([{ type: "HDD", brand: "WD", model: "Blue" }]);
+    expect(pub).toMatchObject({ title: "Sito vetrina", typeLabel: "Sito vetrina", workspaceLabel: "Siti ed e-commerce", status: "proposta_inviata", phaseIndex: 2 });
     expect(pub.quote).toMatchObject({ amountCents: 25_000, version: 1, canRespond: true });
-    expect(pub.timeline.map((t) => t.status)).toEqual(["preso_in_carico", "preventivo_inviato"]);
+    expect(pub.timeline.map((t) => t.status)).toEqual(["brief", "proposta_inviata"]);
     const json = JSON.stringify(pub);
-    for (const secret of ["WD-AAA111", "pin-4321", s.job.secretEnc!, "nota interna", "mario@example.com", "123 4567", "Anna", "u1", "Disco non rilevato", s.job.id]) {
+    for (const secret of ["nota interna", "mario@example.com", "123 4567", "Anna", "u1", "Sito di cinque pagine", s.job.id]) {
       expect(json).not.toContain(secret);
     }
     expect(loadPublicJob(s.db, "nope")).toBeNull();
@@ -323,11 +314,11 @@ describe("fix round 1", () => {
     const s = await quoted();
     const { deps } = testDeps();
     await respondToQuote(s.db, customerInput(s.job.publicToken, 1), deps);
-    await changeStatus(s.db, { jobId: s.job.id, to: "in_lavorazione", byUserId: "u1", sendEmail: false }, deps);
-    await sendQuote(s.db, { jobId: s.job.id, amountCents: 45_000, description: "Danni aggiuntivi", byUserId: "u1" }, deps);
+    await changeStatus(s.db, { jobId: s.job.id, to: "in_sviluppo", byUserId: "u1", sendEmail: false }, deps);
+    await sendQuote(s.db, { jobId: s.job.id, amountCents: 45_000, description: "Pagine aggiuntive", byUserId: "u1" }, deps);
 
     const row = getJob(s.db, s.job.id);
-    expect(row).toMatchObject({ status: "preventivo_inviato", quoteVersion: 2, quoteResponse: null });
+    expect(row).toMatchObject({ status: "proposta_inviata", quoteVersion: 2, quoteResponse: null });
     const archived = notes(s.db, s.job.id);
     expect(archived).toHaveLength(1);
     expect(archived[0].authorId).toBe("u1");
@@ -372,18 +363,18 @@ describe("fix round 1", () => {
     // a stale page also writes neither
     s.db.$client.exec("DROP TRIGGER no_notes;");
     await expect(
-      sendQuote(s.db, { jobId: s.job.id, amountCents: 1, description: "x", byUserId: "u1", expectedFrom: "preventivo_inviato" }, deps),
+      sendQuote(s.db, { jobId: s.job.id, amountCents: 1, description: "x", byUserId: "u1", expectedFrom: "proposta_inviata" }, deps),
     ).rejects.toThrow("ricarica la pagina");
     expect(getJob(s.db, s.job.id).quoteResponse).toEqual(before.quoteResponse);
     expect(notes(s.db, s.job.id)).toHaveLength(0);
   });
 
   it("approvato/rifiutato from preventivo_inviato only through the answer services", () => {
-    expect(manualStatusError("approvato", "preventivo_inviato")).toMatch(/Registra risposta/);
-    expect(manualStatusError("rifiutato", "preventivo_inviato")).toMatch(/Registra risposta/);
-    expect(manualStatusError("annullato", "preventivo_inviato")).toBeNull();
-    expect(manualStatusError("approvato", "in_diagnosi")).toBeNull();
-    expect(manualStatusError("preventivo_inviato", "in_diagnosi")).toMatch(/Invia preventivo/);
+    expect(manualStatusError("approvato", "proposta_inviata")).toMatch(/Registra risposta/);
+    expect(manualStatusError("rifiutato", "proposta_inviata")).toMatch(/Registra risposta/);
+    expect(manualStatusError("annullato", "proposta_inviata")).toBeNull();
+    expect(manualStatusError("approvato", "analisi")).toBeNull();
+    expect(manualStatusError("proposta_inviata", "analisi")).toMatch(/Invia preventivo/);
   });
 
   it.each(["​​", "--", "M.", "​M‍", "12", "  "])("name %j is rejected", async (bad) => {

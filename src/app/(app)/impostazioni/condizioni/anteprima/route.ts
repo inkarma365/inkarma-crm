@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { getDb } from "@/db/client";
-import { CONDITIONS_MAX, daysField } from "@/domain/settings-validation";
+import { CONDITIONS_MAX } from "@/domain/settings-validation";
 import { requireAdmin } from "@/lib/session";
 import { renderConditionsPreview } from "@/pdf/conditions-preview";
 import { readLimitedFormData } from "@/server/body-limit";
@@ -16,18 +16,16 @@ export const runtime = "nodejs";
 const PREVIEW_BODY_MAX = 64 * 1024;
 
 const form = z.object({
-  workspace: z.enum(["rd", "re"]),
+  workspace: z.enum(["web", "mkt"]),
   // browsers submit textarea line breaks as CRLF: count them as typed in the editor
   text: z
     .string()
     .transform((t) => t.replace(/\r\n?/g, "\n"))
     .pipe(z.string().max(CONDITIONS_MAX)),
-  custodyDays: z.coerce.number().pipe(daysField("custodyDays")),
-  workCopyDays: z.coerce.number().pipe(daysField("workCopyDays")),
 });
 
 /**
- * POST (form) → sample receipt with the posted, unsaved conditions text, marked "ANTEPRIMA".
+ * POST (form) → sample project sheet with the posted, unsaved conditions text, marked "ANTEPRIMA".
  * Admin only; a POST body keeps the long text out of URLs and logs.
  */
 export async function POST(req: Request) {

@@ -10,7 +10,7 @@ import {
 import { isStaleDeploymentError, shouldCheckForUpdate } from "@/lib/stale-deploy";
 import { cacheRuleFor, notificationTarget } from "@/lib/sw-policy";
 
-const ORIGIN = "https://crm.data-flow.pro";
+const ORIGIN = "https://crm.example.com";
 const rule = (path: string, origin = ORIGIN) => cacheRuleFor(new URL(path, origin), ORIGIN);
 
 describe("cacheRuleFor (service worker runtime caching)", () => {
@@ -111,10 +111,10 @@ describe("update toast reload guard", () => {
 
 describe("sign-out cache cleanup", () => {
   it("clears runtime caches and keeps the precache", () => {
-    expect(isRuntimeCacheName("dataflow-static-immutable")).toBe(true);
-    expect(isRuntimeCacheName("dataflow-static-assets")).toBe(true);
+    expect(isRuntimeCacheName("inkarma-static-immutable")).toBe(true);
+    expect(isRuntimeCacheName("inkarma-static-assets")).toBe(true);
     expect(isRuntimeCacheName("pages")).toBe(true);
-    expect(isRuntimeCacheName("serwist-precache-v2-https://crm.data-flow.pro/")).toBe(false);
+    expect(isRuntimeCacheName("serwist-precache-v2-https://crm.example.com/")).toBe(false);
   });
 });
 

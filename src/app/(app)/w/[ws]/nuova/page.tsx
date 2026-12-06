@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { getDb } from "@/db/client";
 import { customer, job } from "@/db/schema";
@@ -9,17 +9,21 @@ import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { toCustomerOption } from "@/server/intake";
 
-/** `/w/re/nuova?da=<rdJobId>`: customer and recovery link pre-filled ("Crea riparazione collegata"). */
-function loadPrefill(da: string | undefined): IntakePrefill | undefined {
+/** `/w/<ws>/nuova?da=<jobId>`: customer and linked project pre-filled ("Crea progetto collegato"). */
+function loadPrefill(da: string | undefined, workspace: Workspace): IntakePrefill | undefined {
   if (!da) return undefined;
   const row = getDb()
     .select({ job: { id: job.id, code: job.code }, customer })
     .from(job)
     .innerJoin(customer, eq(customer.id, job.customerId))
-    .where(and(eq(job.id, da), eq(job.workspace, "rd")))
+    .where(eq(job.id, da))
     .get();
   if (!row) return undefined;
-  return { customer: toCustomerOption(row.customer), linkedJob: row.job, deviceType: "pcb_hdd_ssd" };
+  return {
+    customer: toCustomerOption(row.customer),
+    linkedJob: row.job,
+    ...(workspace === "web" ? { projectType: "manutenzione" } : {}),
+  };
 }
 
 export default async function NuovaPage({
@@ -34,12 +38,12 @@ export default async function NuovaPage({
   if (!isWorkspace(ws)) notFound();
   const workspace = ws as Workspace;
   const { da } = await searchParams;
-  const prefill = workspace === "re" && typeof da === "string" ? loadPrefill(da) : undefined;
+  const prefill = typeof da === "string" ? loadPrefill(da, workspace) : undefined;
   return (
     <>
       <div className="mx-auto mb-5 max-w-3xl md:mb-6">
         <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xl font-semibold tracking-tight">
-          Nuova presa in carico
+          Nuovo progetto
           <span className="sr-only"> — </span>
           <span className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-sm font-medium text-muted-foreground">
             <span className={cn("size-2 rounded-full", WS_DOT[workspace])} aria-hidden />

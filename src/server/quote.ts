@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { z } from "@/lib/zod-it";
 import type { Db } from "@/db/client";
 import { job, jobAssignee, note, user, type QuoteResponse } from "@/db/schema";
+import { projectHref } from "@/domain/paths";
 import { cleanPersonName, NAME_ERROR, NAME_MAX, NAME_TOO_LONG, personNameError } from "@/domain/person-name";
 import { isTerminal, type Status } from "@/domain/status";
 import { formatEuro, formatWhen } from "@/lib/format";
@@ -27,28 +28,28 @@ export const QUOTE_MAX_CENTS = 100_000_000; // 1.000.000,00 €
 export const QUOTE_DESCRIPTION_MAX = 2000;
 export const QUOTE_NO_PENDING = "Nessun preventivo in attesa di risposta";
 export const QUOTE_VIA_DIALOG =
-  "Per passare a «Preventivo inviato» usa «Invia preventivo»: servono importo e descrizione";
+  "Per passare a «Proposta inviata» usa «Invia preventivo»: servono importo e descrizione";
 export const QUOTE_ANSWER_VIA_DIALOG =
   "Il preventivo attende la risposta del cliente: per approvarlo o rifiutarlo usa «Registra risposta»";
 
 /**
  * Routing rules for generic status changes (changeStatusAction):
- * - "preventivo_inviato" is reached only through sendQuote (amount + description);
- * - from "preventivo_inviato", approvato / rifiutato only through respondToQuote or
+ * - "proposta_inviata" is reached only through sendQuote (amount + description);
+ * - from "proposta_inviata", approvato / rifiutato only through respondToQuote or
  *   recordQuoteResponse, so the answer (who, how, when) is always recorded.
  * `from` is the status the operator saw; changeStatus rejects it when it is not the current one.
  * Returns the Italian reason, or null when the change is allowed.
  */
 export function manualStatusError(to: Status, from?: Status): string | null {
-  if (to === "preventivo_inviato") return QUOTE_VIA_DIALOG;
-  if (from === "preventivo_inviato" && (to === "approvato" || to === "rifiutato")) return QUOTE_ANSWER_VIA_DIALOG;
+  if (to === "proposta_inviata") return QUOTE_VIA_DIALOG;
+  if (from === "proposta_inviata" && (to === "approvato" || to === "rifiutato")) return QUOTE_ANSWER_VIA_DIALOG;
   return null;
 }
 
 /** The current quote version awaits the customer's answer (the public form is shown). */
 export function quoteAwaitingAnswer(j: Pick<Job, "status" | "quoteVersion" | "quoteResponse">): boolean {
   return (
-    j.status === "preventivo_inviato" &&
+    j.status === "proposta_inviata" &&
     j.quoteVersion > 0 &&
     !(j.quoteResponse && j.quoteResponse.version === j.quoteVersion)
   );
@@ -120,15 +121,15 @@ export type SendQuoteResult = ChangeStatusResult & { version: number };
 
 /**
  * Sends (or revises) the quote: quoteVersion + 1, amount, description, quoteSentAt, previous
- * response cleared, status → preventivo_inviato, and the `quoteTemplate` email ({{importo}},
+ * response cleared, status → proposta_inviata, and the `quoteTemplate` email ({{importo}},
  * {{preventivo}}, {{link}}). All job writes happen in one transaction with the status event.
  *
  * A recorded answer is never lost: before it is cleared it is archived, in the same transaction,
  * as an internal note in the job timeline (archivedResponseText). If anything fails, neither the
  * archive nor the revision is written.
  *
- * Revision while already in preventivo_inviato: recorded as a same-status event
- * (from = to = preventivo_inviato; the job page labels it "Preventivo aggiornato"), with its own email.
+ * Revision while already in proposta_inviata: recorded as a same-status event
+ * (from = to = proposta_inviata; the job page labels it "Preventivo aggiornato"), with its own email.
  * Older versions are then answered with "stale" by respondToQuote.
  */
 export async function sendQuote(db: Db, input: SendQuoteInput, deps: Deps): Promise<SendQuoteResult> {
@@ -139,14 +140,14 @@ export async function sendQuote(db: Db, input: SendQuoteInput, deps: Deps): Prom
     db,
     {
       jobId: input.jobId,
-      to: "preventivo_inviato",
+      to: "proposta_inviata",
       byUserId: input.byUserId,
       sendEmail: true,
       expectedFrom: input.expectedFrom,
       allowSame: true,
       emailOverride: getSettings(db).quoteTemplate,
       inTransaction: (tx, current) => {
-        if (isTerminal(current.status)) throw new UserError("La pratica è chiusa: non si può inviare un preventivo");
+        if (isTerminal(current.status)) throw new UserError("Il progetto è chiuso: non si può inviare un preventivo");
         if (input.expectedVersion !== undefined && current.quoteVersion !== input.expectedVersion) throw new UserError(STALE_STATUS);
         version = current.quoteVersion + 1;
         const previous = current.quoteResponse;
@@ -217,7 +218,7 @@ function blocked(j: Job, version: number): Exclude<RespondResultKind, "ok" | "no
   if (j.quoteVersion === 0) return "closed";
   if (version !== j.quoteVersion) return "stale";
   if (j.quoteResponse && j.quoteResponse.version === j.quoteVersion) return "already";
-  if (j.status !== "preventivo_inviato") return "closed";
+  if (j.status !== "proposta_inviata") return "closed";
   return null;
 }
 
@@ -274,7 +275,7 @@ export async function respondToQuote(db: Db, rawInput: RespondInput, deps: Deps)
     userIds: assigneeIds(db, found.id),
     title: `Preventivo ${decision} · ${found.code}`,
     body: `${input.name}, dalla pagina pubblica${amount}`,
-    url: `/pratiche/${found.id}`,
+    url: projectHref(found.id),
   });
   return { result: "ok", job: reload(db, found.id) };
 }
@@ -342,7 +343,7 @@ export async function recordQuoteResponse(
     userIds: assigneeIds(db, input.jobId).filter((u) => u !== input.byUserId),
     title: `Preventivo ${decision} · ${seen.code}`,
     body: `Risposta ricevuta via ${CHANNEL_TEXT[input.channel]}${seen.amount == null ? "" : ` · ${formatEuro(seen.amount)}`}`,
-    url: `/pratiche/${input.jobId}`,
+    url: projectHref(input.jobId),
   });
   return r;
 }

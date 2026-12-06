@@ -7,8 +7,13 @@ describe("isPublicPath", () => {
     "/api/auth/sign-in/email",
     "/api/auth",
     "/api/healthz",
+    "/health",
+    "/api/health/status",
     "/s/abc",
     "/firma/abc",
+    "/t/abc",
+    "/api/t/abc/file",
+    "/api/t/abc/zip",
     "/api/calendar/tok.ics",
     "/serwist/sw.js",
     "/manifest.webmanifest",
@@ -17,7 +22,7 @@ describe("isPublicPath", () => {
     "/favicon.ico",
   ])("%s is public", (p) => expect(isPublicPath(p)).toBe(true));
 
-  it.each(["/", "/loginx", "/login-x", "/api/authx", "/api/healthzz", "/clienti", "/pratiche/1", "/s", "/impostazioni"])(
+  it.each(["/", "/loginx", "/login-x", "/api/authx", "/api/healthzz", "/healthx", "/api/health", "/impostazioni/stato-server", "/clienti", "/pratiche/1", "/s", "/t", "/api/t", "/api/tx/abc", "/trasferimenti", "/impostazioni", "/file", "/file/condivisioni", "/api/drive/list"])(
     "%s is protected",
     (p) => expect(isPublicPath(p)).toBe(false),
   );
@@ -35,6 +40,12 @@ describe("publicPostTooLarge (proxy guard for the public sign action)", () => {
     expect(publicPostTooLarge("POST", "/pratiche/1", String(8 * 1024 * 1024))).toBe(false);
     // /s/ (quote answer) is capped too since Task 12b M8: see tests/unit/security.test.ts
     expect(publicPostTooLarge("POST", "/s/abc", null)).toBe(true);
+  });
+  it("caps the password form of a share link (POST to /t/<token>) like the other public forms", () => {
+    expect(publicPostTooLarge("POST", "/t/abc", null)).toBe(true);
+    expect(publicPostTooLarge("POST", "/t/abc", String(PUBLIC_SIGN_POST_MAX + 1))).toBe(true);
+    expect(publicPostTooLarge("POST", "/t/abc", "300")).toBe(false);
+    expect(publicPostTooLarge("GET", "/t/abc", null)).toBe(false);
   });
 });
 

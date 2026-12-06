@@ -4,7 +4,7 @@ import { Loader2, UserPlus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { addAssigneeAction, removeAssigneeAction } from "@/app/(app)/pratiche/[id]/edit-actions";
+import { addAssigneeAction, removeAssigneeAction } from "@/app/(app)/progetti/[id]/edit-actions";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
@@ -21,8 +21,8 @@ const initials = (name: string) =>
 /**
  * "Assegnatari": who works on the job. Add from the active users (only the new person is
  * notified), remove with the ×; the last assignee cannot be removed (its × stays focusable and
- * says why). After a removal, focus moves to the next ×, or to "Aggiungi". `closed` (riconsegnata
- * / annullata): read-only, the server refuses changes too.
+ * says why). After a removal, focus moves to the next ×, or to "Aggiungi". `closed` (chiuso
+ * / annullato): read-only, the server refuses changes too.
  */
 export function AssigneesCard({ jobId, assignees, users, closed = false }: { jobId: string; assignees: Person[]; users: Person[]; closed?: boolean }) {
   const router = useRouter();
@@ -113,7 +113,7 @@ export function AssigneesCard({ jobId, assignees, users, closed = false }: { job
         </p>
       )}
       {closed ? (
-        <p className="text-xs text-muted-foreground">Pratica chiusa: gli assegnatari non si modificano.</p>
+        <p className="text-xs text-muted-foreground">Progetto chiuso: gli assegnatari non si modificano.</p>
       ) : (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -128,7 +128,7 @@ export function AssigneesCard({ jobId, assignees, users, closed = false }: { job
               <DropdownMenuItem
                 key={u.id}
                 className="min-h-11 md:min-h-8"
-                onSelect={() => run(u.id, () => addAssigneeAction(jobId, u.id), `Pratica assegnata a ${u.name}`)}
+                onSelect={() => run(u.id, () => addAssigneeAction(jobId, u.id), `Progetto assegnato a ${u.name}`)}
               >
                 {u.name}
               </DropdownMenuItem>

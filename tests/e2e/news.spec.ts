@@ -62,29 +62,29 @@ test("closing with Escape counts as read", async ({ page }) => {
   await expect.poll(lastSeen).toBe(LATEST_NEWS);
 });
 
-test("it never interrupts an intake and shows up at the next page", async ({ page }) => {
-  await signIn(page, "/w/rd/nuova");
-  await expect(page.getByRole("button", { name: "Salva", exact: true })).toBeEnabled({ timeout: 30_000 });
+test("it never interrupts a new project and shows up at the next page", async ({ page }) => {
+  await signIn(page, "/w/web/nuova");
+  await expect(page.getByRole("button", { name: "Crea progetto", exact: true })).toBeEnabled({ timeout: 30_000 });
   await page.waitForTimeout(1500);
   await expect(dialog(page)).toHaveCount(0);
   await page.goto("/");
   await expect(dialog(page)).toBeVisible({ timeout: 20_000 });
 });
 
-test("it never covers the print banner after Salva e stampa", async ({ page }) => {
+test("it never covers the print banner after Crea e stampa", async ({ page }) => {
   setLastSeen(LATEST_NEWS);
-  await signIn(page, "/w/rd/nuova");
-  await expect(page.getByRole("button", { name: "Salva", exact: true })).toBeEnabled({ timeout: 30_000 });
-  setLastSeen(0); // a release published while the intake is open
+  await signIn(page, "/w/web/nuova");
+  await expect(page.getByRole("button", { name: "Crea progetto", exact: true })).toBeEnabled({ timeout: 30_000 });
+  setLastSeen(0); // a release published while the new project form is open
   await page.reload();
-  await expect(page.getByRole("button", { name: "Salva", exact: true })).toBeEnabled({ timeout: 30_000 }); // hydrated again
+  await expect(page.getByRole("button", { name: "Crea progetto", exact: true })).toBeEnabled({ timeout: 30_000 }); // hydrated again
   await fillIntake(page);
-  await page.getByRole("button", { name: "Salva e stampa" }).click();
+  await page.getByRole("button", { name: "Crea e stampa" }).click();
   const banner = page.getByRole("region", { name: "Stampa documenti" });
   await expect(banner).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(1500); // longer than the window's own delay
   await expect(dialog(page)).toHaveCount(0);
-  await banner.getByRole("link", { name: "Apri ricevuta" }).click({ trial: true });
+  await banner.getByRole("link", { name: "Apri scheda progetto" }).click({ trial: true });
   await banner.getByRole("button", { name: "Chiudi" }).click();
   await page.goto("/");
   await expect(dialog(page)).toBeVisible({ timeout: 20_000 });

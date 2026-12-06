@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, ChevronDown, Loader2, Send, TriangleAlert } from "lucide-react";
+import { ArrowRight, ChevronDown, Loader2, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -23,10 +23,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { isTerminal, STATUS_LABELS, STATUSES, suggestedNext, type Status } from "@/domain/status";
+import { STATUS_LABELS, STATUSES, suggestedNext, type Status } from "@/domain/status";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { HIT_44 } from "@/lib/utils";
-import { changeStatusAction } from "@/app/(app)/pratiche/[id]/actions";
+import { changeStatusAction } from "@/app/(app)/progetti/[id]/actions";
 import type { JobQuote } from "@/server/job-page";
 import { QuoteDialog, RecordResponseDialog } from "./quote-card";
 import { StatusDot } from "./status-badge";
@@ -36,7 +36,7 @@ import { useJobEvents } from "@/components/calendar/job-events";
 /**
  * Header status actions: primary "→ <suggested next>" and the "Cambia stato" menu. Both open
  * the same confirm dialog (email switch); on success a toast offers "Avvisa su WhatsApp".
- * Routing: "Preventivo inviato" always opens the quote dialog (amount + description, quote
+ * Routing: "Proposta inviata" always opens the quote dialog (amount + description, quote
  * email); Approvato / Rifiutato while a quote awaits an answer open "Registra risposta".
  */
 export function StatusActions({
@@ -44,7 +44,6 @@ export function StatusActions({
   status,
   emailEnabled,
   customerEmail,
-  clearsSecret,
   quote,
 }: {
   jobId: string;
@@ -52,8 +51,6 @@ export function StatusActions({
   /** Template email switch per status (Impostazioni → Messaggi). */
   emailEnabled: Record<Status, boolean>;
   customerEmail: string | null;
-  /** The job still holds an RD secret (cleared by terminal statuses). */
-  clearsSecret: boolean;
   quote: JobQuote | null;
 }) {
   const hydrated = useHydrated();
@@ -70,10 +67,10 @@ export function StatusActions({
   const returnFocus = useRef<{ opener: Element | null; toastId: string | null; keyboard: boolean }>({ opener: null, toastId: null, keyboard: false });
 
   function open(to: Status) {
-    if (to === "preventivo_inviato") return setQuoteOpen(true);
-    // mirrors manualStatusError on the server: from preventivo_inviato an answer must be recorded
-    if ((to === "approvato" || to === "rifiutato") && status === "preventivo_inviato") {
-      if (!quote) return setQuoteOpen(true); // legacy job without quote data: send one first
+    if (to === "proposta_inviata") return setQuoteOpen(true);
+    // mirrors manualStatusError on the server: from proposta_inviata an answer must be recorded
+    if ((to === "approvato" || to === "rifiutato") && status === "proposta_inviata") {
+      if (!quote) return setQuoteOpen(true); // no quote data: send one first
       return setRecordDecision(to === "approvato" ? "approve" : "reject");
     }
     returnFocus.current = { opener: document.activeElement, toastId: null, keyboard: false };
@@ -95,9 +92,9 @@ export function StatusActions({
         return;
       }
       setTarget(null);
-      // ready: offer the pickup appointment at the counter
+      // online: offer to schedule the delivery
       const followUp =
-        to === "pronto" && jobEvents ? { label: "Fissa il ritiro", onClick: () => jobEvents.openNew("ritiro") } : undefined;
+        to === "online" && jobEvents ? { label: "Fissa la consegna", onClick: () => jobEvents.openNew("consegna") } : undefined;
       const { opener } = returnFocus.current;
       returnFocus.current.toastId = showStatusToast(r, undefined, followUp, () =>
         opener instanceof HTMLElement && opener.isConnected ? opener : menuTriggerRef.current,
@@ -118,12 +115,12 @@ export function StatusActions({
         <Button
           type="button"
           className="h-11 flex-1 sm:flex-none md:h-9"
-          aria-label={next === "preventivo_inviato" ? undefined : `Passa a ${STATUS_LABELS[next]}`}
+          aria-label={next === "proposta_inviata" ? undefined : `Passa a ${STATUS_LABELS[next]}`}
           disabled={!hydrated}
           onClick={() => open(next)}
         >
-          {next === "preventivo_inviato" ? <Send aria-hidden /> : <ArrowRight aria-hidden />}
-          {next === "preventivo_inviato" ? "Invia preventivo" : STATUS_LABELS[next]}
+          {next === "proposta_inviata" ? <Send aria-hidden /> : <ArrowRight aria-hidden />}
+          {next === "proposta_inviata" ? "Invia proposta" : STATUS_LABELS[next]}
         </Button>
       )}
       <DropdownMenu>
@@ -204,12 +201,6 @@ export function StatusActions({
                   className={HIT_44}
                 />
               </div>
-              {clearsSecret && isTerminal(target) && (
-                <p className="flex gap-2 text-sm text-amber-700 dark:text-amber-400">
-                  <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-                  La password del cliente verrà cancellata definitivamente.
-                </p>
-              )}
               <AlertDialogFooter>
                 <AlertDialogCancel className="h-11 md:h-9" disabled={pending}>
                   Annulla

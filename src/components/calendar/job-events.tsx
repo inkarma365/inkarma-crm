@@ -88,7 +88,7 @@ export function JobEventsList({ events, today, closed = false }: { events: Calen
   return (
     <div className="space-y-3" data-hydrated={hydrated}>
       {rows.length > 0 ? (
-        <ul className="space-y-1.5" aria-label="Appuntamenti della pratica">
+        <ul className="space-y-1.5" aria-label="Appuntamenti del progetto">
           {rows.map((e) => {
             const Icon = KIND_ICON[e.kind];
             const key = romeDateKey(e.startsAt);
@@ -141,7 +141,7 @@ export function JobEventsList({ events, today, closed = false }: { events: Calen
       ) : (
         <p className="text-sm text-muted-foreground">Nessun appuntamento.</p>
       )}
-      {closed && <p className="text-xs text-muted-foreground">Pratica chiusa: gli appuntamenti non si modificano.</p>}
+      {closed && <p className="text-xs text-muted-foreground">Progetto chiuso: gli appuntamenti non si modificano.</p>}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {!closed && (
           <Button type="button" variant="outline" className="h-11 md:h-9" onClick={() => api?.openNew()} disabled={!hydrated || !api}>

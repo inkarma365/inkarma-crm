@@ -8,6 +8,7 @@ import { romeToUtc } from "@/domain/rome-time";
 import { createCustomer } from "@/server/customers";
 import { JOB_CLOSED } from "@/server/job-edit";
 import { createJob, intakeInput } from "@/server/jobs";
+import { projectInput } from "../helpers/project";
 import { changeStatus } from "@/server/status";
 import {
   calendarFeedResponse,
@@ -31,22 +32,14 @@ function setup() {
   }
   const customer = createCustomer(db, { name: "Mario Rossi", phone: "333 1234567", email: "mario@example.com" });
   const { deps } = testDeps();
-  const mk = (workspace: "rd" | "re", serial: string) =>
+  const mk = (workspace: "web" | "mkt", title: string) =>
     createJob(
       db,
-      intakeInput.parse({
-        workspace,
-        customerId: customer.id,
-        devices: [{ type: workspace === "rd" ? "hdd" : "console", serial }],
-        symptoms: [],
-        description: "Disco non riconosciuto",
-        intakeMode: "banco",
-        urgency: "standard",
-      }),
+      intakeInput.parse(projectInput(customer.id, { workspace, title, projectType: workspace === "web" ? "sito_vetrina" : "seo" })),
       "u1",
       deps,
     ).job;
-  return { db, rd: mk("rd", "WD1"), re: mk("re", "PS5X") };
+  return { db, web: mk("web", "Sito vetrina"), mkt: mk("mkt", "Campagna SEO") };
 }
 
 function input(o: Partial<EventInput> = {}): EventInput {
@@ -108,7 +101,7 @@ describe("createEvent", () => {
     expect(zodMessage(() => createEvent(db, input({ date: "2026-02-30" }), "u1", deps))).toBe("Data non valida");
     expect(zodMessage(() => createEvent(db, input({ startTime: "25:00" }), "u1", deps))).toBe("Ora non valida");
     expect(() => createEvent(db, input({ assigneeIds: ["u3"] }), "u1", deps)).toThrow("Persona non trovata o disattivata");
-    expect(() => createEvent(db, input({ jobId: "nope" }), "u1", deps)).toThrow("Pratica non trovata");
+    expect(() => createEvent(db, input({ jobId: "nope" }), "u1", deps)).toThrow("Progetto non trovato");
     expect(db.select().from(event).all()).toHaveLength(0);
   });
 
@@ -125,14 +118,14 @@ describe("createEvent", () => {
   });
 
   it("a job event takes the job's workspace and links to the job", () => {
-    const { db, rd } = setup();
+    const { db, web } = setup();
     const { deps, notified } = testDeps();
-    const e = createEvent(db, input({ kind: "ritiro", title: "Ritiro", jobId: rd.id, workspace: "re", assigneeIds: ["u2"] }), "u1", deps);
-    expect(e.workspace).toBe("rd");
-    expect(e.job).toMatchObject({ id: rd.id, code: rd.code, customer: "Mario Rossi" });
-    expect(notified[0]).toMatchObject({ userIds: ["u2"], url: `/pratiche/${rd.id}` });
-    expect(notified[0].body).toContain(rd.code);
-    expect(listJobEvents(db, rd.id).map((x) => x.id)).toEqual([e.id]);
+    const e = createEvent(db, input({ kind: "consegna", title: "Consegna", jobId: web.id, workspace: "mkt", assigneeIds: ["u2"] }), "u1", deps);
+    expect(e.workspace).toBe("web");
+    expect(e.job).toMatchObject({ id: web.id, code: web.code, customer: "Mario Rossi" });
+    expect(notified[0]).toMatchObject({ userIds: ["u2"], url: `/progetti/${web.id}` });
+    expect(notified[0].body).toContain(web.code);
+    expect(listJobEvents(db, web.id).map((x) => x.id)).toEqual([e.id]);
   });
 });
 
@@ -158,26 +151,26 @@ describe("updateEvent / deleteEvent", () => {
   });
 
   it("keeps the job link; unknown ids throw", () => {
-    const { db, rd } = setup();
+    const { db, web } = setup();
     const { deps } = testDeps();
-    const e = createEvent(db, input({ jobId: rd.id }), "u1", deps);
-    const u = updateEvent(db, e.id, input({ jobId: null, workspace: "re" }), "u1", deps);
-    expect(u.job?.id).toBe(rd.id);
-    expect(u.workspace).toBe("rd");
+    const e = createEvent(db, input({ jobId: web.id }), "u1", deps);
+    const u = updateEvent(db, e.id, input({ jobId: null, workspace: "mkt" }), "u1", deps);
+    expect(u.job?.id).toBe(web.id);
+    expect(u.workspace).toBe("web");
     expect(() => updateEvent(db, "nope", input(), "u1", deps)).toThrow("Appuntamento non trovato");
     expect(() => deleteEvent(db, "nope", "u1", deps)).toThrow("Appuntamento non trovato");
   });
 
   it("deleteEvent removes the event and its assignees, and tells them (not the deleter)", () => {
-    const { db, rd } = setup();
+    const { db, web } = setup();
     const { deps, notified } = testDeps();
-    const e = createEvent(db, input({ title: "Ritiro", jobId: rd.id, assigneeIds: ["u1", "u2"] }), "u1", deps);
+    const e = createEvent(db, input({ title: "Consegna", jobId: web.id, assigneeIds: ["u1", "u2"] }), "u1", deps);
     notified.length = 0;
-    expect(deleteEvent(db, e.id, "u2", deps)).toEqual({ jobId: rd.id, date: "2026-12-02" });
+    expect(deleteEvent(db, e.id, "u2", deps)).toEqual({ jobId: web.id, date: "2026-12-02" });
     expect(db.select().from(event).all()).toHaveLength(0);
     expect(db.select().from(eventAssignee).all()).toHaveLength(0);
     expect(notified).toEqual([
-      expect.objectContaining({ userIds: ["u1"], title: "Appuntamento annullato · Ritiro", url: `/pratiche/${rd.id}` }),
+      expect.objectContaining({ userIds: ["u1"], title: "Appuntamento annullato · Consegna", url: `/progetti/${web.id}` }),
     ]);
     expect(notified[0].body).toContain("10:00");
   });
@@ -192,58 +185,58 @@ describe("updateEvent / deleteEvent", () => {
 });
 
 describe("closed jobs", () => {
-  const close = (db: ReturnType<typeof setup>["db"], jobId: string, to: "annullato" | "riconsegnato" = "annullato") =>
+  const close = (db: ReturnType<typeof setup>["db"], jobId: string, to: "annullato" | "chiuso" = "annullato") =>
     changeStatus(db, { jobId, to, byUserId: "u2", sendEmail: false }, testDeps().deps);
 
   it("entering a terminal state removes the future events (start >= now) and notes it", async () => {
-    const { db, rd, re } = setup();
+    const { db, web, mkt } = setup();
     const { deps } = testDeps(); // now = 2026-12-02 10:00 Rome
-    const mk = (title: string, o: Partial<EventInput>) => createEvent(db, input({ title, jobId: rd.id, ...o }), "u1", deps);
+    const mk = (title: string, o: Partial<EventInput>) => createEvent(db, input({ title, jobId: web.id, ...o }), "u1", deps);
     mk("ieri", { date: "2026-12-01" });
     mk("stamattina", { startTime: "08:00", endTime: "09:00" });
     mk("adesso", {}); // 10:00 = now: counts as future
-    mk("venerdì", { kind: "ritiro", date: "2026-12-04" });
-    mk("other job", { jobId: re.id, date: "2026-12-04" });
-    await close(db, rd.id);
-    expect(listJobEvents(db, rd.id).map((e) => e.title)).toEqual(["ieri", "stamattina"]);
-    expect(listJobEvents(db, re.id)).toHaveLength(1);
+    mk("venerdì", { kind: "consegna", date: "2026-12-04" });
+    mk("other job", { jobId: mkt.id, date: "2026-12-04" });
+    await close(db, web.id);
+    expect(listJobEvents(db, web.id).map((e) => e.title)).toEqual(["ieri", "stamattina"]);
+    expect(listJobEvents(db, mkt.id)).toHaveLength(1);
     expect(db.select().from(eventAssignee).all()).toHaveLength(3); // no orphan assignees
-    const notes = db.select().from(note).where(eq(note.jobId, rd.id)).all();
+    const notes = db.select().from(note).where(eq(note.jobId, web.id)).all();
     expect(notes.map((n) => n.body)).toEqual(["2 appuntamenti futuri rimossi"]);
     expect(notes[0].authorId).toBe("u2");
   });
 
   it("one future event: singular note; none: no note", async () => {
-    const { db, rd, re } = setup();
+    const { db, web, mkt } = setup();
     const { deps } = testDeps();
-    createEvent(db, input({ jobId: rd.id, date: "2026-12-04" }), "u1", deps);
-    createEvent(db, input({ jobId: re.id, date: "2026-12-01" }), "u1", deps);
-    await close(db, rd.id, "riconsegnato");
-    await close(db, re.id);
-    expect(db.select().from(note).where(eq(note.jobId, rd.id)).all().map((n) => n.body)).toEqual(["1 appuntamento futuro rimosso"]);
-    expect(db.select().from(note).where(eq(note.jobId, re.id)).all()).toHaveLength(0);
+    createEvent(db, input({ jobId: web.id, date: "2026-12-04" }), "u1", deps);
+    createEvent(db, input({ jobId: mkt.id, date: "2026-12-01" }), "u1", deps);
+    await close(db, web.id, "chiuso");
+    await close(db, mkt.id);
+    expect(db.select().from(note).where(eq(note.jobId, web.id)).all().map((n) => n.body)).toEqual(["1 appuntamento futuro rimosso"]);
+    expect(db.select().from(note).where(eq(note.jobId, mkt.id)).all()).toHaveLength(0);
   });
 
   it("non-terminal changes keep the events", async () => {
-    const { db, rd } = setup();
+    const { db, web } = setup();
     const { deps } = testDeps();
-    createEvent(db, input({ jobId: rd.id, date: "2026-12-04" }), "u1", deps);
-    await changeStatus(db, { jobId: rd.id, to: "pronto", byUserId: "u1", sendEmail: false }, deps);
-    expect(listJobEvents(db, rd.id)).toHaveLength(1);
+    createEvent(db, input({ jobId: web.id, date: "2026-12-04" }), "u1", deps);
+    await changeStatus(db, { jobId: web.id, to: "in_sviluppo", byUserId: "u1", sendEmail: false }, deps);
+    expect(listJobEvents(db, web.id)).toHaveLength(1);
   });
 
   it("refuses new events and moves on a closed job; title edits and deletes stay allowed", async () => {
-    const { db, rd } = setup();
+    const { db, web } = setup();
     const { deps } = testDeps();
-    const past = createEvent(db, input({ title: "Diagnosi", jobId: rd.id, date: "2026-12-01" }), "u1", deps);
-    await close(db, rd.id);
-    expect(() => createEvent(db, input({ jobId: rd.id, date: "2026-12-05" }), "u1", deps)).toThrow(JOB_CLOSED);
+    const past = createEvent(db, input({ title: "Diagnosi", jobId: web.id, date: "2026-12-01" }), "u1", deps);
+    await close(db, web.id);
+    expect(() => createEvent(db, input({ jobId: web.id, date: "2026-12-05" }), "u1", deps)).toThrow(JOB_CLOSED);
     expect(() => updateEvent(db, past.id, input({ date: "2026-12-05" }), "u1", deps)).toThrow(JOB_CLOSED);
     expect(() => updateEvent(db, past.id, input({ date: "2026-12-01", allDay: true }), "u1", deps)).toThrow(JOB_CLOSED);
     const u = updateEvent(db, past.id, input({ title: "Diagnosi fatta", date: "2026-12-01", assigneeIds: ["u1", "u2"] }), "u1", deps);
     expect(u.title).toBe("Diagnosi fatta");
     deleteEvent(db, past.id, "u1", deps);
-    expect(listJobEvents(db, rd.id)).toHaveLength(0);
+    expect(listJobEvents(db, web.id)).toHaveLength(0);
   });
 });
 
@@ -252,8 +245,8 @@ describe("listEvents", () => {
     const s = setup();
     const { deps } = testDeps();
     const mk = (title: string, o: Partial<EventInput>) => createEvent(s.db, input({ title, ...o }), "u1", deps);
-    mk("rd", { workspace: "rd", assigneeIds: ["u1"] });
-    mk("re", { workspace: "re", assigneeIds: ["u2"] });
+    mk("web", { workspace: "web", assigneeIds: ["u1"] });
+    mk("mkt", { workspace: "mkt", assigneeIds: ["u2"] });
     mk("both", { workspace: null, assigneeIds: ["u1", "u2"] });
     mk("before", { date: "2026-11-30" });
     mk("after", { date: "2026-12-09" });
@@ -266,58 +259,58 @@ describe("listEvents", () => {
 
   it("a range excludes events outside it", () => {
     const { db } = seed();
-    expect(titles(listEvents(db, range))).toEqual(["both", "rd", "re"]);
+    expect(titles(listEvents(db, range))).toEqual(["both", "mkt", "web"]);
     const wide = { from: romeToUtc("2026-12-01", "00:00"), to: romeToUtc("2026-12-10", "00:00") };
-    expect(titles(listEvents(db, wide))).toEqual(["after", "both", "evening before", "rd", "re", "spans"]);
+    expect(titles(listEvents(db, wide))).toEqual(["after", "both", "evening before", "mkt", "spans", "web"]);
   });
 
   it("filters by workspace (events without one belong to both)", () => {
     const { db } = seed();
-    expect(titles(listEvents(db, { ...range, workspace: "rd" }))).toEqual(["both", "rd"]);
-    expect(titles(listEvents(db, { ...range, workspace: "re" }))).toEqual(["both", "re"]);
+    expect(titles(listEvents(db, { ...range, workspace: "web" }))).toEqual(["both", "web"]);
+    expect(titles(listEvents(db, { ...range, workspace: "mkt" }))).toEqual(["both", "mkt"]);
   });
 
   it("filters by assigned user", () => {
     const { db } = seed();
-    expect(titles(listEvents(db, { ...range, userId: "u2" }))).toEqual(["both", "re"]);
-    expect(titles(listEvents(db, { ...range, userId: "u1", workspace: "re" }))).toEqual(["both"]);
+    expect(titles(listEvents(db, { ...range, userId: "u2" }))).toEqual(["both", "mkt"]);
+    expect(titles(listEvents(db, { ...range, userId: "u1", workspace: "mkt" }))).toEqual(["both"]);
   });
 
   it("returns events ordered by start, with assignees and job", () => {
-    const { db, rd } = setup();
+    const { db, web } = setup();
     const { deps } = testDeps();
     createEvent(db, input({ title: "b", startTime: "15:00", endTime: "16:00", assigneeIds: ["u2", "u1"] }), "u1", deps);
-    createEvent(db, input({ title: "a", jobId: rd.id }), "u1", deps);
+    createEvent(db, input({ title: "a", jobId: web.id }), "u1", deps);
     const r = listEvents(db, range);
     expect(r.map((e) => e.title)).toEqual(["a", "b"]);
     expect(r[1].assignees).toEqual([{ id: "u1", name: "Anna" }, { id: "u2", name: "Bruno" }]);
-    expect(r[0].job).toEqual({ id: rd.id, code: rd.code, customer: "Mario Rossi" });
+    expect(r[0].job).toEqual({ id: web.id, code: web.code, customer: "Mario Rossi" });
   });
 });
 
 describe("nextEventByJob", () => {
   it("returns the next consegna / ritiro / scadenza per job, today included", () => {
-    const { db, rd, re } = setup();
+    const { db, web, mkt } = setup();
     const { deps } = testDeps(); // now = 2026-12-02T09:00Z (10:00 Rome)
     const mk = (o: Partial<EventInput>) => createEvent(db, input(o), "u1", deps);
-    mk({ jobId: rd.id, kind: "consegna", date: "2026-12-01" }); // past
-    mk({ jobId: rd.id, kind: "appuntamento", date: "2026-12-03" }); // other kind
-    const ritiro = mk({ jobId: rd.id, kind: "ritiro", date: "2026-12-05" });
-    mk({ jobId: rd.id, kind: "scadenza", date: "2026-12-07" });
+    mk({ jobId: web.id, kind: "consegna", date: "2026-12-01" }); // past
+    mk({ jobId: web.id, kind: "appuntamento", date: "2026-12-03" }); // other kind
+    const ritiro = mk({ jobId: web.id, kind: "consegna", date: "2026-12-05" });
+    mk({ jobId: web.id, kind: "scadenza", date: "2026-12-07" });
     // earlier today, already over: still "today"
-    const early = mk({ jobId: re.id, kind: "scadenza", date: "2026-12-02", startTime: "08:00", endTime: "08:30" });
-    const m = nextEventByJob(db, [rd.id, re.id, "none"], deps.now());
-    expect(m.get(rd.id)).toEqual({ id: ritiro.id, kind: "ritiro", startsAt: ritiro.startsAt, allDay: false });
-    expect(m.get(re.id)?.id).toBe(early.id);
+    const early = mk({ jobId: mkt.id, kind: "scadenza", date: "2026-12-02", startTime: "08:00", endTime: "08:30" });
+    const m = nextEventByJob(db, [web.id, mkt.id, "none"], deps.now());
+    expect(m.get(web.id)).toEqual({ id: ritiro.id, kind: "consegna", startsAt: ritiro.startsAt, allDay: false });
+    expect(m.get(mkt.id)?.id).toBe(early.id);
     expect(m.has("none")).toBe(false);
     expect(nextEventByJob(db, [], deps.now()).size).toBe(0);
   });
 
   it("an all-day deadline today counts", () => {
-    const { db, rd } = setup();
+    const { db, web } = setup();
     const { deps } = testDeps();
-    const e = createEvent(db, input({ jobId: rd.id, kind: "scadenza", allDay: true, startTime: undefined, endTime: undefined }), "u1", deps);
-    expect(nextEventByJob(db, [rd.id], deps.now()).get(rd.id)).toMatchObject({ id: e.id, allDay: true });
+    const e = createEvent(db, input({ jobId: web.id, kind: "scadenza", allDay: true, startTime: undefined, endTime: undefined }), "u1", deps);
+    expect(nextEventByJob(db, [web.id], deps.now()).get(web.id)).toMatchObject({ id: e.id, allDay: true });
   });
 });
 
@@ -326,50 +319,50 @@ describe("jobDueByJob", () => {
   const now = new Date("2026-12-02T23:30:00Z");
 
   it("earliest event from today's Rome day, any kind, else the latest past one as overdue", () => {
-    const { db, rd, re } = setup();
+    const { db, web, mkt } = setup();
     const { deps } = testDeps();
     const mk = (o: Partial<EventInput>) => createEvent(db, input(o), "u1", deps);
-    mk({ jobId: rd.id, kind: "consegna", date: "2026-12-01" });
-    const lateYesterday = mk({ jobId: re.id, kind: "scadenza", date: "2026-12-02", startTime: "23:00", endTime: "23:30" });
-    mk({ jobId: re.id, kind: "ritiro", date: "2026-11-20" });
-    const afterMidnight = mk({ jobId: rd.id, kind: "promemoria", date: "2026-12-03", startTime: "00:15", endTime: "00:20" }); // already over
-    mk({ jobId: rd.id, kind: "ritiro", date: "2026-12-05" });
-    const m = jobDueByJob(db, [rd.id, re.id, "none"], now);
-    expect(m.get(rd.id)).toEqual({ jobId: rd.id, kind: "promemoria", startsAt: afterMidnight.startsAt, allDay: false, overdue: false });
-    expect(m.get(re.id)).toEqual({ jobId: re.id, kind: "scadenza", startsAt: lateYesterday.startsAt, allDay: false, overdue: true });
+    mk({ jobId: web.id, kind: "consegna", date: "2026-12-01" });
+    const lateYesterday = mk({ jobId: mkt.id, kind: "scadenza", date: "2026-12-02", startTime: "23:00", endTime: "23:30" });
+    mk({ jobId: mkt.id, kind: "consegna", date: "2026-11-20" });
+    const afterMidnight = mk({ jobId: web.id, kind: "promemoria", date: "2026-12-03", startTime: "00:15", endTime: "00:20" }); // already over
+    mk({ jobId: web.id, kind: "consegna", date: "2026-12-05" });
+    const m = jobDueByJob(db, [web.id, mkt.id, "none"], now);
+    expect(m.get(web.id)).toEqual({ jobId: web.id, kind: "promemoria", startsAt: afterMidnight.startsAt, allDay: false, overdue: false });
+    expect(m.get(mkt.id)).toEqual({ jobId: mkt.id, kind: "scadenza", startsAt: lateYesterday.startsAt, allDay: false, overdue: true });
     expect(m.has("none")).toBe(false);
     expect(jobDueByJob(db, [], now).size).toBe(0);
   });
 
   it("overdueKinds: only past events of those kinds make a job overdue", () => {
-    const { db, rd, re } = setup();
+    const { db, web, mkt } = setup();
     const { deps } = testDeps();
     const mk = (o: Partial<EventInput>) => createEvent(db, input(o), "u1", deps);
-    mk({ jobId: rd.id, kind: "ritiro", date: "2026-12-01" });
-    mk({ jobId: rd.id, kind: "consegna", date: "2026-11-30" });
-    mk({ jobId: re.id, kind: "ritiro", date: "2026-12-01" });
-    const deadline = mk({ jobId: re.id, kind: "scadenza", date: "2026-11-28" });
+    mk({ jobId: web.id, kind: "consegna", date: "2026-12-01" });
+    mk({ jobId: web.id, kind: "consegna", date: "2026-11-30" });
+    mk({ jobId: mkt.id, kind: "consegna", date: "2026-12-01" });
+    const deadline = mk({ jobId: mkt.id, kind: "scadenza", date: "2026-11-28" });
     const only = { overdueKinds: ["scadenza"] as const };
-    const m = jobDueByJob(db, [rd.id, re.id], now, only);
+    const m = jobDueByJob(db, [web.id, mkt.id], now, only);
     // past ritiro / consegna only: no due date at all
-    expect(m.has(rd.id)).toBe(false);
+    expect(m.has(web.id)).toBe(false);
     // the later past ritiro is skipped, the earlier missed deadline counts
-    expect(m.get(re.id)).toMatchObject({ kind: "scadenza", startsAt: deadline.startsAt, overdue: true });
+    expect(m.get(mkt.id)).toMatchObject({ kind: "scadenza", startsAt: deadline.startsAt, overdue: true });
     // an upcoming event of any kind still wins
-    const next = mk({ jobId: rd.id, kind: "appuntamento", date: "2026-12-04" });
-    expect(jobDueByJob(db, [rd.id], now, only).get(rd.id)).toMatchObject({ kind: "appuntamento", startsAt: next.startsAt, overdue: false });
+    const next = mk({ jobId: web.id, kind: "appuntamento", date: "2026-12-04" });
+    expect(jobDueByJob(db, [web.id], now, only).get(web.id)).toMatchObject({ kind: "appuntamento", startsAt: next.startsAt, overdue: false });
   });
 
   it("an all-day event today is due, not overdue; yesterday's is overdue", () => {
-    const { db, rd, re } = setup();
+    const { db, web, mkt } = setup();
     const { deps } = testDeps();
     const allDay = { allDay: true, startTime: undefined, endTime: undefined };
-    createEvent(db, input({ jobId: rd.id, kind: "scadenza", date: "2026-12-03", ...allDay }), "u1", deps);
-    createEvent(db, input({ jobId: re.id, kind: "scadenza", date: "2026-12-02", ...allDay }), "u1", deps);
-    expect(jobDueByJob(db, [rd.id], now).get(rd.id)).toMatchObject({ allDay: true, overdue: false });
-    expect(jobDueByJob(db, [re.id], now).get(re.id)).toMatchObject({ allDay: true, overdue: true });
+    createEvent(db, input({ jobId: web.id, kind: "scadenza", date: "2026-12-03", ...allDay }), "u1", deps);
+    createEvent(db, input({ jobId: mkt.id, kind: "scadenza", date: "2026-12-02", ...allDay }), "u1", deps);
+    expect(jobDueByJob(db, [web.id], now).get(web.id)).toMatchObject({ allDay: true, overdue: false });
+    expect(jobDueByJob(db, [mkt.id], now).get(mkt.id)).toMatchObject({ allDay: true, overdue: true });
     // one minute before Rome midnight, yesterday's all-day deadline is still today
-    expect(jobDueByJob(db, [re.id], new Date("2026-12-02T22:59:00Z")).get(re.id)).toMatchObject({ overdue: false });
+    expect(jobDueByJob(db, [mkt.id], new Date("2026-12-02T22:59:00Z")).get(mkt.id)).toMatchObject({ overdue: false });
   });
 });
 
@@ -420,10 +413,10 @@ describe("ICS token and feed", () => {
   });
 
   it("serves the user's events from -30 to +180 days, without customer contacts", async () => {
-    const { db, rd } = setup();
+    const { db, web } = setup();
     const { deps } = testDeps({ baseUrl: "https://crm.example.it" });
     const mk = (title: string, o: Partial<EventInput>) => createEvent(db, input({ title, ...o }), "u1", deps);
-    mk("Ritiro", { jobId: rd.id, kind: "ritiro", assigneeIds: ["u1"] });
+    mk("Consegna", { jobId: web.id, kind: "consegna", assigneeIds: ["u1"] });
     mk("Di Bruno", { assigneeIds: ["u2"] });
     mk("Vecchio", { date: "2026-10-01" });
     mk("Lontano", { date: "2027-07-01" });
@@ -435,8 +428,8 @@ describe("ICS token and feed", () => {
     expect(res.headers.get("Cache-Control")).toMatch(/no-store/);
     const body = await res.text();
     expect(body.startsWith("BEGIN:VCALENDAR\r\n")).toBe(true);
-    expect(body).toContain(`[RD] Ritiro · ${rd.code}`);
-    expect(body).toContain(`URL:https://crm.example.it/pratiche/${rd.id}`);
+    expect(body).toContain(`[WEB] Consegna · ${web.code}`);
+    expect(body).toContain(`URL:https://crm.example.it/progetti/${web.id}`);
     expect(body).toContain("Recente");
     expect(body).not.toContain("Di Bruno");
     expect(body).not.toContain("Vecchio");

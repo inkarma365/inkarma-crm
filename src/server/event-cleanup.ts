@@ -3,7 +3,7 @@ import type { Db } from "@/db/client";
 import { event, eventAssignee, note } from "@/db/schema";
 
 /**
- * A job entered a terminal state (riconsegnato / annullato): delete its future events
+ * A job entered a terminal state (chiuso / annullato): delete its future events
  * (start >= now) and leave one timeline note ("N appuntamenti futuri rimossi"). Past events stay.
  * Called inside the status transaction (status.ts); kept apart from events.ts to avoid an import
  * cycle (events → job-edit → status).

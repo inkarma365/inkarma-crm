@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { DRAGGING, type RowProps } from "./row-drag";
 import { RowMenu } from "./row-menu";
 import { Reasons } from "./todo-row-job";
+import { projectHref } from "@/domain/paths";
 
 /**
  * Checkbox slot: the box stays 20 px; its `after:-inset-3` pseudo-element makes the button
@@ -83,7 +84,7 @@ export function TodoRowTask({ item, pinned, move, drag }: RowProps<TodoTask>) {
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             {item.job ? (
               <Link
-                href={`/pratiche/${item.job.id}`}
+                href={projectHref(item.job.id)}
                 className="-my-3 inline-flex min-h-11 items-center gap-1.5 font-mono font-medium text-foreground/80 underline-offset-4 hover:underline md:my-0 md:min-h-0"
               >
                 <span className={cn("size-2 rounded-full", WS_DOT[item.job.workspace])} aria-hidden />

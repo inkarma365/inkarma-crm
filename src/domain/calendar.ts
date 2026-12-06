@@ -14,12 +14,11 @@ import {
 } from "./rome-time";
 
 /** Same list as `EVENT_KINDS` in db/schema (kept here so client code does not import drizzle). */
-export const EVENT_KINDS = ["consegna", "ritiro", "appuntamento", "scadenza", "promemoria"] as const;
+export const EVENT_KINDS = ["consegna", "appuntamento", "scadenza", "promemoria"] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
 export const EVENT_KIND_LABELS: Record<EventKind, string> = {
   consegna: "Consegna",
-  ritiro: "Ritiro",
   appuntamento: "Appuntamento",
   scadenza: "Scadenza",
   promemoria: "Promemoria",
@@ -28,7 +27,6 @@ export const EVENT_KIND_LABELS: Record<EventKind, string> = {
 /** Draft defaults per kind: a deadline is a whole day, the rest last this many minutes. */
 export const KIND_DURATION: Record<EventKind, number | "allDay"> = {
   consegna: 30,
-  ritiro: 30,
   appuntamento: 60,
   scadenza: "allDay",
   promemoria: 30,
@@ -38,15 +36,15 @@ export const CAL_VIEWS = ["mese", "settimana", "agenda"] as const;
 export type CalView = (typeof CAL_VIEWS)[number];
 /** Whose events: everyone, mine, or one person's (user id). */
 export type CalWho = "tutti" | "miei" | (string & {});
-export type CalWs = "rd" | "re" | null;
+export type CalWs = "web" | "mkt" | null;
 
 /** Agenda length in days. */
 export const AGENDA_DAYS = 14;
 
 /**
- * `?vista=&d=&filtro=miei&persona=<id>&ws=rd|re` → validated state. `view: null` = automatic
+ * `?vista=&d=&filtro=miei&persona=<id>&ws=web|mkt` → validated state. `view: null` = automatic
  * (Agenda on phones, Month on desktop). `who`: "tutti", "miei" or a user id (the page checks it
- * against the active users). Legacy `?filtro=rd|re` maps to the workspace.
+ * against the active users). Legacy `?filtro=web|mkt` maps to the workspace.
  */
 export function parseCalendarParams(
   sp: Record<string, string | string[] | undefined>,
@@ -63,7 +61,7 @@ export function parseCalendarParams(
     view: CAL_VIEWS.includes(v as CalView) ? (v as CalView) : null,
     date: isDateKey(d) ? d : today,
     who: f === "miei" ? "miei" : (person ?? "tutti"),
-    ws: w === "rd" || w === "re" ? w : null,
+    ws: w === "web" || w === "mkt" ? w : null,
   };
 }
 
@@ -193,6 +191,11 @@ export function hourBounds(blocks: { startMin: number; endMin: number }[]): { fr
 
 export function dayLabel(key: string, pattern = "EEEE d MMMM"): string {
   return format(keyToLocalDate(key), pattern, { locale: it });
+}
+
+/** "24 dicembre 2026" from a Rome day key `YYYY-MM-DD` (project delivery date). */
+export function deadlineLabel(key: string): string {
+  return dayLabel(key, "d MMMM yyyy");
 }
 
 /** Short due date: "ven 12 dic" within the year of `today`, "12 dic 2027" otherwise. */

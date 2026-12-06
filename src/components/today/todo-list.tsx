@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import type { CalendarEvent } from "@/server/events";
 import { SortableList } from "./sortable-list";
 import { LIST, TodoRow } from "./todo-row";
+import { projectHref } from "@/domain/paths";
 
 export type TodoListData = {
   todayEvents: CalendarEvent[];
@@ -93,7 +94,7 @@ function TodayEvents({ events }: { events: CalendarEvent[] }) {
         return (
           <li key={e.id}>
             <Link
-              href={e.job ? `/pratiche/${e.job.id}` : `/calendario?d=${romeDateKey(e.startsAt)}`}
+              href={e.job ? projectHref(e.job.id) : `/calendario?d=${romeDateKey(e.startsAt)}`}
               className={cn(
                 "flex min-h-12 items-center gap-3 rounded-lg border-l-4 px-3 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                 EVENT_TONE[toneOf(e.workspace)],
@@ -124,7 +125,7 @@ function Empty({ pinned }: { pinned: boolean }) {
       </span>
       <p className="font-medium">Niente da fare: ottimo lavoro</p>
       <p className="max-w-xs text-sm text-muted-foreground">
-        Qui compaiono le pratiche assegnate a te e le tue attività, in ordine di priorità.
+        Qui compaiono i progetti assegnati a te e le tue attività, in ordine di priorità.
       </p>
     </div>
   );

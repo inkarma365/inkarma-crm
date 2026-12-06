@@ -1,0 +1,2 @@
+Domain: esempio.it
+Status: AVAILABLE

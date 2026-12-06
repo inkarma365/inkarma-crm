@@ -8,6 +8,7 @@ import { sendPush } from "./push";
 export type Mailer = {
   send(msg: {
     to: string;
+    bcc?: string;
     subject: string;
     text: string;
     html?: string;
@@ -19,7 +20,7 @@ export type NotifyPayload = {
   userIds: string[];
   title: string;
   body: string;
-  /** App path ("/pratiche/<id>"): push click target and, absolute, the email link. */
+  /** App path ("/progetti/<id>", see projectHref): push click target and, absolute, the email link. */
   url: string;
   /** Optional app icon badge count for the push (0 clears it). Computed by the caller. */
   badge?: number;

@@ -1,4 +1,4 @@
-import { Database, Globe, Mail, MapPin, Phone } from "lucide-react";
+import { Globe, Mail, MapPin, Phone } from "lucide-react";
 import type { ReactNode } from "react";
 import type { PublicJob } from "@/server/public-job";
 
@@ -18,7 +18,7 @@ export function PublicHeader({ company }: { company: Pick<Company, "name" | "pho
       <div className="mx-auto flex h-14 w-full max-w-2xl items-center justify-between gap-3 px-4">
         <p className="flex items-center gap-2.5 font-semibold tracking-tight">
           <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Database className="size-4" aria-hidden />
+            <Globe className="size-4" aria-hidden />
           </span>
           {company.name}
         </p>
@@ -51,7 +51,7 @@ export function PublicContacts({ company, code }: { company: Company; code?: str
         Contatti
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Per qualsiasi domanda scrivici o chiamaci{code ? (
+        Per qualsiasi domanda ci scriva o ci chiami{code ? (
           <>
             {" "}
             indicando il codice <span className="font-mono font-medium text-foreground">{code}</span>
@@ -91,7 +91,7 @@ export function PublicFooter({ company }: { company: Pick<Company, "legalName" |
         {company.legalName}
         {company.vat && ` · P.IVA ${company.vat}`}
       </p>
-      <p>Pagina riservata: chiunque abbia questo link può vederla, non inoltrarlo.</p>
+      <p>Pagina riservata: chiunque abbia questo link può vederla, non lo inoltri.</p>
     </footer>
   );
 }

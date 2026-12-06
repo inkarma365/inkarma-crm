@@ -43,16 +43,9 @@ export async function saveCompanyAction(input: { company: Settings["company"]; s
   return save({ company: input.company, staleDays: input.staleDays }, "settings:company");
 }
 
-export async function saveConditionsAction(input: {
-  conditions: Settings["conditions"];
-  custodyDays: number;
-  workCopyDays: number;
-}): Promise<SettingsResult> {
+export async function saveConditionsAction(input: { conditions: Settings["conditions"] }): Promise<SettingsResult> {
   await requireAdmin();
-  return save(
-    { conditions: input.conditions, custodyDays: input.custodyDays, workCopyDays: input.workCopyDays },
-    "settings:conditions",
-  );
+  return save({ conditions: input.conditions }, "settings:conditions");
 }
 
 export async function saveMessagesAction(input: {

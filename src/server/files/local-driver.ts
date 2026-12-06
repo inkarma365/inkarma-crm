@@ -1,0 +1,256 @@
+// Storage on a folder of the server's disk. Every path is resolved and checked to stay inside the
+// root, also after realpath (a symbolic link cannot lead out). Agent F1.
+import { randomBytes } from "node:crypto";
+import { createReadStream, createWriteStream } from "node:fs";
+import { lstat, mkdir, readdir, realpath, rename, rm, statfs, unlink } from "node:fs/promises";
+import path from "node:path";
+import type { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { UserError } from "@/server/errors";
+import { baseName, DriveNotFoundError, guessMime, normalizeDrivePath } from "./paths";
+import type { ByteRange, DriveEntry, SpaceInfo, StorageDriver } from "./types";
+
+/** Prefix of the half-written files: hidden from listings, removed on failure. */
+const TMP_PREFIX = ".crm-tmp-";
+
+function isInside(parent: string, child: string): boolean {
+  const rel = path.relative(parent, child);
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function code(e: unknown): string | undefined {
+  return (e as NodeJS.ErrnoException | undefined)?.code;
+}
+
+export class LocalDriver implements StorageDriver {
+  readonly id = "locale" as const;
+  readonly label = "Disco del server";
+  private realRoot: string | null = null;
+
+  constructor(private readonly root: string) {}
+
+  /** The real (symlink-free) root; created on first use. */
+  private async rootDir(): Promise<string> {
+    if (this.realRoot) return this.realRoot;
+    await mkdir(/*turbopackIgnore: true*/ this.root, { recursive: true });
+    this.realRoot = await realpath(/*turbopackIgnore: true*/ this.root);
+    return this.realRoot;
+  }
+
+  /**
+   * Absolute path of `p` inside the root. The deepest existing ancestor (the entry itself when it
+   * exists) is resolved with realpath and must stay inside the real root; a symbolic link, even a
+   * dangling one, that leads outside is refused. Never follows anything the check did not see.
+   * `noFollowLeaf`: the entry itself is operated on without following it if it is a link.
+   */
+  private async resolve(p: string, noFollowLeaf = false): Promise<string> {
+    const norm = normalizeDrivePath(p);
+    const root = await this.rootDir();
+    const abs = norm ? path.join(root, ...norm.split("/")) : root;
+    if (!isInside(root, abs)) throw new UserError("Percorso non valido");
+    let cur = abs;
+    for (;;) {
+      let exists = true;
+      try {
+        await lstat(/*turbopackIgnore: true*/ cur);
+      } catch (e) {
+        if (code(e) !== "ENOENT" && code(e) !== "ENOTDIR") throw e;
+        exists = false;
+      }
+      if (exists && noFollowLeaf && cur === abs && (await lstat(/*turbopackIgnore: true*/ cur)).isSymbolicLink()) {
+        // the link itself is the target (stat, remove, rename): only the folder holding it must be inside
+        const up = path.dirname(cur);
+        if (up === cur || !isInside(root, up)) break;
+        cur = up;
+        continue;
+      }
+      if (exists) {
+        let real: string;
+        try {
+          real = await realpath(/*turbopackIgnore: true*/ cur);
+        } catch {
+          // a dangling link: where it points is unknown, so it is not trusted
+          throw new UserError("Percorso non valido");
+        }
+        if (!isInside(root, real)) throw new UserError("Percorso non valido");
+        break;
+      }
+      const up = path.dirname(cur);
+      if (up === cur || !isInside(root, up)) break;
+      cur = up;
+    }
+    return abs;
+  }
+
+  private entryOf(p: string, st: { isDirectory(): boolean; size: number; mtime: Date }): DriveEntry {
+    const dir = st.isDirectory();
+    const name = baseName(p);
+    return {
+      name,
+      path: p,
+      type: dir ? "dir" : "file",
+      size: dir ? null : st.size,
+      modifiedAt: st.mtime,
+      mime: dir ? null : guessMime(name),
+    };
+  }
+
+  async check(): Promise<{ ok: true } | { ok: false; error: string }> {
+    try {
+      await this.rootDir();
+      await statfs(/*turbopackIgnore: true*/ this.root);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "La cartella dei file sul server non è accessibile" };
+    }
+  }
+
+  async stat(p: string): Promise<DriveEntry | null> {
+    const norm = normalizeDrivePath(p);
+    const abs = await this.resolve(norm, true);
+    try {
+      const st = await lstat(/*turbopackIgnore: true*/ abs);
+      // links are not followed: they do not exist for the CRM
+      if (st.isSymbolicLink() || (!st.isFile() && !st.isDirectory())) return null;
+      return this.entryOf(norm, st);
+    } catch (e) {
+      if (code(e) === "ENOENT" || code(e) === "ENOTDIR") return null;
+      throw e;
+    }
+  }
+
+  async list(p: string): Promise<DriveEntry[]> {
+    const norm = normalizeDrivePath(p);
+    const abs = await this.resolve(norm);
+    let names: string[];
+    try {
+      names = await readdir(/*turbopackIgnore: true*/ abs);
+    } catch (e) {
+      if (code(e) === "ENOENT") throw new DriveNotFoundError();
+      if (code(e) === "ENOTDIR") throw new UserError("Non è una cartella");
+      throw e;
+    }
+    const out: DriveEntry[] = [];
+    for (const name of names) {
+      if (name.startsWith(TMP_PREFIX)) continue;
+      const childPath = norm ? `${norm}/${name}` : name;
+      try {
+        const st = await lstat(/*turbopackIgnore: true*/ path.join(abs, name));
+        if (st.isSymbolicLink() || (!st.isFile() && !st.isDirectory())) continue;
+        out.push(this.entryOf(childPath, st));
+      } catch (e) {
+        if (code(e) !== "ENOENT") throw e; // removed while listing
+      }
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name, "it"));
+  }
+
+  async read(p: string, range?: ByteRange): Promise<Readable> {
+    const norm = normalizeDrivePath(p);
+    const st = await this.stat(norm);
+    if (!st || st.type !== "file") throw new DriveNotFoundError();
+    const abs = await this.resolve(norm);
+    if (range && (range.start < 0 || range.end < range.start || range.start >= (st.size ?? 0))) {
+      throw new UserError("Intervallo non valido");
+    }
+    return createReadStream(/*turbopackIgnore: true*/ abs, range ? { start: range.start, end: range.end } : undefined);
+  }
+
+  async write(p: string, body: Readable, size?: number): Promise<void> {
+    const norm = normalizeDrivePath(p);
+    if (!norm) throw new UserError("Percorso non valido");
+    const abs = await this.resolve(norm);
+    const existing = await this.stat(norm);
+    if (existing?.type === "dir") throw new UserError("Esiste già una cartella con questo nome");
+    const parent = await this.stat(norm.includes("/") ? norm.slice(0, norm.lastIndexOf("/")) : "");
+    if (!parent || parent.type !== "dir") {
+      body.destroy();
+      throw new UserError("La cartella di destinazione non esiste");
+    }
+    // write beside the target and rename: a reader never sees half a file, a failure leaves nothing
+    const tmp = path.join(path.dirname(abs), `${TMP_PREFIX}${randomBytes(8).toString("hex")}`);
+    let written = 0;
+    body.on("data", (c: Buffer) => {
+      written += c.length;
+    });
+    try {
+      await pipeline(body, createWriteStream(/*turbopackIgnore: true*/ tmp, { flags: "wx" }));
+      if (size !== undefined && written !== size) throw new UserError("Il file è incompleto: caricamento interrotto");
+      await rename(/*turbopackIgnore: true*/ tmp, /*turbopackIgnore: true*/ abs);
+    } catch (e) {
+      await unlink(/*turbopackIgnore: true*/ tmp).catch(() => undefined);
+      if (code(e) === "ENOSPC") throw new UserError("Spazio esaurito sul disco del server");
+      throw e;
+    }
+  }
+
+  async mkdir(p: string): Promise<void> {
+    const norm = normalizeDrivePath(p);
+    const abs = await this.resolve(norm);
+    try {
+      await mkdir(/*turbopackIgnore: true*/ abs, { recursive: true });
+    } catch (e) {
+      if (code(e) === "EEXIST" || code(e) === "ENOTDIR") throw new UserError("Esiste già un file con questo nome");
+      if (code(e) === "ENOSPC") throw new UserError("Spazio esaurito sul disco del server");
+      throw e;
+    }
+  }
+
+  async move(from: string, to: string): Promise<void> {
+    const f = normalizeDrivePath(from);
+    const t = normalizeDrivePath(to);
+    if (!f || !t) throw new UserError("Non si può spostare la cartella principale");
+    if (t === f || t.startsWith(`${f}/`)) throw new UserError("Non si può spostare una cartella dentro sé stessa");
+    const absFrom = await this.resolve(f, true);
+    const absTo = await this.resolve(t, true);
+    if (!(await this.stat(f))) throw new DriveNotFoundError();
+    if (await this.statRaw(absTo)) throw new UserError("Esiste già un elemento con questo nome");
+    try {
+      await rename(/*turbopackIgnore: true*/ absFrom, /*turbopackIgnore: true*/ absTo);
+    } catch (e) {
+      if (code(e) === "ENOENT") throw new UserError("La cartella di destinazione non esiste");
+      if (code(e) === "ENOTEMPTY" || code(e) === "EEXIST") throw new UserError("Esiste già un elemento con questo nome");
+      throw e;
+    }
+  }
+
+  /** True when anything (a link included) sits at the absolute path. */
+  private async statRaw(abs: string): Promise<boolean> {
+    try {
+      await lstat(/*turbopackIgnore: true*/ abs);
+      return true;
+    } catch (e) {
+      if (code(e) === "ENOENT" || code(e) === "ENOTDIR") return false;
+      throw e;
+    }
+  }
+
+  async remove(p: string): Promise<void> {
+    const norm = normalizeDrivePath(p);
+    if (!norm) throw new UserError("Non si può eliminare la cartella principale");
+    const abs = await this.resolve(norm, true);
+    // rm does not follow links: a link inside the tree is removed, never its target
+    await rm(/*turbopackIgnore: true*/ abs, { recursive: true, force: true });
+  }
+
+  async *walk(p: string): AsyncIterable<DriveEntry> {
+    const norm = normalizeDrivePath(p);
+    const st = await this.stat(norm);
+    if (!st) return;
+    if (st.type === "file") {
+      yield st;
+      return;
+    }
+    for (const e of await this.list(norm)) {
+      if (e.type === "file") yield e;
+      else yield* this.walk(e.path);
+    }
+  }
+
+  async space(): Promise<SpaceInfo> {
+    const root = await this.rootDir();
+    const s = await statfs(/*turbopackIgnore: true*/ root);
+    // the used figure is the whole disk's: the server's disk is shared with the database and the app
+    return { usedBytes: (s.blocks - s.bfree) * s.bsize, freeBytes: s.bavail * s.bsize };
+  }
+}

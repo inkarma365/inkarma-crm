@@ -8,9 +8,9 @@ const shortcutIcon = [{ src: "/icons/192.png", sizes: "192x192", type: "image/pn
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "Dataflow CRM",
-    short_name: "Dataflow",
-    description: "CRM per laboratorio di recupero dati e riparazioni",
+    name: "inKarma CRM",
+    short_name: "inKarma",
+    description: "CRM per progetti di agenzia",
     lang: "it",
     dir: "ltr",
     start_url: "/",
@@ -25,8 +25,8 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
     shortcuts: [
-      { name: "Nuova presa in carico RD", short_name: "Nuova RD", url: "/w/rd/nuova", icons: shortcutIcon },
-      { name: "Nuova presa in carico RE", short_name: "Nuova RE", url: "/w/re/nuova", icons: shortcutIcon },
+      { name: "Nuovo progetto web", short_name: "Nuovo web", url: "/w/web/nuova", icons: shortcutIcon },
+      { name: "Nuovo progetto marketing", short_name: "Nuovo marketing", url: "/w/mkt/nuova", icons: shortcutIcon },
       { name: "Calendario", url: "/calendario", icons: shortcutIcon },
     ],
   };

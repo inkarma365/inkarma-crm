@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
@@ -57,7 +58,7 @@ export default function LoginPage() {
       <Card className="w-full max-w-sm">
         <form method="post" onSubmit={onSubmit} className="flex flex-col gap-6">
           <CardHeader>
-            <CardTitle className="text-xl">Dataflow CRM</CardTitle>
+            <CardTitle className="text-xl">inKarma CRM</CardTitle>
             <CardDescription>Accedi per continuare</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
@@ -100,6 +101,11 @@ export default function LoginPage() {
             </Button>
           </CardFooter>
         </form>
+        <p className="-mt-2 text-center text-xs text-muted-foreground">
+          <Link href="/health" className="inline-block px-2 py-1 underline underline-offset-4 hover:text-foreground">
+            health
+          </Link>
+        </p>
       </Card>
     </main>
   );

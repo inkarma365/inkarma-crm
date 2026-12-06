@@ -28,8 +28,8 @@ test("manifest: standalone, 512 icon (also maskable), Italian shortcuts", async 
   const res = await request.get("/manifest.webmanifest");
   expect(res.ok()).toBe(true);
   const m = await res.json();
-  expect(m.name).toBe("Dataflow CRM");
-  expect(m.short_name).toBe("Dataflow");
+  expect(m.name).toBe("inKarma CRM");
+  expect(m.short_name).toBe("inKarma");
   expect(m.lang).toBe("it");
   expect(m.start_url).toBe("/");
   expect(m.display).toBe("standalone");
@@ -38,8 +38,8 @@ test("manifest: standalone, 512 icon (also maskable), Italian shortcuts", async 
   expect(icons.some((i) => i.sizes === "512x512" && i.purpose === "maskable")).toBe(true);
   for (const icon of icons) expect((await request.get(icon.src)).ok(), icon.src).toBe(true);
   expect(m.shortcuts.map((s: { name: string; url: string }) => [s.name, s.url])).toEqual([
-    ["Nuova presa in carico RD", "/w/rd/nuova"],
-    ["Nuova presa in carico RE", "/w/re/nuova"],
+    ["Nuovo progetto web", "/w/web/nuova"],
+    ["Nuovo progetto marketing", "/w/mkt/nuova"],
     ["Calendario", "/calendario"],
   ]);
 });
@@ -101,7 +101,7 @@ test("install banner: Installa app on beforeinstallprompt, Non ora is remembered
       window.dispatchEvent(e);
     });
   await fire();
-  const banner = page.getByRole("region", { name: "Installa Dataflow" });
+  const banner = page.getByRole("region", { name: "Installa inKarma" });
   await expect(banner.getByRole("button", { name: "Installa app" })).toBeVisible();
   await banner.getByRole("button", { name: "Non ora" }).click();
   await expect(banner).toBeHidden();
@@ -121,9 +121,9 @@ test.describe("iOS Safari", () => {
   test("install banner opens the Aggiungi a Home instructions", async ({ page }) => {
     await asRealBrowser(page);
     await login(page, OPERATOR);
-    const banner = page.getByRole("region", { name: "Installa Dataflow" });
+    const banner = page.getByRole("region", { name: "Installa inKarma" });
     await banner.getByRole("button", { name: "Come installare" }).click();
-    const sheet = page.getByRole("dialog", { name: "Installa Dataflow su iPhone" });
+    const sheet = page.getByRole("dialog", { name: "Installa inKarma su iPhone" });
     await expect(sheet).toBeVisible();
     await expect(sheet).toContainText("Condividi");
     await expect(sheet).toContainText("Aggiungi a Home");
@@ -196,14 +196,14 @@ test("sign out clears the runtime caches", async ({ page }) => {
 test("team pages link the manifest and iOS launch screens; customer pages do not", async ({ page }) => {
   await page.goto("/login");
   await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
-  await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute("content", "Dataflow");
+  await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveAttribute("content", "inKarma");
   const splash = page.locator('link[rel="apple-touch-startup-image"]');
   await expect(splash).toHaveCount(SPLASH_DEVICES.length * 2); // light + dark
   const first = await splash.first().getAttribute("href");
   expect((await page.request.get(first!)).headers()["content-type"]).toBe("image/png");
 
   await page.goto(`/s/sconosciuto-${Date.now()}`);
-  await expect(page.getByText("Pratica non trovata")).toBeVisible();
+  await expect(page.getByText("Progetto non trovato")).toBeVisible();
   await expect(page.locator('link[rel="manifest"]')).toHaveCount(0);
   await expect(page.locator('meta[name="apple-mobile-web-app-title"]')).toHaveCount(0);
   await expect(page.locator('link[rel="apple-touch-startup-image"]')).toHaveCount(0);

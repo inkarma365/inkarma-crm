@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { updateCustomerAction, type CustomerFormField } from "@/app/(app)/clienti/[id]/actions";
+import { createCustomerAction } from "@/app/(app)/clienti/actions";
 import { AddressField, addressInputId, type AddressFieldErrors } from "@/components/address/address-field";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -35,7 +36,10 @@ export type EditableCustomer = {
 
 type Form = CustomerFormValues;
 
-const toForm = (c: EditableCustomer): Form => ({
+const toForm = (c: EditableCustomer | null): Form =>
+  c ? fromCustomer(c) : { kind: "privato", name: "", companyName: "", taxCode: "", phone: "", email: "", address: "", addressParts: emptyAddressParts(), notes: "", privacyAccepted: false };
+
+const fromCustomer = (c: EditableCustomer): Form => ({
   kind: c.kind,
   name: c.name,
   companyName: c.companyName ?? "",
@@ -85,11 +89,12 @@ export function CustomerEditDialog({ customer, compact = false }: { customer: Ed
   );
 }
 
-function CustomerForm({ customer, onDone }: { customer: EditableCustomer; onDone: () => void }) {
+/** `customer` null = "Nuovo cliente" (creation, then the new customer's page opens). */
+export function CustomerForm({ customer, onDone }: { customer: EditableCustomer | null; onDone: () => void }) {
   const router = useRouter();
   // the consent as it was when the dialog opened: a page refresh meanwhile must not turn the
   // untouched checkbox into a change (fix N-2)
-  const [opened] = useState(() => customer.privacyAcceptedAt);
+  const [opened] = useState(() => customer?.privacyAcceptedAt ?? null);
   const [f, setF] = useState<Form>(() => toForm(customer));
   const [error, setError] = useState<{ field: CustomerFormField | null; message: string } | null>(null);
   const [addressErrors, setAddressErrors] = useState<AddressFieldErrors>({});
@@ -115,7 +120,8 @@ function CustomerForm({ customer, onDone }: { customer: EditableCustomer; onDone
       return;
     }
     start(async () => {
-      const r = await updateCustomerAction(customer.id, customerFormPayload(f, !!opened));
+      const payload = customerFormPayload(f, !!opened);
+      const r = customer ? await updateCustomerAction(customer.id, payload) : await createCustomerAction(payload);
       if (!r.ok) {
         if (r.field === "addressParts") {
           const k = r.addressField ?? "street";
@@ -126,6 +132,12 @@ function CustomerForm({ customer, onDone }: { customer: EditableCustomer; onDone
         setError({ field: r.field, message: r.error });
         if (r.field) document.getElementById(id(r.field))?.focus();
         else router.refresh(); // e.g. removed meanwhile: show the current state
+        return;
+      }
+      if (!customer && "id" in r) {
+        toast.success("Cliente creato");
+        onDone();
+        router.push(`/clienti/${r.id}`);
         return;
       }
       toast.success("Cliente aggiornato");
@@ -161,8 +173,10 @@ function CustomerForm({ customer, onDone }: { customer: EditableCustomer; onDone
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>Modifica cliente</DialogTitle>
-        <DialogDescription>Le modifiche a email e telefono valgono dai prossimi messaggi.</DialogDescription>
+        <DialogTitle>{customer ? "Modifica cliente" : "Nuovo cliente"}</DialogTitle>
+        <DialogDescription>
+          {customer ? "Le modifiche a email e telefono valgono dai prossimi messaggi." : "Serve almeno un telefono o un’email."}
+        </DialogDescription>
       </DialogHeader>
 
       <div className="grid gap-2">
@@ -231,7 +245,7 @@ function CustomerForm({ customer, onDone }: { customer: EditableCustomer; onDone
               : "Verrà registrato con la data di oggi."
             : opened
               ? "Il consenso verrà revocato."
-              : "Si registra anche quando il cliente firma la ricevuta."}
+              : "Si registra anche quando il cliente firma la scheda progetto."}
         </p>
       </div>
 
@@ -248,7 +262,7 @@ function CustomerForm({ customer, onDone }: { customer: EditableCustomer; onDone
         </DialogClose>
         <Button type="submit" className="h-11 md:h-9" disabled={pending}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          Salva
+          {customer ? "Salva" : "Crea cliente"}
         </Button>
       </DialogFooter>
     </form>

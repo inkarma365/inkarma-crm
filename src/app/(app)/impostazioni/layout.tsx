@@ -3,7 +3,7 @@ import { SettingsNav } from "@/components/settings/settings-nav";
 import { PageHeader } from "@/components/shell/page-header";
 import { requireAdmin } from "@/lib/session";
 
-export const metadata: Metadata = { title: "Impostazioni · Dataflow CRM" };
+export const metadata: Metadata = { title: "Impostazioni · inKarma CRM" };
 
 /**
  * Admin-only area. The layout check is UX only (layouts are not a data boundary): every page,

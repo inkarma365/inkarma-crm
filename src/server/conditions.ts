@@ -13,11 +13,10 @@ export function conditionsHash(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
-/** The workspace conditions as shown to the customer ({{custodyDays}} / {{workCopyDays}} filled in) and their sha256. */
+/** The work line's conditions as shown to the customer ({{ragioneSociale}} filled in) and their sha256. */
 export function currentConditions(settings: Settings, ws: Workspace): { text: string; hash: string } {
   const text = renderTemplate(settings.conditions[ws], {
-    custodyDays: String(settings.custodyDays),
-    workCopyDays: String(settings.workCopyDays),
+    ragioneSociale: settings.company.legalName.trim() || settings.company.name,
   });
   return { text, hash: conditionsHash(text) };
 }

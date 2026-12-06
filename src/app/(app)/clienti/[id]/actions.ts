@@ -53,6 +53,6 @@ export async function updateCustomerAction(customerId: string, raw: CustomerInpu
   }
   revalidatePath(`/clienti/${customerId}`);
   revalidatePath("/clienti");
-  revalidatePath("/pratiche/[id]", "page"); // job headers show the contacts
+  revalidatePath("/progetti/[id]", "page"); // job headers show the contacts
   return { ok: true };
 }

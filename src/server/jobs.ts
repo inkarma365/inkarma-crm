@@ -2,21 +2,17 @@ import { randomBytes } from "node:crypto";
 import { z } from "@/lib/zod-it";
 import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { assignmentRule, customer, device, job, jobAssignee, jobDevice, statusEvent } from "@/db/schema";
-import { DEVICE_TYPES, WORKSPACES, type Workspace } from "@/domain/catalog";
+import { assignmentRule, customer, domainName, job, jobAssignee, statusEvent } from "@/db/schema";
+import { isProjectType, projectTypeLabel, WORKSPACES, type Workspace } from "@/domain/catalog";
 import { formatJobCode } from "@/domain/codes";
-import { encryptSecret } from "@/domain/crypto";
-import { MSG } from "@/domain/intake";
+import { DESCRIPTION_MAX, DESCRIPTION_MIN, isDeadline, MSG, TITLE_MAX } from "@/domain/intake";
+import { projectHref } from "@/domain/paths";
 import { matchAssignees, matchRuleAssignees, type Rule } from "@/domain/rules";
-import { isNoSerial, normalizeSerial } from "@/domain/serial";
 import { getActiveUserIds } from "@/server/active-users";
 import type { Deps } from "@/server/deps";
-import { DuplicateSerialError, InvalidSerialError, intakeDevice, resolveDevice, type IntakeDevice } from "@/server/devices";
-import { getSecretsKey } from "@/server/secrets";
 import { nextSequence } from "@/server/sequences";
 
 export { getActiveUserIds };
-export type { IntakeDevice };
 export type Job = typeof job.$inferSelect;
 
 /** A business-rule failure tied to one input field (`null` = whole form). Message in Italian. */
@@ -35,77 +31,65 @@ const optText = z
   .optional()
   .transform((v) => (v ? v : undefined));
 
-const WS = ["rd", "re"] as const;
+const WS = ["web", "mkt"] as const;
 const URG = ["standard", "priorita", "emergenza"] as const;
 
-/**
- * An intake row: the serial is mandatory ("0000" = no serial, a DF- code is generated).
- * The device service alone (resolveDevice) still treats "" as no serial.
- */
-const intakeRow = intakeDevice.extend({
-  serial: z
-    .string({ error: MSG.serial })
-    .refine((s) => normalizeSerial(s) !== "", MSG.serial),
-});
+const title = z
+  .string({ error: MSG.title })
+  .trim()
+  .min(1, MSG.title)
+  .max(TITLE_MAX, MSG.titleLong);
+const description = z
+  .string({ error: MSG.description })
+  .trim()
+  .min(DESCRIPTION_MIN, MSG.description)
+  .max(DESCRIPTION_MAX, `Brief troppo lungo (massimo ${DESCRIPTION_MAX} caratteri)`);
+const deadline = z.string().refine(isDeadline, MSG.deadline);
 
+/** "Nuovo progetto": the customer must already exist (`customerId`; see server/intake.ts `submitCustomer`). */
 export const intakeInput = z
   .object({
     workspace: z.enum(WS),
-    customerId: z.string({ error: "Seleziona o crea un cliente" }).min(1, "Seleziona o crea un cliente"),
-    devices: z.array(intakeRow).min(1, "Aggiungi almeno un dispositivo"),
-    category: optText,
-    symptoms: z.array(z.string()).default([]),
-    description: z.string().trim().min(3, "Descrivi il problema (almeno 3 caratteri)"),
-    priorityData: optText,
-    secret: optText,
-    destinationMedia: optText,
-    accessories: optText,
-    visualCondition: optText,
-    intakeMode: z.enum(["banco", "corriere"]),
-    tracking: optText,
+    customerId: z.string({ error: MSG.customer }).min(1, MSG.customer),
+    title,
+    projectType: z.string({ error: MSG.projectType }).min(1, MSG.projectType),
+    description,
     urgency: z.enum(URG),
+    deadline: deadline.optional(),
+    domainId: optText,
     linkedJobId: optText,
+    /** Explicit assignees; absent or empty = the assignment rules decide. */
+    assigneeIds: z.array(z.string().min(1)).max(50).optional(),
   })
   .superRefine((v, ctx) => {
-    const allowed = DEVICE_TYPES[v.workspace].map((t) => t.key);
-    const seen = new Set<string>();
-    v.devices.forEach((d, i) => {
-      if (!allowed.includes(d.type)) {
-        ctx.addIssue({ code: "custom", message: "Tipo di dispositivo non valido", path: ["devices", i, "type"] });
-      }
-      const n = normalizeSerial(d.serial);
-      if (n && !isNoSerial(n)) {
-        if (seen.has(n)) {
-          ctx.addIssue({
-            code: "custom",
-            message: "Seriale duplicato nella stessa pratica",
-            path: ["devices", i, "serial"],
-          });
-        }
-        seen.add(n);
-      }
-    });
+    if (!isProjectType(v.workspace, v.projectType)) {
+      ctx.addIssue({ code: "custom", message: MSG.projectType, path: ["projectType"] });
+    }
   });
 export type IntakeInput = z.input<typeof intakeInput>;
 
-export const LINK_MISSING = "La pratica collegata non esiste";
-export const LINK_INVALID =
-  "Puoi collegare solo una pratica dello stesso cliente dell'altro reparto (recupero ↔ riparazione)";
+export const LINK_MISSING = "Il progetto collegato non esiste";
+export const LINK_INVALID = "Puoi collegare solo un altro progetto dello stesso cliente";
+export const ASSIGNEE_INACTIVE = "Utente non attivo: non può essere assegnato";
 
-/**
- * A linked job must exist, belong to the same customer and be in the other
- * workspace (RE repair ↔ RD recovery); a job can't link to itself.
- */
-function assertLinkable(db: Db, linkedId: string, owner: { customerId: string; workspace: Workspace; selfId?: string }) {
+/** A linked project must exist and belong to the same customer; a project can't link to itself. */
+function assertLinkable(db: Db, linkedId: string, owner: { customerId: string; selfId?: string }) {
   const linked = db
-    .select({ id: job.id, customerId: job.customerId, workspace: job.workspace })
+    .select({ id: job.id, customerId: job.customerId })
     .from(job)
     .where(eq(job.id, linkedId))
     .get();
   if (!linked) throw new IntakeFieldError("linkedJobId", LINK_MISSING);
-  if (linked.id === owner.selfId || linked.customerId !== owner.customerId || linked.workspace === owner.workspace) {
+  if (linked.id === owner.selfId || linked.customerId !== owner.customerId) {
     throw new IntakeFieldError("linkedJobId", LINK_INVALID);
   }
+}
+
+/** A linked domain must exist and belong to the project's customer. */
+export function assertDomainOfCustomer(db: Db, domainId: string, customerId: string) {
+  const d = db.select({ customerId: domainName.customerId }).from(domainName).where(eq(domainName.id, domainId)).get();
+  if (!d) throw new IntakeFieldError("domainId", MSG.domainMissing);
+  if (d.customerId !== customerId) throw new IntakeFieldError("domainId", MSG.domainOtherCustomer);
 }
 
 /** A transaction exposes the same query API as Db (sync driver). */
@@ -126,30 +110,20 @@ function loadRules(db: Db, workspace: Workspace): Rule[] {
     .all();
 }
 
-export function jobDeviceTypes(db: Db, jobId: string): string[] {
-  return db
-    .select({ type: device.type })
-    .from(jobDevice)
-    .innerJoin(device, eq(device.id, jobDevice.deviceId))
-    .where(eq(jobDevice.jobId, jobId))
-    .all()
-    .map((r) => r.type);
-}
-
 /**
- * Recompute the assignees of a job from the rules. Existing assignees are kept;
+ * Recompute the assignees of a project from the rules. Existing assignees are kept;
  * only missing ones are added. Returns the newly added user ids. Run it inside
  * a transaction when combined with other writes; call `deps.notify` afterwards.
  *
  * `fallbackToAll` (creation only): with no matching rule every active user is assigned.
- * On later edits a job that matches no rule keeps its current assignees instead.
+ * On later edits a project that matches no rule keeps its current assignees instead.
  */
 export function recomputeAssignees(db: Db, jobId: string, { fallbackToAll = true } = {}): string[] {
   const j = db.select().from(job).where(eq(job.id, jobId)).get();
-  if (!j) throw new Error("Pratica non trovata");
+  if (!j) throw new Error("Progetto non trovato");
   const wanted = (fallbackToAll ? matchAssignees : matchRuleAssignees)(
     loadRules(db, j.workspace),
-    { workspace: j.workspace, deviceTypes: jobDeviceTypes(db, jobId), category: j.category, urgency: j.urgency },
+    { workspace: j.workspace, projectType: j.category, urgency: j.urgency },
     getActiveUserIds(db),
   );
   const current = new Set(
@@ -160,23 +134,17 @@ export function recomputeAssignees(db: Db, jobId: string, { fallbackToAll = true
   return added;
 }
 
-function deviceLabels(types: string[], ws: Workspace): string {
-  const cat = DEVICE_TYPES[ws];
-  return [...new Set(types)].map((t) => cat.find((c) => c.key === t)?.label ?? t).join(", ");
-}
-
-/** The one notification for "you were assigned to a job", by the rules or by hand (Task 12b). */
+/** The one notification for "you were assigned to a project", by the rules or by hand (Task 12b). */
 export function assignmentNotice(
-  j: { id: string; code: string; workspace: Workspace },
-  deviceTypes: string[],
+  j: { id: string; code: string; title: string },
   customerName: string,
   userIds: string[],
 ): Parameters<Deps["notify"]>[0] {
   return {
     userIds,
-    title: `Assegnata pratica ${j.code}`,
-    body: `${deviceLabels(deviceTypes, j.workspace)} · ${customerName}`,
-    url: `/pratiche/${j.id}`,
+    title: `Assegnato progetto ${j.code}`,
+    body: `${j.title} · ${customerName}`,
+    url: projectHref(j.id),
   };
 }
 
@@ -190,60 +158,23 @@ export function fireNotify(deps: Deps, payload: Parameters<Deps["notify"]>[0]) {
   }
 }
 
-/**
- * Disk positions for the devices of a new job: an explicit position is kept unless an earlier
- * device already took it; the others get the lowest free numbers, in order. Never duplicates.
- */
-function devicePositions(explicit: (number | null | undefined)[]): number[] {
-  const out: (number | null)[] = [];
-  const used = new Set<number>();
-  for (const p of explicit) {
-    if (p != null && !used.has(p)) {
-      used.add(p);
-      out.push(p);
-    } else out.push(null);
-  }
-  let next = 1;
-  return out.map((p) => {
-    if (p != null) return p;
-    while (used.has(next)) next++;
-    used.add(next);
-    return next;
-  });
-}
-
 /** Everything in one transaction; `deps.notify` fires after commit. */
 export function createJob(
   db: Db,
   rawInput: IntakeInput,
   byUserId: string,
   deps: Deps,
-): { job: Job; deviceIds: string[]; assigneeIds: string[] } {
+): { job: Job; assigneeIds: string[] } {
   const input = intakeInput.parse(rawInput);
   const ws = input.workspace;
   const now = deps.now();
-  const rd = ws === "rd";
 
   const result = db.transaction((txn) => {
     const tx = asDb(txn);
     const cust = tx.select().from(customer).where(eq(customer.id, input.customerId)).get();
     if (!cust) throw new IntakeFieldError("customerId", "Cliente non trovato");
-    if (input.linkedJobId) assertLinkable(tx, input.linkedJobId, { customerId: input.customerId, workspace: ws });
-
-    const deviceIds: string[] = [];
-    const types: string[] = [];
-    input.devices.forEach((d, i) => {
-      try {
-        deviceIds.push(resolveDevice(tx, d, now).deviceId);
-      } catch (e) {
-        if (e instanceof DuplicateSerialError || e instanceof InvalidSerialError) e.deviceIndex = i;
-        throw e;
-      }
-      types.push(d.type);
-    });
-    if (new Set(deviceIds).size !== deviceIds.length) {
-      throw new IntakeFieldError(null, "Dispositivo ripetuto nella stessa pratica");
-    }
+    if (input.linkedJobId) assertLinkable(tx, input.linkedJobId, { customerId: input.customerId });
+    if (input.domainId) assertDomainOfCustomer(tx, input.domainId, input.customerId);
 
     const n = nextSequence(tx, `job:${WORKSPACES[ws].prefix}:${romeYear(now)}`);
     const id = crypto.randomUUID();
@@ -254,18 +185,13 @@ export function createJob(
         code: formatJobCode(ws, romeYear(now), n),
         workspace: ws,
         customerId: input.customerId,
-        status: "preso_in_carico",
+        status: "brief",
         urgency: input.urgency,
-        category: input.category ?? null,
-        symptoms: input.symptoms,
+        title: input.title,
+        category: input.projectType,
         description: input.description,
-        priorityData: rd ? (input.priorityData ?? null) : null,
-        secretEnc: rd && input.secret ? encryptSecret(input.secret, getSecretsKey(), id) : null,
-        destinationMedia: rd ? (input.destinationMedia ?? null) : null,
-        accessories: input.accessories ?? null,
-        visualCondition: input.visualCondition ?? null,
-        intakeMode: input.intakeMode,
-        tracking: input.tracking ?? null,
+        deadline: input.deadline ?? null,
+        domainId: input.domainId ?? null,
         linkedJobId: input.linkedJobId ?? null,
         publicToken: randomBytes(32).toString("base64url"),
         createdById: byUserId,
@@ -275,49 +201,51 @@ export function createJob(
       })
       .returning()
       .get();
-    if (!row) throw new Error("Creazione pratica fallita");
+    if (!row) throw new Error("Creazione progetto fallita");
 
-    const positions = devicePositions(input.devices.map((d) => d.position));
-    deviceIds.forEach((deviceId, i) =>
-      tx.insert(jobDevice).values({ jobId: id, deviceId, position: positions[i] }).run(),
-    );
     tx.insert(statusEvent)
       .values({
         id: crypto.randomUUID(),
         jobId: id,
         from: null,
-        to: "preso_in_carico",
+        to: "brief",
         byUserId,
         at: now,
         emailStatus: "disattivata",
       })
       .run();
-    const assigneeIds = recomputeAssignees(tx, id);
-    return { job: row, deviceIds, assigneeIds, types, customerName: cust.name };
+    let assigneeIds: string[];
+    const explicit = [...new Set(input.assigneeIds ?? [])];
+    if (explicit.length > 0) {
+      // chosen by hand: they replace the rules (and the "everybody" fallback) for this project
+      const active = new Set(getActiveUserIds(tx));
+      if (explicit.some((u) => !active.has(u))) throw new IntakeFieldError("assigneeIds", ASSIGNEE_INACTIVE);
+      for (const userId of explicit) tx.insert(jobAssignee).values({ jobId: id, userId }).run();
+      assigneeIds = explicit;
+    } else {
+      assigneeIds = recomputeAssignees(tx, id);
+    }
+    return { job: row, assigneeIds, customerName: cust.name };
   });
 
   fireNotify(deps, {
     userIds: result.assigneeIds,
-    title: `Nuova pratica ${result.job.code}`,
-    body: `${deviceLabels(result.types, ws)} · ${result.customerName}`,
-    url: `/pratiche/${result.job.id}`,
+    title: `Nuovo progetto ${result.job.code}`,
+    body: `${result.job.title} · ${result.customerName}`,
+    url: projectHref(result.job.id),
   });
-  return { job: result.job, deviceIds: result.deviceIds, assigneeIds: result.assigneeIds };
+  return { job: result.job, assigneeIds: result.assigneeIds };
 }
 
 export const jobPatch = z
   .object({
     urgency: z.enum(URG),
-    category: z.string().trim().nullable(),
-    symptoms: z.array(z.string()),
-    description: z.string().trim().min(3, "Descrivi il problema (almeno 3 caratteri)"),
-    priorityData: z.string().trim().nullable(),
-    secret: z.string().trim().nullable(),
-    destinationMedia: z.string().trim().nullable(),
-    accessories: z.string().trim().nullable(),
-    visualCondition: z.string().trim().nullable(),
-    intakeMode: z.enum(["banco", "corriere"]),
-    tracking: z.string().trim().nullable(),
+    title,
+    /** Project type key. */
+    category: z.string().trim().min(1, MSG.projectType),
+    description,
+    deadline: deadline.nullable(),
+    domainId: z.string().nullable(),
     linkedJobId: z.string().nullable(),
   })
   .partial()
@@ -327,7 +255,7 @@ export type JobPatch = z.input<typeof jobPatch>;
 const emptyToNull = (v: string | null | undefined) => (v ? v : null);
 
 /**
- * Edit non-device fields. When urgency or category change, assignees are
+ * Edit the project fields. When urgency or type change, assignees are
  * recomputed (existing ones kept, new ones added and notified). If no rule matches the
  * new values nobody is added: the "all active users" fallback applies only at creation.
  */
@@ -344,40 +272,38 @@ export function updateJobDetails(
   const out = db.transaction((txn) => {
     const tx = asDb(txn);
     const prev = tx.select().from(job).where(eq(job.id, id)).get();
-    if (!prev) throw new Error("Pratica non trovata");
-    const rd = prev.workspace === "rd";
+    if (!prev) throw new Error("Progetto non trovato");
     const set: Partial<typeof job.$inferInsert> = { updatedAt: now };
     if (p.urgency !== undefined) set.urgency = p.urgency;
-    if (p.category !== undefined) set.category = emptyToNull(p.category);
-    if (p.symptoms !== undefined) set.symptoms = p.symptoms;
+    if (p.title !== undefined) set.title = p.title;
+    if (p.category !== undefined) {
+      if (!isProjectType(prev.workspace, p.category)) throw new IntakeFieldError("category", MSG.projectType);
+      set.category = p.category;
+    }
     if (p.description !== undefined) set.description = p.description;
-    if (p.accessories !== undefined) set.accessories = emptyToNull(p.accessories);
-    if (p.visualCondition !== undefined) set.visualCondition = emptyToNull(p.visualCondition);
-    if (p.intakeMode !== undefined) set.intakeMode = p.intakeMode;
-    if (p.tracking !== undefined) set.tracking = emptyToNull(p.tracking);
+    if (p.deadline !== undefined) set.deadline = emptyToNull(p.deadline);
+    if (p.domainId !== undefined) {
+      set.domainId = emptyToNull(p.domainId);
+      if (set.domainId) assertDomainOfCustomer(tx, set.domainId, prev.customerId);
+    }
     if (p.linkedJobId !== undefined) {
       set.linkedJobId = emptyToNull(p.linkedJobId);
-      if (set.linkedJobId) {
-        assertLinkable(tx, set.linkedJobId, { customerId: prev.customerId, workspace: prev.workspace, selfId: id });
-      }
-    }
-    if (rd) {
-      if (p.priorityData !== undefined) set.priorityData = emptyToNull(p.priorityData);
-      if (p.destinationMedia !== undefined) set.destinationMedia = emptyToNull(p.destinationMedia);
-      if (p.secret !== undefined) {
-        set.secretEnc = p.secret ? encryptSecret(p.secret, getSecretsKey(), id) : null;
-      }
+      if (set.linkedJobId) assertLinkable(tx, set.linkedJobId, { customerId: prev.customerId, selfId: id });
     }
     const row = tx.update(job).set(set).where(eq(job.id, id)).returning().get();
-    if (!row) throw new Error("Pratica non trovata");
+    if (!row) throw new Error("Progetto non trovato");
     const routing =
       (p.urgency !== undefined && p.urgency !== prev.urgency) ||
-      (p.category !== undefined && emptyToNull(p.category) !== prev.category);
+      (p.category !== undefined && p.category !== prev.category);
     const added = routing ? recomputeAssignees(tx, id, { fallbackToAll: false }) : [];
-    const types = jobDeviceTypes(tx, id);
     const cust = tx.select().from(customer).where(eq(customer.id, row.customerId)).get();
-    return { row, added, types, customerName: cust?.name ?? "" };
+    return { row, added, customerName: cust?.name ?? "" };
   });
-  fireNotify(deps, assignmentNotice(out.row, out.types, out.customerName, out.added));
+  fireNotify(deps, assignmentNotice(out.row, out.customerName, out.added));
   return { job: out.row, addedAssigneeIds: out.added };
+}
+
+/** Label of a project's type ("Sito vetrina"), or "" when none. */
+export function jobTypeLabel(j: { workspace: Workspace; category: string | null }): string {
+  return j.category ? projectTypeLabel(j.workspace, j.category) : "";
 }

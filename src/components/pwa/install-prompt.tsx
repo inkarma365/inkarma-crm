@@ -90,17 +90,17 @@ export function InstallPrompt() {
     <>
       {mode !== "none" && (
         <section
-          aria-label="Installa Dataflow"
+          aria-label="Installa inKarma"
           className="fixed inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg md:inset-x-auto md:right-6 md:bottom-6 md:w-96"
         >
           <div className="flex items-start gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element -- static icon, images are unoptimized anyway */}
             <img src="/icons/192.png" alt="" width={40} height={40} className="size-10 shrink-0 rounded-lg" />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">Installa Dataflow</p>
+              <p className="text-sm font-semibold">Installa inKarma</p>
               <p className="mt-0.5 text-sm text-muted-foreground">
                 {mode === "prompt"
-                  ? "Aprila dalla schermata Home a schermo intero e ricevi le notifiche delle pratiche."
+                  ? "Aprila dalla schermata Home a schermo intero e ricevi le notifiche dei progetti."
                   : "Aggiungila alla schermata Home: su iPhone serve anche per ricevere le notifiche."}
               </p>
             </div>
@@ -124,7 +124,7 @@ export function InstallPrompt() {
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent side="bottom" showCloseButton={false} className="mx-auto max-w-lg rounded-t-2xl pb-[env(safe-area-inset-bottom)]">
           <SheetHeader>
-            <SheetTitle className="text-base font-semibold">Installa Dataflow su iPhone</SheetTitle>
+            <SheetTitle className="text-base font-semibold">Installa inKarma su iPhone</SheetTitle>
             <SheetDescription>
               Su iPhone e iPad le notifiche arrivano solo all&apos;app aggiunta alla schermata Home (iOS 16.4 o
               successivo). Bastano tre passaggi in Safari:
@@ -148,7 +148,7 @@ export function InstallPrompt() {
             <li className="flex items-center gap-3">
               <Step n={3} />
               <span>
-                Apri Dataflow dall&apos;icona nella schermata Home e attiva le notifiche da <strong>Profilo</strong>.
+                Apri inKarma dall&apos;icona nella schermata Home e attiva le notifiche da <strong>Profilo</strong>.
               </span>
             </li>
           </ol>

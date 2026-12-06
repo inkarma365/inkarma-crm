@@ -1,0 +1,53 @@
+// Contract of the file module (docs/domini-servizi/DESIGN-FILE.md §4). Owned by the orchestrator:
+// F1 implements the drivers, F2 the shares, F3 the UI. Change only with the orchestrator.
+import type { Readable } from "node:stream";
+import type { StorageId } from "@/db/schema";
+
+export type { StorageId };
+
+export const STORAGE_LABELS: Record<StorageId, string> = {
+  locale: "Disco del server",
+  hetzner: "Hetzner Storage Box",
+};
+
+/** A file or folder. `path`: normalized relative POSIX path ("" = root, never "/" or ".."). */
+export type DriveEntry = {
+  name: string;
+  path: string;
+  type: "file" | "dir";
+  /** Bytes (files); null for folders or when unknown. */
+  size: number | null;
+  modifiedAt: Date | null;
+  /** Guessed from the extension (files); null for folders. */
+  mime: string | null;
+};
+
+export type ByteRange = { start: number; end: number }; // inclusive, like HTTP Range
+
+export type SpaceInfo = { usedBytes: number | null; freeBytes: number | null };
+
+/**
+ * One storage. Every path argument is a normalized relative path (normalizeDrivePath): drivers
+ * re-check it and never touch anything outside their root. Errors meant for the user are
+ * UserError (Italian); "not found" is DriveNotFoundError.
+ */
+export interface StorageDriver {
+  readonly id: StorageId;
+  readonly label: string;
+  /** Cheap reachability check for the UI ("Hetzner non raggiungibile: …"). */
+  check(): Promise<{ ok: true } | { ok: false; error: string }>;
+  list(path: string): Promise<DriveEntry[]>;
+  stat(path: string): Promise<DriveEntry | null>;
+  read(path: string, range?: ByteRange): Promise<Readable>;
+  /** Creates or replaces a file; parent folders must exist (mkdir first). */
+  write(path: string, body: Readable, size?: number): Promise<void>;
+  /** Recursive; no error if it exists. */
+  mkdir(path: string): Promise<void>;
+  /** Rename / move; fails with UserError if `to` exists. */
+  move(from: string, to: string): Promise<void>;
+  /** File or folder (recursive); no error if missing. */
+  remove(path: string): Promise<void>;
+  /** Every file under a folder (recursive), for zips; a file path yields itself. */
+  walk(path: string): AsyncIterable<DriveEntry>;
+  space(): Promise<SpaceInfo>;
+}

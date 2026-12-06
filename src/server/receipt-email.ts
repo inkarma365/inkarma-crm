@@ -4,15 +4,19 @@ import { renderReceipt } from "@/pdf/receipt";
 import { requirePublicBaseUrl, type Deps } from "@/server/deps";
 import { UserError } from "@/server/errors";
 import { SMTP_MISSING } from "@/server/mailer";
+import { brandFromSettings } from "@/server/email/brand";
+import { receiptEmail } from "@/server/email/content";
+import { sendCustomerEmail } from "@/server/email/send";
 import { addNote } from "@/server/notes";
+import { getSettings } from "@/server/settings";
 import { jobMessageContext } from "@/server/status";
 
 export { NO_EMAIL };
-export const RECEIPT_SEND_FAILED = "Invio della ricevuta non riuscito: riprova tra poco o consegnala stampata";
+export const RECEIPT_SEND_FAILED = "Invio della scheda progetto non riuscito: riprova tra poco o consegnala stampata";
 
 /**
- * Emails the customer copy of the receipt (`<code>-ricevuta.pdf`) and records an internal note
- * "Ricevuta inviata via email a <email>". Nothing is recorded when the send fails.
+ * Emails the project sheet (`<code>-scheda-progetto.pdf`) and records an internal note
+ * "Scheda progetto inviata via email a <email>". Nothing is recorded when the send fails.
  */
 export async function sendReceiptEmail(
   db: Db,
@@ -20,7 +24,7 @@ export async function sendReceiptEmail(
   deps: Deps,
 ): Promise<{ email: string }> {
   const ctx = jobMessageContext(db, input.jobId, deps.baseUrl);
-  if (!ctx) throw new UserError("Pratica non trovata");
+  if (!ctx) throw new UserError("Progetto non trovato");
   const email = ctx.customer.email?.trim();
   if (!email) throw new UserError(NO_EMAIL);
   const { vars } = ctx;
@@ -28,21 +32,16 @@ export async function sendReceiptEmail(
 
   const pdf = await renderReceipt(db, input.jobId, { copies: "cliente", baseUrl: deps.baseUrl });
   try {
-    await deps.mailer.send({
+    await sendCustomerEmail(deps, {
       to: email,
-      subject: `Ricevuta di presa in carico — pratica ${vars.codice}`,
-      text:
-        `Gentile ${vars.cliente},\n\n` +
-        `in allegato la ricevuta di presa in carico del suo ${vars.dispositivo} (pratica ${vars.codice}), ` +
-        `con le condizioni di servizio.\n\n` +
-        `Può seguire lo stato della pratica in qualsiasi momento qui: ${vars.link}\n\n` +
-        `Un cordiale saluto,\n${vars.azienda}`,
+      ...receiptEmail(vars),
+      brand: brandFromSettings(getSettings(db)),
       attachments: [{ filename: receiptFilename(vars.codice), content: pdf }],
     });
   } catch (e) {
     console.error("[sendReceiptEmail]", e);
     throw new UserError(e instanceof Error && e.message === SMTP_MISSING ? SMTP_MISSING : RECEIPT_SEND_FAILED);
   }
-  addNote(db, { jobId: input.jobId, authorId: input.byUserId, body: `Ricevuta inviata via email a ${email}` }, deps.now());
+  addNote(db, { jobId: input.jobId, authorId: input.byUserId, body: `Scheda progetto inviata via email a ${email}` }, deps.now());
   return { email };
 }

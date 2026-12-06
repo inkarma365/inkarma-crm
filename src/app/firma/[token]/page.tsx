@@ -20,7 +20,7 @@ const load = cache((token: string) => loadSignPage(getDb(), token, new Date()));
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const p = load((await params).token);
   return {
-    title: p.state === "not_found" ? "Link non valido" : `Firma ricevuta ${p.code} · ${p.company.name}`,
+    title: p.state === "not_found" ? "Link non valido" : `Firma scheda progetto ${p.code} · ${p.company.name}`,
     robots: { index: false, follow: false },
     referrer: "no-referrer",
   };
@@ -62,11 +62,10 @@ function StateCard({ icon: Icon, title, children }: { icon: typeof Clock; title:
 }
 
 /**
- * Remote signature of the intake receipt (public: no session; the unguessable token is the
- * access). Shows only what the global constraint allows on public pages: code, workspace, device
- * type and brand/model, dates and company data, plus the workspace conditions, the declaration,
- * the name and the pad. Never: serials or DF- codes, capacity, password/secret, notes, problem
- * description, customer contacts, operator names.
+ * Remote signature of the project sheet (public: no session; the unguessable token is the
+ * access). Shows only what the global constraint allows on public pages: code, work line, project
+ * title and type, dates and company data, plus the line's conditions, the declaration, the name and
+ * the pad. Never: notes, the brief, customer contacts, operator names.
  * Not indexed; no referrer is sent (next.config headers + metadata).
  */
 export default async function SignPageRoute({ params }: Props) {
@@ -77,8 +76,8 @@ export default async function SignPageRoute({ params }: Props) {
   if (page.state === "used") {
     return (
       <Frame page={page}>
-        <StateCard icon={CircleCheck} title="Ricevuta già firmata">
-          La ricevuta della pratica <span className="font-mono font-medium text-foreground">{page.code}</span> è stata firmata il{" "}
+        <StateCard icon={CircleCheck} title="Scheda progetto già firmata">
+          La scheda del progetto <span className="font-mono font-medium text-foreground">{page.code}</span> è stata firmata il{" "}
           {formatWhen(page.signedAt)}. Non serve fare altro.
         </StateCard>
       </Frame>
@@ -88,8 +87,8 @@ export default async function SignPageRoute({ params }: Props) {
     return (
       <Frame page={page}>
         <StateCard icon={Clock} title="Link scaduto">
-          Il link per firmare la ricevuta della pratica <span className="font-mono font-medium text-foreground">{page.code}</span> è
-          scaduto il {formatDate(page.expiredAt)}. Contattaci per riceverne uno nuovo.
+          Il link per firmare la scheda del progetto <span className="font-mono font-medium text-foreground">{page.code}</span> è
+          scaduto il {formatDate(page.expiredAt)}. Ci contatti per riceverne uno nuovo.
         </StateCard>
       </Frame>
     );
@@ -100,23 +99,20 @@ export default async function SignPageRoute({ params }: Props) {
       <section aria-labelledby="sign-title" className={card}>
         <WorkspaceLine page={page} />
         <h1 id="sign-title" className="mt-3">
-          <span className="block text-sm text-muted-foreground">Firma della ricevuta di presa in carico</span>
-          <span className="mt-0.5 block font-mono text-2xl font-semibold tracking-tight sm:text-3xl">{page.code}</span>
+          <span className="block text-sm text-muted-foreground">Firma della scheda progetto</span>
+          <span className="mt-0.5 block text-2xl font-semibold tracking-tight break-words sm:text-3xl">{page.title}</span>
+          <span className="mt-1 block font-mono text-sm text-muted-foreground">{page.code}</span>
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-pretty">
-          Leggi le condizioni di servizio e firma qui sotto. Il link è valido fino al {formatDate(page.expiresAt)}.
+          Legga le condizioni di servizio e firmi qui sotto. Il link è valido fino al {formatDate(page.expiresAt)}.
         </p>
         <dl className="mt-5 grid gap-4 border-t pt-4 text-sm sm:grid-cols-[1fr_auto]">
           <div className="min-w-0">
-            <dt className="text-muted-foreground">{page.devices.length > 1 ? "Dispositivi" : "Dispositivo"}</dt>
-            {page.devices.map((d, i) => (
-              <dd key={i} className="mt-1.5 font-medium break-words">
-                {[d.type, d.brand, d.model].filter(Boolean).join(" ")}
-              </dd>
-            ))}
+            <dt className="text-muted-foreground">Tipo di progetto</dt>
+            <dd className="mt-1.5 font-medium break-words">{page.typeLabel || "—"}</dd>
           </div>
           <div>
-            <dt className="text-muted-foreground">Presa in carico</dt>
+            <dt className="text-muted-foreground">Aperto il</dt>
             <dd className="mt-1.5 font-medium tabular-nums">{formatDate(page.createdAt)}</dd>
           </div>
         </dl>

@@ -1,33 +1,35 @@
 import { addressPartsSchema, type AddressParts } from "./address";
-import { DEVICE_TYPES, type Workspace } from "./catalog";
-import { isNoSerial, normalizeSerial } from "./serial";
+import { isProjectType, type Workspace } from "./catalog";
+import { projectHref } from "./paths";
+import { isDateKey } from "./rome-time";
 
-/** Pure state, validation and (de)serialization for the "Nuova presa in carico" form. */
+/** Pure state, validation and (de)serialization for the "Nuovo progetto" form. */
 
 export type Urgency = "standard" | "priorita" | "emergenza";
-export type IntakeMode = "banco" | "corriere";
 export type IntakeAfter = "open" | "print" | "sign";
-/** Field path ("customerId", "devices.0.serial", …) → Italian message. */
+/** Field path ("customerId", "title", …) → Italian message. */
 export type FieldErrors = Record<string, string>;
 
+/** Keys are stored; labels are what people read (Normale / Alta / Urgente). */
 export const URGENCY_OPTIONS: { key: Urgency; label: string }[] = [
-  { key: "standard", label: "Standard" },
-  { key: "priorita", label: "Priorità" },
-  { key: "emergenza", label: "Emergenza" },
-];
-export const INTAKE_MODE_OPTIONS: { key: IntakeMode; label: string }[] = [
-  { key: "banco", label: "Banco" },
-  { key: "corriere", label: "Corriere" },
+  { key: "standard", label: "Normale" },
+  { key: "priorita", label: "Alta" },
+  { key: "emergenza", label: "Urgente" },
 ];
 
-export const NO_SERIAL = "0000";
+export const TITLE_MAX = 120;
+export const DESCRIPTION_MIN = 3;
+export const DESCRIPTION_MAX = 5000;
+
 export const MSG = {
   customer: "Seleziona o crea un cliente",
-  deviceType: "Scegli il tipo di dispositivo",
-  serial: "Il seriale è obbligatorio",
-  serialRepeated: "Seriale duplicato nella stessa pratica",
-  duplicateChoice: "Indica se è lo stesso dispositivo o un altro",
-  description: "Descrivi il problema (almeno 3 caratteri)",
+  title: "Scrivi il nome del progetto",
+  titleLong: `Il nome del progetto può avere al massimo ${TITLE_MAX} caratteri`,
+  projectType: "Scegli il tipo di progetto",
+  description: `Descrivi il brief (almeno ${DESCRIPTION_MIN} caratteri)`,
+  deadline: "Data di consegna non valida",
+  domainOtherCustomer: "Il dominio non appartiene a questo cliente",
+  domainMissing: "Dominio non trovato",
 } as const;
 
 /** What the client needs to show a customer (search results, selected chip). */
@@ -44,57 +46,29 @@ export type CustomerOption = {
   addressText: string | null;
 };
 
-/** A job the RE intake can link to ("Collega a pratica di recupero"). */
-export type LinkableJob = { id: string; code: string; createdAt: string; status: string; devices: string };
+/** A project the new one can be linked to ("Progetto collegato"): another project of the same customer. */
+export type LinkableJob = { id: string; code: string; title: string; createdAt: string; status: string };
 
-/** JSON-safe version of `checkSerial` for the browser (route + action). */
-export type SerialCandidate = {
-  device: { id: string; type: string; brand: string | null; model: string | null; serial: string };
-  jobs: { id: string; code: string; createdAt: string; status: string }[];
-};
-export type SerialCheckDto = {
-  normalized: string;
-  noSerial: boolean;
-  existing: SerialCandidate | null;
-  printedMatches: SerialCandidate[];
-};
-
-export function serialCandidates(c: SerialCheckDto | null | undefined): SerialCandidate[] {
-  if (!c) return [];
-  return [...(c.existing ? [c.existing] : []), ...c.printedMatches];
-}
-
-export type DraftDevice = {
-  /** Stable React key; not sent to the server. */
-  key: string;
-  serial: string;
-  brand: string;
-  model: string;
-  capacity: string;
-  sameAsDeviceId?: string;
-  differentDevice?: boolean;
-};
+/** A domain of the customer a project can be about (`domainId`). */
+export type DomainOption = { id: string; name: string };
 
 export type IntakeDraft = {
-  /** Client id of this intake (uuid), sent with the submit so a retried save never creates a second job. */
+  /** Client id of this intake (uuid), sent with the submit so a retried save never creates a second project. */
   intakeId: string;
   workspace: Workspace;
   customer: CustomerOption | null;
-  /** One device type per intake; "" until chosen. */
-  deviceType: string;
-  devices: DraftDevice[];
-  symptoms: string[];
+  title: string;
+  /** Project type key (`PROJECT_TYPES[workspace]`); "" until chosen. */
+  projectType: string;
+  /** The brief. */
   description: string;
-  accessories: string;
-  visualCondition: string;
-  priorityData: string;
-  /** RD password / encryption. Never persisted in the draft. */
-  secret: string;
-  destinationMedia: string;
   urgency: Urgency;
-  intakeMode: IntakeMode;
-  tracking: string;
+  /** Expected delivery `YYYY-MM-DD`; "" = none. */
+  deadline: string;
+  domain: DomainOption | null;
   linkedJob: { id: string; code: string } | null;
+  /** Explicit assignees (user ids); empty = the assignment rules decide. */
+  assigneeIds: string[];
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -111,73 +85,42 @@ export function newIntakeId(): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
 }
 
-let keySeq = 0;
-export function newDevice(): DraftDevice {
-  keySeq += 1;
-  return { key: `d${Date.now().toString(36)}${keySeq}`, serial: "", brand: "", model: "", capacity: "" };
-}
-
 export function emptyDraft(
   workspace: Workspace,
-  prefill: Partial<Pick<IntakeDraft, "customer" | "linkedJob" | "deviceType">> = {},
+  prefill: Partial<Pick<IntakeDraft, "customer" | "linkedJob" | "projectType" | "domain">> = {},
 ): IntakeDraft {
   return {
     intakeId: newIntakeId(),
     workspace,
     customer: prefill.customer ?? null,
-    deviceType: prefill.deviceType ?? "",
-    devices: [newDevice()],
-    symptoms: [],
+    title: "",
+    projectType: prefill.projectType ?? "",
     description: "",
-    accessories: "",
-    visualCondition: "",
-    priorityData: "",
-    secret: "",
-    destinationMedia: "",
     urgency: "standard",
-    intakeMode: "banco",
-    tracking: "",
+    deadline: "",
+    domain: prefill.domain ?? null,
     linkedJob: prefill.linkedJob ?? null,
+    assigneeIds: [],
   };
 }
 
-export function isMultiDisk(ws: Workspace, type: string): boolean {
-  return !!DEVICE_TYPES[ws].find((t) => t.key === type)?.multiDisk;
-}
-
-/** Only PCB repairs can be linked to a recovery job. */
-export function canLinkRecovery(ws: Workspace, type: string): boolean {
-  return ws === "re" && type === "pcb_hdd_ssd";
-}
-
-/** Capacity matters for storage; hidden for consoles, boards, phones in RE. */
-export function showsCapacity(ws: Workspace, type: string): boolean {
-  return ws === "rd" || type === "pcb_hdd_ssd";
-}
-
-/** Rows actually part of the intake: all disks for multi-disk types, else the first. */
-export function visibleDevices(d: IntakeDraft): DraftDevice[] {
-  return isMultiDisk(d.workspace, d.deviceType) ? d.devices : d.devices.slice(0, 1);
+/** A valid deadline: a real calendar day `YYYY-MM-DD` between 2000 and 2099. */
+export function isDeadline(v: unknown): v is string {
+  return isDateKey(v) && v >= "2000-01-01" && v <= "2099-12-31";
 }
 
 /** Nothing worth keeping (used to skip saving / offering a draft). */
 export function isDraftEmpty(d: IntakeDraft): boolean {
-  const text = [d.description, d.accessories, d.visualCondition, d.priorityData, d.destinationMedia, d.tracking];
-  return (
-    !d.customer &&
-    !d.deviceType &&
-    d.symptoms.length === 0 &&
-    text.every((t) => !t.trim()) &&
-    d.devices.every((x) => !x.serial.trim() && !x.brand.trim() && !x.model.trim() && !x.capacity.trim())
-  );
+  return !d.customer && !d.projectType && !d.title.trim() && !d.description.trim() && !d.deadline && !d.domain && !d.linkedJob && d.assigneeIds.length === 0;
 }
 
-export const DRAFT_VERSION = 1;
+/** Version 2: the repair-shop drafts (v1: devices, serials, symptoms…) are discarded, not migrated. */
+export const DRAFT_VERSION = 2;
 const DRAFT_PREFIX = "intake-draft-";
-/** Per workspace and per user, so drafts never leak between operators sharing a browser. */
+/** Per work line and per user, so drafts never leak between operators sharing a browser. */
 export const draftKey = (ws: Workspace, userId: string) => `${DRAFT_PREFIX}${ws}:${userId}`;
 
-/** Removes every intake draft (all workspaces, all users); called at sign-out. */
+/** Removes every intake draft (all work lines, all users); called at sign-out. */
 export function clearIntakeDrafts(storage: Pick<Storage, "length" | "key" | "removeItem">): void {
   const keys: string[] = [];
   for (let i = 0; i < storage.length; i++) {
@@ -187,15 +130,13 @@ export function clearIntakeDrafts(storage: Pick<Storage, "length" | "key" | "rem
   for (const k of keys) storage.removeItem(k);
 }
 
-/** JSON for localStorage. The RD password is stripped. */
+/** JSON for localStorage. */
 export function serializeDraft(d: IntakeDraft, savedAt: Date, o: { ignoredOnce?: boolean } = {}): string {
-  const { secret: _secret, ...rest } = d;
-  void _secret;
   return JSON.stringify({
     v: DRAFT_VERSION,
     savedAt: savedAt.toISOString(),
     ...(o.ignoredOnce ? { ignoredOnce: true } : {}),
-    draft: rest,
+    draft: d,
   });
 }
 
@@ -212,7 +153,7 @@ function draftAddress(v: unknown): AddressParts | null {
 }
 const str = (v: unknown) => (isStr(v) ? v : "");
 
-/** Parses a stored draft; null when missing, corrupt, too new or for another workspace. */
+/** Parses a stored draft; null when missing, corrupt, of another version or for another work line. */
 export function parseDraft(raw: string | null, ws: Workspace): StoredDraft | null {
   if (!raw) return null;
   let data: unknown;
@@ -230,22 +171,9 @@ export function parseDraft(raw: string | null, ws: Workspace): StoredDraft | nul
   };
   if (v !== DRAFT_VERSION || !draft || typeof draft !== "object" || draft.workspace !== ws) return null;
   const base = emptyDraft(ws);
-  const types = DEVICE_TYPES[ws].map((t) => t.key);
-  const devices = Array.isArray(draft.devices)
-    ? (draft.devices as Record<string, unknown>[])
-        .filter((x) => x && typeof x === "object")
-        .map((x) => ({
-          ...newDevice(),
-          serial: str(x.serial),
-          brand: str(x.brand),
-          model: str(x.model),
-          capacity: str(x.capacity),
-          ...(isStr(x.sameAsDeviceId) ? { sameAsDeviceId: x.sameAsDeviceId } : {}),
-          ...(x.differentDevice === true ? { differentDevice: true } : {}),
-        }))
-    : [];
   const c = draft.customer as Record<string, unknown> | null | undefined;
   const lj = draft.linkedJob as Record<string, unknown> | null | undefined;
+  const dm = draft.domain as Record<string, unknown> | null | undefined;
   const result: IntakeDraft = {
     ...base,
     intakeId: isIntakeId(draft.intakeId) ? draft.intakeId : base.intakeId,
@@ -262,43 +190,29 @@ export function parseDraft(raw: string | null, ws: Workspace): StoredDraft | nul
             addressText: isStr(c.addressText) && c.addressText ? c.addressText : null,
           }
         : null,
-    deviceType: isStr(draft.deviceType) && types.includes(draft.deviceType) ? draft.deviceType : "",
-    devices: devices.length ? devices : base.devices,
-    symptoms: Array.isArray(draft.symptoms) ? draft.symptoms.filter(isStr) : [],
+    title: str(draft.title),
+    projectType: isStr(draft.projectType) && isProjectType(ws, draft.projectType) ? draft.projectType : "",
     description: str(draft.description),
-    accessories: str(draft.accessories),
-    visualCondition: str(draft.visualCondition),
-    priorityData: str(draft.priorityData),
-    destinationMedia: str(draft.destinationMedia),
     urgency: URGENCY_OPTIONS.some((u) => u.key === draft.urgency) ? (draft.urgency as Urgency) : "standard",
-    intakeMode: draft.intakeMode === "corriere" ? "corriere" : "banco",
-    tracking: str(draft.tracking),
+    deadline: isDeadline(draft.deadline) ? draft.deadline : "",
+    domain: dm && isStr(dm.id) && isStr(dm.name) ? { id: dm.id, name: dm.name } : null,
     linkedJob: lj && isStr(lj.id) && isStr(lj.code) ? { id: lj.id, code: lj.code } : null,
+    assigneeIds: Array.isArray(draft.assigneeIds) ? draft.assigneeIds.filter(isStr) : [],
   };
   const at = isStr(savedAt) ? new Date(savedAt) : new Date(NaN);
   return { draft: result, savedAt: Number.isNaN(at.getTime()) ? new Date(0) : at, ignoredOnce: ignoredOnce === true };
 }
 
-/**
- * Client-side checks with the same Italian messages the server uses.
- * `pendingChoice` = device indexes whose serial matched an archived device
- * and still need "È lo stesso dispositivo" / "È un altro dispositivo".
- */
-export function validateDraft(d: IntakeDraft, pendingChoice: number[] = []): FieldErrors {
+/** Client-side checks with the same Italian messages the server uses. */
+export function validateDraft(d: IntakeDraft): FieldErrors {
   const e: FieldErrors = {};
   if (!d.customer) e.customerId = MSG.customer;
-  if (!d.deviceType) e.deviceType = MSG.deviceType;
-  const seen = new Set<string>();
-  visibleDevices(d).forEach((dev, i) => {
-    const n = normalizeSerial(dev.serial);
-    if (!n) e[`devices.${i}.serial`] = MSG.serial;
-    else if (!isNoSerial(n)) {
-      if (seen.has(n)) e[`devices.${i}.serial`] = MSG.serialRepeated;
-      seen.add(n);
-    }
-    if (!e[`devices.${i}.serial`] && pendingChoice.includes(i)) e[`devices.${i}.serial`] = MSG.duplicateChoice;
-  });
-  if (d.description.trim().length < 3) e.description = MSG.description;
+  const title = d.title.trim();
+  if (!title) e.title = MSG.title;
+  else if (title.length > TITLE_MAX) e.title = MSG.titleLong;
+  if (!d.projectType || !isProjectType(d.workspace, d.projectType)) e.projectType = MSG.projectType;
+  if (d.description.trim().length < DESCRIPTION_MIN) e.description = MSG.description;
+  if (d.deadline && !isDeadline(d.deadline)) e.deadline = MSG.deadline;
   return e;
 }
 
@@ -306,59 +220,29 @@ export function validateDraft(d: IntakeDraft, pendingChoice: number[] = []): Fie
 export type IntakePayload = {
   workspace: Workspace;
   customerId: string;
-  devices: {
-    type: string;
-    serial: string;
-    brand?: string;
-    model?: string;
-    capacity?: string;
-    sameAsDeviceId?: string;
-    differentDevice?: boolean;
-    position?: number;
-  }[];
-  symptoms: string[];
+  title: string;
+  projectType: string;
   description: string;
-  priorityData?: string;
-  secret?: string;
-  destinationMedia?: string;
-  accessories?: string;
-  visualCondition?: string;
-  intakeMode: IntakeMode;
-  tracking?: string;
   urgency: Urgency;
+  deadline?: string;
+  domainId?: string;
   linkedJobId?: string;
+  assigneeIds?: string[];
 };
-
-const opt = (s: string) => (s.trim() ? s.trim() : undefined);
 
 /** Payload for `createJobAction`. */
 export function draftToPayload(d: IntakeDraft): IntakePayload {
-  const rd = d.workspace === "rd";
-  const capacity = showsCapacity(d.workspace, d.deviceType);
   return {
     workspace: d.workspace,
     customerId: d.customer?.id ?? "",
-    devices: visibleDevices(d).map((x, i) => ({
-      type: d.deviceType,
-      serial: x.serial.trim(),
-      brand: opt(x.brand),
-      model: opt(x.model),
-      capacity: capacity ? opt(x.capacity) : undefined,
-      ...(x.sameAsDeviceId ? { sameAsDeviceId: x.sameAsDeviceId } : {}),
-      ...(x.differentDevice ? { differentDevice: true } : {}),
-      position: i + 1,
-    })),
-    symptoms: d.symptoms,
+    title: d.title.trim(),
+    projectType: d.projectType,
     description: d.description.trim(),
-    priorityData: rd ? opt(d.priorityData) : undefined,
-    secret: rd ? opt(d.secret) : undefined,
-    destinationMedia: rd ? opt(d.destinationMedia) : undefined,
-    accessories: opt(d.accessories),
-    visualCondition: opt(d.visualCondition),
-    intakeMode: d.intakeMode,
-    tracking: d.intakeMode === "corriere" ? opt(d.tracking) : undefined,
     urgency: d.urgency,
-    linkedJobId: canLinkRecovery(d.workspace, d.deviceType) ? d.linkedJob?.id : undefined,
+    ...(d.deadline ? { deadline: d.deadline } : {}),
+    ...(d.domain ? { domainId: d.domain.id } : {}),
+    ...(d.linkedJob ? { linkedJobId: d.linkedJob.id } : {}),
+    ...(d.assigneeIds.length ? { assigneeIds: d.assigneeIds } : {}),
   };
 }
 
@@ -374,14 +258,6 @@ export function fieldErrorsFromIssues(issues: { path: readonly PropertyKey[]; me
 
 /** Where to go after a successful save. */
 export function intakeTarget(jobId: string, after: IntakeAfter): string {
-  const base = `/pratiche/${jobId}`;
+  const base = projectHref(jobId);
   return after === "print" ? `${base}?stampa=1` : after === "sign" ? `${base}?firma=1` : base;
-}
-
-/** "Disco 2" label for multi-disk rows. */
-export const diskLabel = (i: number) => `Disco ${i + 1}`;
-
-/** Label of a device type from either workspace (falls back to the key). */
-export function deviceTypeLabel(type: string): string {
-  return [...DEVICE_TYPES.rd, ...DEVICE_TYPES.re].find((t) => t.key === type)?.label ?? type;
 }

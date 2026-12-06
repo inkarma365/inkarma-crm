@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { formatDateTime } from "@/lib/format";
 import { photoThumbnail, resizePhoto } from "@/lib/image-resize";
-import { uploadPhotoAction } from "@/app/(app)/pratiche/[id]/actions";
+import { uploadPhotoAction } from "@/app/(app)/progetti/[id]/actions";
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const DIRECT_MIMES = ["image/webp", "image/jpeg", "image/png"];
@@ -18,7 +18,7 @@ type Photo = { id: string; createdAt: Date | string };
 
 /** Turns a picked file into an uploadable blob, or an Italian error message. */
 async function prepare(file: File): Promise<Blob | string> {
-  if (!file.type.startsWith("image/") && file.type !== "") return `«${file.name}»: formato non supportato (serve una foto)`;
+  if (!file.type.startsWith("image/") && file.type !== "") return `«${file.name}»: formato non supportato (serve un'immagine)`;
   try {
     const out = await resizePhoto(file);
     return out.size > MAX_BYTES ? `«${file.name}»: file troppo grande (massimo 8 MB)` : out;
@@ -71,9 +71,9 @@ export function PhotosCard({ jobId, code, photos }: { jobId: string; code: strin
   };
 
   return (
-    <section aria-label="Foto" className="space-y-3" data-hydrated={hydrated}>
+    <section aria-label="Allegati" className="space-y-3" data-hydrated={hydrated}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">Foto</h2>
+        <h2 className="font-semibold">Allegati</h2>
         <div className="flex gap-2">
           <Button
             type="button"
@@ -93,7 +93,7 @@ export function PhotosCard({ jobId, code, photos }: { jobId: string; code: strin
             onClick={() => cameraRef.current?.click()}
           >
             {pending > 0 ? <Loader2 className="animate-spin" aria-hidden /> : <Camera aria-hidden />}
-            {pending > 0 ? "Caricamento…" : "Aggiungi foto"}
+            {pending > 0 ? "Caricamento…" : "Aggiungi immagine"}
           </Button>
         </div>
         <input
@@ -119,7 +119,7 @@ export function PhotosCard({ jobId, code, photos }: { jobId: string; code: strin
         />
       </div>
       {photos.length === 0 && pending === 0 ? (
-        <p className="text-sm text-muted-foreground">Nessuna foto. Fotografa il dispositivo all&apos;arrivo e durante il lavoro.</p>
+        <p className="text-sm text-muted-foreground">Nessun allegato. Aggiungi screenshot, bozze o immagini di riferimento.</p>
       ) : (
         <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-5">
           {photos.map((p, i) => (
@@ -128,12 +128,12 @@ export function PhotosCard({ jobId, code, photos }: { jobId: string; code: strin
                 type="button"
                 className="block aspect-square w-full overflow-hidden rounded-md border bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                 onClick={() => setOpen(i)}
-                aria-label={`Apri foto ${i + 1}`}
+                aria-label={`Apri allegato ${i + 1}`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- authenticated stream, no optimizer */}
                 <img
                   src={`/api/files/${p.id}?v=thumb`}
-                  alt={`Foto ${i + 1} del ${formatDateTime(p.createdAt)}`}
+                  alt={`Allegato ${i + 1} del ${formatDateTime(p.createdAt)}`}
                   width={360}
                   height={360}
                   loading="lazy"
@@ -153,13 +153,13 @@ export function PhotosCard({ jobId, code, photos }: { jobId: string; code: strin
       <Dialog open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
         {/* pt-12: room for the 44 px close button on phones */}
         <DialogContent className="max-w-[calc(100vw-1rem)] p-2 pt-12 sm:max-w-3xl md:pt-2">
-          <DialogTitle className="sr-only">{open === null ? "Foto" : `Foto ${open + 1} della pratica ${code}`}</DialogTitle>
+          <DialogTitle className="sr-only">{open === null ? "Allegato" : `Allegato ${open + 1} del progetto ${code}`}</DialogTitle>
           <DialogDescription className="sr-only">{current ? formatDateTime(current.createdAt) : ""}</DialogDescription>
           {current && open !== null && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={`/api/files/${current.id}`}
-              alt={`Foto ${open + 1} della pratica ${code}`}
+              alt={`Allegato ${open + 1} del progetto ${code}`}
               className="max-h-[80dvh] w-full rounded-md object-contain"
             />
           )}

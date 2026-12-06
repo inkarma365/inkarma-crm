@@ -15,6 +15,7 @@ import {
   type CalWs,
 } from "@/domain/calendar";
 import { addDaysKey, monthStartKey, romeTime } from "@/domain/rome-time";
+import { WORKSPACES } from "@/domain/catalog";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
@@ -31,8 +32,8 @@ const NAV_LABEL: Record<CalView, [string, string]> = {
   agenda: ["Giorni precedenti", "Giorni successivi"],
 };
 const WS_CHIPS = [
-  { key: "rd", label: "RD", dot: "bg-ws-rd" },
-  { key: "re", label: "RE", dot: "bg-ws-re" },
+  { key: "web", label: WORKSPACES.web.prefix, dot: "bg-ws-web" },
+  { key: "mkt", label: WORKSPACES.mkt.prefix, dot: "bg-ws-mkt" },
 ] as const;
 
 type Chip = { href: string; label: string; active: boolean; dot?: string };

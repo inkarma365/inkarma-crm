@@ -15,22 +15,22 @@ async function operator(browser: Browser): Promise<Page> {
 
 async function openJob(op: Page, job: Created) {
   await op.goto(job.url);
-  await expect(op.getByRole("heading", { level: 1, name: job.code })).toBeVisible();
+  await expect(op.getByRole("heading", { level: 1, name: job.title })).toBeVisible();
   await expect(op.locator("[data-hydrated=true]").first()).toBeAttached({ timeout: 30_000 });
 }
 
-/** "Invia preventivo" / "Aggiorna preventivo" from the job page quote card. */
+/** "Invia proposta" / "Aggiorna proposta" from the project page quote card. */
 async function sendQuote(op: Page, job: Created, amount: string, description: string) {
   await openJob(op, job);
-  const card = op.getByRole("region", { name: "Preventivo" });
-  await card.getByRole("button", { name: /^(Invia|Aggiorna) preventivo$/ }).click();
+  const card = op.getByRole("region", { name: "Proposta" });
+  await card.getByRole("button", { name: /^(Invia|Aggiorna) proposta$/ }).click();
   const dialog = op.getByRole("dialog");
   await dialog.getByLabel("Importo").fill(amount);
   await dialog.getByLabel("Descrizione").fill(description);
-  await dialog.getByRole("button", { name: "Invia preventivo" }).click();
+  await dialog.getByRole("button", { name: "Invia proposta" }).click();
   await expect(dialog).toBeHidden();
   await expect(card).toContainText(EURO(amount));
-  await expect(op.getByTestId("job-status")).toHaveText("Preventivo inviato");
+  await expect(op.getByTestId("job-status")).toHaveText("Proposta inviata");
 }
 
 /** The public link, read from the quote email in the outbox (what the customer clicks). */
@@ -57,7 +57,7 @@ async function openPublic(page: Page, link: string) {
   return res!;
 }
 
-async function respond(page: Page, name: string, decision: "Approvo il preventivo" | "Rifiuto") {
+async function respond(page: Page, name: string, decision: "Approvo la proposta" | "Rifiuto") {
   await page.getByLabel("Nome e cognome").fill(name);
   await page.getByRole("button", { name: decision, exact: true }).click();
   const confirm = page.getByRole("alertdialog");
@@ -65,11 +65,11 @@ async function respond(page: Page, name: string, decision: "Approvo il preventiv
   await confirm.getByRole("button", { name: decision === "Rifiuto" ? "Sì, rifiuto" : "Sì, approvo" }).click();
 }
 
-test("public page shows the job without serial, password or contacts", async ({ page, browser }) => {
+test("public page shows the project without contacts or the internal brief", async ({ page, browser }) => {
   test.slow();
   const op = await operator(browser);
   const job = await createJobViaIntake(op);
-  await sendQuote(op, job, "250,00", "Recupero completo dei dati con sostituzione testine");
+  await sendQuote(op, job, "250,00", "Realizzazione del sito con catalogo prodotti e modulo di richiesta");
   const link = await publicLink(job);
 
   const res = await openPublic(page, link);
@@ -77,19 +77,20 @@ test("public page shows the job without serial, password or contacts", async ({ 
   expect(res.headers()["referrer-policy"]).toBe("no-referrer");
   expect(res.headers()["x-robots-tag"]).toContain("noindex");
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(job.title);
   await expect(page.getByRole("heading", { level: 1 })).toContainText(job.code);
-  await expect(page.getByText("HDD")).toBeVisible();
+  await expect(page.getByText("Sito vetrina").first()).toBeVisible();
   await expect(page.getByText(EURO("250,00")).first()).toBeVisible();
-  await expect(page.getByText("Recupero completo dei dati con sostituzione testine")).toBeVisible();
+  await expect(page.getByText("Realizzazione del sito con catalogo prodotti e modulo di richiesta")).toBeVisible();
   // neither the HTML nor the RSC payload carries private data
   const html = await page.content();
-  for (const secret of [job.serial, "pin-4321", job.email, "1234567", "Il disco ticchetta", "Admin Test"]) {
+  for (const secret of [job.email, "1234567", job.brief, "Admin Test"]) {
     expect(html).not.toContain(secret);
   }
 
   const nf = await page.goto(`/s/sconosciuto${uid()}`);
   expect(nf!.status()).toBe(404);
-  await expect(page.getByText("Pratica non trovata")).toBeVisible();
+  await expect(page.getByText("Progetto non trovato")).toBeVisible();
   await op.close();
 });
 
@@ -97,68 +98,68 @@ test("customer approves the quote from the link", async ({ page, browser }) => {
   test.slow();
   const op = await operator(browser);
   const job = await createJobViaIntake(op);
-  await sendQuote(op, job, "250,00", "Recupero completo dei dati");
+  await sendQuote(op, job, "250,00", "Realizzazione completa del sito");
   const link = await publicLink(job);
 
   await openPublic(page, link);
   // a name is required before confirming
-  await page.getByRole("button", { name: "Approvo il preventivo" }).click();
+  await page.getByRole("button", { name: "Approvo la proposta" }).click();
   await expect(page.getByText("Inserisci nome e cognome")).toBeVisible();
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
-  await respond(page, "Mario Rossi", "Approvo il preventivo");
-  await expect(page.getByText("Grazie, abbiamo registrato la tua approvazione")).toBeVisible();
+  await respond(page, "Mario Rossi", "Approvo la proposta");
+  await expect(page.getByText("Grazie, abbiamo registrato la sua approvazione")).toBeVisible();
   await expect(page.getByTestId("public-status")).toHaveText("Approvato");
-  await expect(page.getByRole("button", { name: "Approvo il preventivo" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Approvo la proposta" })).toHaveCount(0);
 
   // the operator sees the outcome and who answered
   await openJob(op, job);
   await expect(op.getByTestId("job-status")).toHaveText("Approvato");
-  const card = op.getByRole("region", { name: "Preventivo" });
+  const card = op.getByRole("region", { name: "Proposta" });
   await expect(card).toContainText("Approvato");
   await expect(card).toContainText("Mario Rossi");
   await expect(card).toContainText("link");
 
   // revising an answered quote warns, then archives the answer in the timeline
-  await card.getByRole("button", { name: "Aggiorna preventivo" }).click();
+  await card.getByRole("button", { name: "Aggiorna proposta" }).click();
   const dialog = op.getByRole("dialog");
-  await expect(dialog.getByTestId("quote-revision-warning")).toContainText("tornerà da «Approvato» a «Preventivo inviato»");
+  await expect(dialog.getByTestId("quote-revision-warning")).toContainText("tornerà da «Approvato» a «Proposta inviata»");
   await expect(dialog.getByTestId("quote-revision-warning")).toContainText("verrà archiviata");
   await dialog.getByLabel("Importo").fill("320,00");
-  await dialog.getByRole("button", { name: "Invia preventivo" }).click();
+  await dialog.getByRole("button", { name: "Invia proposta" }).click();
   await expect(dialog).toBeHidden();
-  await expect(op.getByTestId("job-status")).toHaveText("Preventivo inviato");
+  await expect(op.getByTestId("job-status")).toHaveText("Proposta inviata");
   await expect(op.getByRole("list", { name: "Cronologia" })).toContainText(
     /Risposta al preventivo v1 \(250,00\s€\) archiviata per l'invio della versione 2: approvato da Mario Rossi, via link/,
   );
   await op.close();
 });
 
-test("an answer after the job was cancelled shows that the quote is closed", async ({ page, browser }) => {
+test("an answer after the project was cancelled shows that the proposal is closed", async ({ page, browser }) => {
   test.slow();
   const op = await operator(browser);
   const job = await createJobViaIntake(op);
-  await sendQuote(op, job, "180,00", "Sostituzione PCB");
+  await sendQuote(op, job, "180,00", "Restyling della home page");
   const link = await publicLink(job);
   await openPublic(page, link);
 
-  // meanwhile the operator cancels the job
+  // meanwhile the operator cancels the project
   await openJob(op, job);
-  await op.getByRole("region", { name: "Intestazione pratica" }).getByRole("button", { name: "Cambia stato" }).click();
-  await op.getByRole("menuitem", { name: "Annullato" }).click();
+  await op.getByRole("region", { name: "Intestazione progetto" }).getByRole("button", { name: "Cambia stato" }).click();
+  await op.getByRole("menuitem", { name: "Annullato", exact: true }).click();
   await op.getByRole("alertdialog").getByRole("button", { name: "Conferma" }).click();
   await expect(op.getByTestId("job-status")).toHaveText("Annullato");
 
-  await respond(page, "Mario Rossi", "Approvo il preventivo");
+  await respond(page, "Mario Rossi", "Approvo la proposta");
   const outcome = page.getByTestId("quote-outcome");
-  await expect(outcome).toContainText("Il preventivo non è più in attesa di risposta");
+  await expect(outcome).toContainText("La proposta non è più in attesa di risposta");
   await expect(outcome).toBeFocused();
   await expect(page.getByTestId("public-status")).toHaveText("Annullato");
-  await expect(page.getByRole("button", { name: "Approvo il preventivo" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Approvo la proposta" })).toHaveCount(0);
   await op.close();
 });
 
-test("an outdated quote shows the new amount instead of recording the answer", async ({ page, browser }) => {
+test("an outdated proposal shows the new amount instead of recording the answer", async ({ page, browser }) => {
   test.slow();
   const op = await operator(browser);
   const job = await createJobViaIntake(op);
@@ -168,48 +169,48 @@ test("an outdated quote shows the new amount instead of recording the answer", a
   await openPublic(page, link); // the customer still has v1 open…
   await sendQuote(op, job, "300,00", "Stima rivista dopo l'apertura"); // …while the operator revises it
 
-  await respond(page, "Mario Rossi", "Approvo il preventivo");
-  await expect(page.getByText("Il preventivo è stato aggiornato")).toBeVisible();
+  await respond(page, "Mario Rossi", "Approvo la proposta");
+  await expect(page.getByText("La proposta è stata aggiornata")).toBeVisible();
   await expect(page.getByTestId("quote-outcome")).toContainText(EURO("300,00"));
-  await expect(page.getByTestId("public-status")).toHaveText("Preventivo inviato");
+  await expect(page.getByTestId("public-status")).toHaveText("Proposta inviata");
 
   // the revision is in the operator timeline and the answer is still pending
   await openJob(op, job);
-  await expect(op.getByRole("list", { name: "Cronologia" })).toContainText("Preventivo aggiornato");
-  await expect(op.getByRole("region", { name: "Preventivo" })).toContainText("In attesa di risposta");
+  await expect(op.getByRole("list", { name: "Cronologia" })).toContainText("Proposta aggiornata");
+  await expect(op.getByRole("region", { name: "Proposta" })).toContainText("In attesa di risposta");
 
   // the customer can now answer the current version
   await respond(page, "Mario Rossi", "Rifiuto");
-  await expect(page.getByText("Abbiamo registrato il rifiuto del preventivo")).toBeVisible();
+  await expect(page.getByText("Abbiamo registrato il rifiuto della proposta")).toBeVisible();
   await expect(page.getByTestId("public-status")).toHaveText("Rifiutato");
   await op.close();
 });
 
-test("status menu routes 'Preventivo inviato' to the quote dialog; operator records a phone answer", async ({ page }) => {
+test("status menu routes 'Proposta inviata' to the quote dialog; operator records a phone answer", async ({ page }) => {
   test.slow();
   await login(page, ADMIN);
   const job = await createJobViaIntake(page);
   await openJob(page, job);
-  const header = page.getByRole("region", { name: "Intestazione pratica" });
+  const header = page.getByRole("region", { name: "Intestazione progetto" });
   await header.getByRole("button", { name: "Cambia stato" }).click();
-  await page.getByRole("menuitem", { name: "Preventivo inviato" }).click();
+  await page.getByRole("menuitem", { name: "Proposta inviata", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("Importo")).toBeVisible();
   // amount validation
   await dialog.getByLabel("Importo").fill("0");
-  await dialog.getByLabel("Descrizione").fill("Sostituzione PCB");
-  await dialog.getByRole("button", { name: "Invia preventivo" }).click();
+  await dialog.getByLabel("Descrizione").fill("Restyling della home page");
+  await dialog.getByRole("button", { name: "Invia proposta" }).click();
   await expect(dialog).toContainText("L'importo deve essere maggiore di zero");
   await dialog.getByLabel("Importo").fill("1.250,50");
-  await dialog.getByRole("button", { name: "Invia preventivo" }).click();
+  await dialog.getByRole("button", { name: "Invia proposta" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByTestId("job-status")).toHaveText("Preventivo inviato");
-  const card = page.getByRole("region", { name: "Preventivo" });
+  await expect(page.getByTestId("job-status")).toHaveText("Proposta inviata");
+  const card = page.getByRole("region", { name: "Proposta" });
   await expect(card).toContainText(EURO("1.250,50")); // thousands always grouped
 
   // while the quote is pending, "Rifiutato" from the status menu opens "Registra risposta"
   await header.getByRole("button", { name: "Cambia stato" }).click();
-  await page.getByRole("menuitem", { name: "Rifiutato" }).click();
+  await page.getByRole("menuitem", { name: "Rifiutato", exact: true }).click();
   const viaMenu = page.getByRole("dialog");
   await expect(viaMenu.getByRole("heading", { name: "Registra risposta" })).toBeVisible();
   await expect(viaMenu.getByRole("radio", { name: "Rifiutato" })).toBeChecked();

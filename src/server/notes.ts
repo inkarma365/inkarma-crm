@@ -16,7 +16,7 @@ export function addNote(
   if (!body) throw new UserError("La nota è vuota");
   if (body.length > NOTE_MAX) throw new UserError(`La nota è troppo lunga (massimo ${NOTE_MAX} caratteri)`);
   if (!db.select({ id: job.id }).from(job).where(eq(job.id, input.jobId)).get()) {
-    throw new UserError("Pratica non trovata");
+    throw new UserError("Progetto non trovato");
   }
   const row = db
     .insert(note)

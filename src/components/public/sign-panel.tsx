@@ -24,20 +24,20 @@ function outcome(s: SignState, code: string): { tone: Tone; icon: typeof CircleC
       return {
         tone: "success",
         icon: CircleCheck,
-        title: "Grazie, la ricevuta è firmata",
-        body: `Abbiamo registrato la tua firma per la pratica ${code}. Non serve fare altro: puoi chiudere questa pagina.`,
+        title: "Grazie, la scheda progetto è firmata",
+        body: `Abbiamo registrato la sua firma per il progetto ${code}. Non serve fare altro: può chiudere questa pagina.`,
       };
     case "used":
       return {
         tone: "info",
         icon: CircleCheck,
-        title: "Ricevuta già firmata",
-        body: "La firma per questa ricevuta era già stata registrata. Non serve fare altro.",
+        title: "Scheda progetto già firmata",
+        body: "La firma per questa scheda progetto era già stata registrata. Non serve fare altro.",
       };
     case "expired":
-      return { tone: "info", icon: Clock, title: "Link scaduto", body: "Contattaci per ricevere un nuovo link per la firma." };
+      return { tone: "info", icon: Clock, title: "Link scaduto", body: "Ci contatti per ricevere un nuovo link per la firma." };
     case "not_found":
-      return { tone: "error", icon: CircleAlert, title: "Link non valido", body: "Il link non è più valido. Contattaci." };
+      return { tone: "error", icon: CircleAlert, title: "Link non valido", body: "Il link non è più valido. Ci contatti." };
     case "error":
       return { tone: "error", icon: CircleAlert, title: "Firma non registrata", body: s.error };
     default:
@@ -47,7 +47,7 @@ function outcome(s: SignState, code: string): { tone: Tone; icon: typeof CircleC
 
 /**
  * Remote signing form on `/firma/<token>`: declaration, "Nome e cognome", the pad and
- * "Firma la ricevuta" (disabled while the pad is empty). After the answer the form is replaced by
+ * "Firma la scheda progetto" (disabled while the pad is empty). After the answer the form is replaced by
  * the outcome (errors keep the form so the customer can retry).
  */
 export function SignPanel({
@@ -148,7 +148,7 @@ export function SignPanel({
             )}
           </div>
           <div className="space-y-2">
-            <p className="text-sm font-medium">La tua firma</p>
+            <p className="text-sm font-medium">La sua firma</p>
             <SignaturePadField
               ref={padRef}
               disabled={pending}
@@ -156,7 +156,7 @@ export function SignPanel({
                 setEmpty(e);
                 if (!e) setPadError(null);
               }}
-              hint="Firma con il dito nel riquadro bianco"
+              hint="Firmi con il dito nel riquadro bianco"
             />
             {padError && (
               <p role="alert" className="text-sm text-destructive">
@@ -167,7 +167,7 @@ export function SignPanel({
           <div className="space-y-2">
             <Button type="submit" className="h-12 w-full text-base" disabled={!hydrated || empty || pending}>
               {pending ? <Loader2 className="animate-spin" aria-hidden /> : <PenLine aria-hidden />}
-              Firma la ricevuta
+              Firma la scheda progetto
             </Button>
             <p id={ids.help} className="text-xs text-muted-foreground">
               Registriamo nome, data, ora e indirizzo IP della firma.

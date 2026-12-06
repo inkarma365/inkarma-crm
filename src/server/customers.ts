@@ -175,7 +175,7 @@ export type CustomerListRow = Customer & { jobCount: number; openJobs: number; l
 
 /**
  * Customers page: the most recent customers (or the `findCustomers` matches for `q`)
- * with job counts across both workspaces.
+ * with project counts across both work lines.
  */
 export function listCustomers(db: Db, q = "", limit = 100): CustomerListRow[] {
   const list = q.trim()
@@ -186,7 +186,7 @@ export function listCustomers(db: Db, q = "", limit = 100): CustomerListRow[] {
     .select({
       customerId: job.customerId,
       jobCount: count(),
-      openJobs: sql<number>`sum(case when ${job.status} in ('riconsegnato', 'annullato') then 0 else 1 end)`,
+      openJobs: sql<number>`sum(case when ${job.status} in ('chiuso', 'annullato') then 0 else 1 end)`,
       lastJobAt: max(job.createdAt),
     })
     .from(job)

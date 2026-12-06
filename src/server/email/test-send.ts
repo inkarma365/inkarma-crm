@@ -1,0 +1,63 @@
+import type { Db } from "@/db/client";
+import type { Deps } from "@/server/deps";
+import { UserError } from "@/server/errors";
+import { SMTP_MISSING } from "@/server/mailer";
+import { getSettings } from "@/server/settings";
+import { findEmailKind, type EmailDraft } from "./catalog";
+import type { ComposedEmail } from "./send";
+
+/** Preview and test send of an email kind with sample data (Impostazioni › Messaggi / Rinnovi). */
+
+export const TEST_SEND_LIMIT = 10;
+export const TEST_SEND_WINDOW_MS = 10 * 60 * 1000;
+export const TEST_PREFIX = "[Prova] ";
+export const TEST_RATE_LIMITED = "Hai inviato troppe prove: riprova tra qualche minuto";
+export const TEST_NO_EMAIL = "Aggiungi un indirizzo email al tuo account per ricevere la prova";
+
+const g = globalThis as { __crmTestEmailSends?: Map<string, number[]> };
+
+/** Counts one test send of `userId`; throws when the user already sent 10 in the last 10 minutes. */
+export function takeTestSendSlot(userId: string, now: Date = new Date()): void {
+  const store = (g.__crmTestEmailSends ??= new Map<string, number[]>());
+  const t = now.getTime();
+  const recent = (store.get(userId) ?? []).filter((at: number) => at > t - TEST_SEND_WINDOW_MS);
+  if (recent.length >= TEST_SEND_LIMIT) {
+    store.set(userId, recent);
+    throw new UserError(TEST_RATE_LIMITED);
+  }
+  recent.push(t);
+  store.set(userId, recent);
+}
+
+/** Forgets the counters (tests). */
+export function resetTestSendLimits(): void {
+  g.__crmTestEmailSends?.clear();
+}
+
+export function previewEmail(db: Db, key: string, baseUrl: string, draft?: EmailDraft): ComposedEmail {
+  const kind = findEmailKind(key);
+  if (!kind) throw new UserError("Email non trovata");
+  return kind.build(getSettings(db), { baseUrl, draft });
+}
+
+/**
+ * Sends the sample email of `key` to the logged-in user (subject `[Prova] …`), rendering the
+ * unsaved `draft` text when given. Rate limited per user.
+ */
+export async function sendTestEmail(
+  db: Db,
+  deps: Pick<Deps, "mailer" | "baseUrl" | "now">,
+  input: { key: string; draft?: EmailDraft; user: { id: string; email: string | null | undefined } },
+): Promise<{ to: string }> {
+  const to = input.user.email?.trim();
+  if (!to) throw new UserError(TEST_NO_EMAIL);
+  const mail = previewEmail(db, input.key, deps.baseUrl, input.draft);
+  takeTestSendSlot(input.user.id, deps.now());
+  try {
+    await deps.mailer.send({ to, subject: `${TEST_PREFIX}${mail.subject}`, text: mail.text, html: mail.html });
+  } catch (e) {
+    console.error("[email-test]", e instanceof Error ? e.message : e);
+    throw new UserError(e instanceof Error && e.message === SMTP_MISSING ? SMTP_MISSING : "Invio della prova non riuscito: riprova tra poco");
+  }
+  return { to };
+}

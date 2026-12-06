@@ -77,7 +77,7 @@ export function saveAttachment(
   if (buffer.length === 0) throw new AttachmentError("Il file è vuoto");
   if (buffer.length > ATTACHMENT_MAX_BYTES) throw new AttachmentError("File troppo grande (massimo 8 MB)");
   if (!db.select({ id: job.id }).from(job).where(eq(job.id, input.jobId)).get()) {
-    throw new UserError("Pratica non trovata");
+    throw new UserError("Progetto non trovato");
   }
   const id = crypto.randomUUID();
   const rel = `${input.jobId}/${id}.${ATTACHMENT_MIMES[mime]}`;

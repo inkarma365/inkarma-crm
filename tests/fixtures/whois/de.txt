@@ -1,0 +1,7 @@
+% Copyright (c) DENIC eG
+% Restricted rights.
+Domain: beispiel.de
+Nserver: ns1.example.de 203.0.113.1 2001:db8::1
+Nserver: ns2.example.de
+Status: connect
+Changed: 2025-03-27T14:26:24+01:00

@@ -4,7 +4,7 @@ import { MessageCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { markWhatsAppClickedAction } from "@/app/(app)/pratiche/[id]/actions";
+import { markWhatsAppClickedAction } from "@/app/(app)/progetti/[id]/actions";
 
 export const WHATSAPP_UNAVAILABLE = "Numero di telefono mancante o non valido";
 

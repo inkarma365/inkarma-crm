@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { WifiOff } from "lucide-react";
 import { RetryButton } from "./retry-button";
 
-export const metadata: Metadata = { title: "Offline · Dataflow CRM" };
+export const metadata: Metadata = { title: "Offline · inKarma CRM" };
 
 // Precached by the service worker (src/app/serwist/[path]/route.ts) and shown for any page that
 // cannot load without a connection. Static: no session, no data.
@@ -15,7 +15,7 @@ export default function OfflinePage() {
         </span>
         <h1 className="text-2xl font-semibold tracking-tight">Sei offline</h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          Dataflow ha bisogno della connessione per mostrare pratiche e clienti: per riservatezza i dati
+          inKarma ha bisogno della connessione per mostrare progetti e clienti: per riservatezza i dati
           non vengono salvati su questo dispositivo.
         </p>
         <p className="mt-2 text-sm text-muted-foreground">La pagina si ricarica da sola quando torna la rete.</p>

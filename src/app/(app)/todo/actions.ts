@@ -1,5 +1,6 @@
 "use server";
 
+import { projectHref } from "@/domain/paths";
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import { getDb } from "@/db/client";
@@ -32,7 +33,7 @@ function fail(e: unknown, context: string): Fail {
 
 function revalidate(jobId: string | null | undefined) {
   revalidatePath("/");
-  if (jobId) revalidatePath(`/pratiche/${jobId}`);
+  if (jobId) revalidatePath(projectHref(jobId));
 }
 
 export async function addTaskAction(input: TaskInput): Promise<{ ok: true; id: string } | Fail> {

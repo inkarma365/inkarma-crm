@@ -88,9 +88,9 @@ test("person filter: a colleague's appointment shows under their chip, not under
   await expect(page).toHaveURL(/persona=/);
   await expect(people.getByRole("link", { name: OPERATOR_NAME })).toHaveAttribute("aria-current", "page");
   await expect(row()).toBeVisible({ timeout: 20_000 });
-  // combinable with the workspace: RE keeps events without a workspace
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "RE" }).click();
-  await expect(page).toHaveURL(/persona=.*ws=re|ws=re.*persona=/);
+  // combinable with the work line: MKT keeps events without a work line
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "MKT" }).click();
+  await expect(page).toHaveURL(/persona=.*ws=mkt|ws=mkt.*persona=/);
   await expect(row()).toBeVisible({ timeout: 20_000 });
 
   await people.getByRole("link", { name: "Solo miei" }).click();
@@ -122,60 +122,60 @@ test("clicking a day of the month opens a new event on that date", async ({ page
   }
 });
 
-test("Ritiro created from the job shows in the calendar and links back to the job", async ({ page }) => {
+test("Consegna created from the project shows in the calendar and links back to the project", async ({ page }) => {
   test.slow();
   const job = await createJobViaIntake(page);
   await hydrated(page);
   await page.getByRole("button", { name: "Aggiungi al calendario" }).click();
   const dialog = page.getByRole("dialog", { name: "Nuovo appuntamento" });
   await expect(dialog).toContainText(job.code);
-  await fillEvent(page, { kind: "Ritiro", start: "18:00", end: "18:30" });
-  await expect(page.getByRole("list", { name: "Appuntamenti della pratica" }).getByRole("button", { name: /Ritiro/ })).toBeVisible({ timeout: 20_000 });
+  await fillEvent(page, { kind: "Consegna", start: "18:00", end: "18:30" });
+  await expect(page.getByRole("list", { name: "Appuntamenti del progetto" }).getByRole("button", { name: /Consegna/ })).toBeVisible({ timeout: 20_000 });
 
   await page.goto("/calendario?vista=agenda");
   await hydrated(page);
-  const row = page.getByTestId("agenda").getByRole("button", { name: new RegExp(`Ritiro.*${job.code}`) });
+  const row = page.getByTestId("agenda").getByRole("button", { name: new RegExp(`Consegna.*${job.code}`) });
   await expect(row).toBeVisible();
   await expect(row).toContainText(job.code);
   await row.click(); // a tap: nothing covers the last rows (layout.spec.ts checks the bottom bar)
   const edit = page.getByRole("dialog", { name: "Modifica appuntamento" });
   await edit.getByRole("link", { name: job.code }).click();
   await expect(page).toHaveURL(new RegExp(`${job.url}$`));
-  await expect(page.getByRole("heading", { level: 1, name: job.code })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: job.title })).toBeVisible();
 });
 
-test("after Pronto the toast offers to schedule the pickup", async ({ page }) => {
+test("after Online the toast offers to schedule the delivery", async ({ page }) => {
   test.slow();
   const job = await createJobViaIntake(page);
   await hydrated(page);
-  const header = page.getByRole("region", { name: "Intestazione pratica" });
+  const header = page.getByRole("region", { name: "Intestazione progetto" });
   await header.getByRole("button", { name: "Cambia stato" }).click();
-  await page.getByRole("menuitem", { name: "Pronto" }).click();
+  await page.getByRole("menuitem", { name: "Online / consegnato", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Conferma" }).click();
-  const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Stato: Pronto" });
-  await toast.getByRole("button", { name: "Fissa il ritiro" }).click();
+  const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Stato: Online / consegnato" });
+  await toast.getByRole("button", { name: "Fissa la consegna" }).click();
   const dialog = page.getByRole("dialog", { name: "Nuovo appuntamento" });
-  await expect(dialog.getByRole("radio", { name: "Ritiro" })).toBeChecked();
-  await expect(dialog.getByLabel("Titolo")).toHaveValue("Ritiro");
+  await expect(dialog.getByRole("radio", { name: "Consegna" })).toBeChecked();
+  await expect(dialog.getByLabel("Titolo")).toHaveValue("Consegna");
   await expect(dialog).toContainText(job.code);
 });
 
-test("a cancelled job loses its future appointments and its card turns read-only", async ({ page }) => {
+test("a cancelled project loses its future appointments and its card turns read-only", async ({ page }) => {
   test.slow();
   await createJobViaIntake(page);
   await hydrated(page);
   await page.getByRole("button", { name: "Aggiungi al calendario" }).click();
-  await fillEvent(page, { kind: "Ritiro", date: romeTomorrow(), start: "10:00", end: "10:30" });
-  const card = page.getByRole("list", { name: "Appuntamenti della pratica" });
-  await expect(card.getByRole("button", { name: /Ritiro/ })).toBeVisible({ timeout: 20_000 });
+  await fillEvent(page, { kind: "Consegna", date: romeTomorrow(), start: "10:00", end: "10:30" });
+  const card = page.getByRole("list", { name: "Appuntamenti del progetto" });
+  await expect(card.getByRole("button", { name: /Consegna/ })).toBeVisible({ timeout: 20_000 });
 
-  const header = page.getByRole("region", { name: "Intestazione pratica" });
+  const header = page.getByRole("region", { name: "Intestazione progetto" });
   await header.getByRole("button", { name: "Cambia stato" }).click();
-  await page.getByRole("menuitem", { name: "Annullato" }).click();
+  await page.getByRole("menuitem", { name: "Annullato", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Conferma" }).click();
   await expect(page.getByTestId("job-status")).toHaveText("Annullato", { timeout: 20_000 });
   await expect(page.getByText("1 appuntamento futuro rimosso")).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByText("Pratica chiusa: gli appuntamenti non si modificano.")).toBeVisible();
+  await expect(page.getByText("Progetto chiuso: gli appuntamenti non si modificano.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Aggiungi al calendario" })).toHaveCount(0);
   await expect(card).toHaveCount(0);
 });

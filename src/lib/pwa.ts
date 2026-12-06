@@ -1,8 +1,8 @@
 /** Client-side PWA helpers. The pure functions are unit tested; the rest touches browser APIs. */
 
-export const INSTALL_DISMISS_KEY = "dataflow:install-dismissed-at";
+export const INSTALL_DISMISS_KEY = "inkarma:install-dismissed-at";
 export const INSTALL_DISMISS_MS = 30 * 24 * 60 * 60 * 1000;
-export const UPDATE_RELOAD_KEY = "dataflow:sw-update-reload-at";
+export const UPDATE_RELOAD_KEY = "inkarma:sw-update-reload-at";
 const UPDATE_RELOAD_WINDOW_MS = 15_000;
 
 /** True while a "Non ora" (stored as epoch ms) is younger than 30 days. */

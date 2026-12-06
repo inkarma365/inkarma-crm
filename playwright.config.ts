@@ -33,6 +33,8 @@ export default defineConfig({
     timeout: 300_000,
     reuseExistingServer: false,
     env: {
+      MONITOR_WORKER: "off",
+      DOMAIN_LOOKUP: "off",
       DATA_DIR: path.resolve(process.cwd(), ".e2e-data"),
       AUTH_RATE_LIMIT_DISABLED: "1",
       MAIL_TRANSPORT: "outbox",

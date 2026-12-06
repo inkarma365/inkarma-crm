@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createTestDb } from "../helpers/db";
 import { testDeps } from "../helpers/deps";
 import { eq } from "drizzle-orm";
@@ -6,10 +6,7 @@ import { job, user } from "@/db/schema";
 import { createCustomer, listCustomers } from "@/server/customers";
 import { createJob, intakeInput } from "@/server/jobs";
 import { searchAll } from "@/server/search";
-
-beforeAll(() => {
-  process.env.SECRETS_KEY = Buffer.alloc(32, 7).toString("base64");
-});
+import { projectInput } from "../helpers/project";
 
 function setup() {
   const db = createTestDb();
@@ -17,32 +14,11 @@ function setup() {
   const { deps } = testDeps();
   const mario = createCustomer(db, { name: "Mario Rossi", phone: "347 123 4567", email: "mario@example.com" });
   const luisa = createCustomer(db, { name: "Luisa Bianchi", phone: "+39 333 000 1111" });
-  const base = { symptoms: [], description: "Non funziona", intakeMode: "banco", urgency: "standard" } as const;
-  const a = createJob(
-    db,
-    intakeInput.parse({ ...base, workspace: "rd", customerId: mario.id, devices: [{ type: "hdd", serial: "WD-ZX9981" }] }),
-    "u1",
-    deps,
-  ).job;
-  // same printed serial, different device → DF code with printedSerial
-  const b = createJob(
-    db,
-    intakeInput.parse({
-      ...base,
-      workspace: "rd",
-      customerId: luisa.id,
-      devices: [{ type: "ssd", serial: "WD-ZX9981", differentDevice: true }],
-      secret: "pin-segreto",
-    }),
-    "u1",
-    deps,
-  ).job;
-  const c = createJob(
-    db,
-    intakeInput.parse({ ...base, workspace: "re", customerId: luisa.id, devices: [{ type: "console", serial: "PS5-777" }] }),
-    "u1",
-    deps,
-  ).job;
+  const mk = (o: Parameters<typeof projectInput>[1] & { customerId: string }) =>
+    createJob(db, intakeInput.parse(projectInput(o.customerId, o)), "u1", deps).job;
+  const a = mk({ customerId: mario.id, title: "Sito vetrina Rossi" });
+  const b = mk({ customerId: luisa.id, title: "Landing Primavera", projectType: "landing" });
+  const c = mk({ customerId: luisa.id, workspace: "mkt", projectType: "social", title: "Campagna Social Estate" });
   return { db, mario, luisa, a, b, c };
 }
 
@@ -51,18 +27,15 @@ describe("searchAll", () => {
     const { db, a, c } = setup();
     expect(searchAll(db, a.code).jobs.map((j) => j.id)).toEqual([a.id]);
     expect(searchAll(db, c.code.toLowerCase()).jobs.map((j) => j.id)).toEqual([c.id]);
-    expect(searchAll(db, a.code).jobs[0]).toMatchObject({ code: a.code, customer: "Mario Rossi", status: "preso_in_carico" });
+    expect(searchAll(db, a.code).jobs[0]).toMatchObject({ code: a.code, customer: "Mario Rossi", status: "brief", title: "Sito vetrina Rossi" });
   });
 
-  it("finds by serial typed in lowercase", () => {
-    const { db, c } = setup();
-    expect(searchAll(db, "ps5-777").jobs.map((j) => j.id)).toEqual([c.id]);
-    expect(searchAll(db, " ps5 - 777 ").jobs.map((j) => j.id)).toEqual([c.id]);
-  });
-
-  it("finds by printedSerial", () => {
-    const { db, a, b } = setup();
-    expect(searchAll(db, "wd-zx9981").jobs.map((j) => j.id).sort()).toEqual([a.id, b.id].sort());
+  it("finds by project title, any case and part of it", () => {
+    const { db, a, b, c } = setup();
+    expect(searchAll(db, "vetrina rossi").jobs.map((j) => j.id)).toEqual([a.id]);
+    expect(searchAll(db, "PRIMAVERA").jobs.map((j) => j.id)).toEqual([b.id]);
+    expect(searchAll(db, "social").jobs.map((j) => j.id)).toEqual([c.id]);
+    expect(searchAll(db, "landing").jobs[0]).toMatchObject({ id: b.id, title: "Landing Primavera" });
   });
 
   it('finds "4567" against phone 347 123 4567', () => {
@@ -100,12 +73,11 @@ describe("searchAll", () => {
     expect(r.jobs.map((j) => j.id).sort()).toEqual([b.id, c.id].sort());
   });
 
-  it("finds by email, ignores short queries, caps results, never returns secrets", () => {
+  it("finds by email, ignores short queries and caps results", () => {
     const { db, mario } = setup();
     expect(searchAll(db, "mario@ex").customers.map((x) => x.id)).toEqual([mario.id]);
     expect(searchAll(db, "")).toEqual({ jobs: [], customers: [] });
     expect(searchAll(db, "a")).toEqual({ jobs: [], customers: [] });
-    expect(JSON.stringify(searchAll(db, "luisa"))).not.toMatch(/secret|pin-segreto/i);
     // LIKE wildcards are literal
     expect(searchAll(db, "%%").jobs).toEqual([]);
   });
@@ -115,20 +87,7 @@ describe("searchAll", () => {
     const { deps } = testDeps();
     const many = createCustomer(db, { name: "Cliente Molti", phone: "333 9998887" });
     for (let i = 0; i < 25; i++) {
-      createJob(
-        db,
-        intakeInput.parse({
-          workspace: "rd",
-          customerId: many.id,
-          devices: [{ type: "hdd", serial: `MANY-${i}` }],
-          symptoms: [],
-          description: "Lotto",
-          intakeMode: "banco",
-          urgency: "standard",
-        }),
-        "u1",
-        deps,
-      );
+      createJob(db, intakeInput.parse(projectInput(many.id, { title: `Lotto MANY-${i}` })), "u1", deps);
     }
     const r = searchAll(db, "many-");
     expect(r.jobs.length + r.customers.length).toBeLessThanOrEqual(20);
@@ -140,23 +99,10 @@ describe("searchAll", () => {
     const { deps } = testDeps();
     const many = createCustomer(db, { name: "Cliente Fedele", phone: "333 9998887" });
     const mk = (i: number) =>
-      createJob(
-        db,
-        intakeInput.parse({
-          workspace: "rd",
-          customerId: many.id,
-          devices: [{ type: "hdd", serial: `FED-${i}` }],
-          symptoms: [],
-          description: "Lotto",
-          intakeMode: "banco",
-          urgency: "standard",
-        }),
-        "u1",
-        deps,
-      ).job;
+      createJob(db, intakeInput.parse(projectInput(many.id, { title: `Lotto FED-${i}` })), "u1", deps).job;
     const open = mk(0);
     db.update(job).set({ createdAt: new Date("2026-01-01T10:00:00Z") }).where(eq(job.id, open.id)).run();
-    for (let i = 1; i <= 25; i++) db.update(job).set({ status: "riconsegnato" }).where(eq(job.id, mk(i).id)).run();
+    for (let i = 1; i <= 25; i++) db.update(job).set({ status: "chiuso" }).where(eq(job.id, mk(i).id)).run();
     for (const q of ["Fedele", "FED-"]) {
       expect(searchAll(db, q).jobs.map((j) => j.id)).not.toContain(open.id);
       const r = searchAll(db, q, { openOnly: true });
@@ -177,7 +123,7 @@ describe("listCustomers", () => {
     // same phone matching as the global search
     expect(listCustomers(db, "+39 347 123").map((r) => r.id)).toEqual([mario.id]);
     expect(listCustomers(db, "333-000-1111").map((r) => r.id)).toEqual([luisa.id]);
-    const nobody = createCustomer(db, { name: "Senza Pratiche", email: "x@y.it" });
+    const nobody = createCustomer(db, { name: "Senza Progetti", email: "x@y.it" });
     expect(listCustomers(db, "senza")[0]).toMatchObject({ id: nobody.id, jobCount: 0, openJobs: 0, lastJobAt: null });
   });
 });

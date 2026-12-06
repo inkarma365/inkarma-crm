@@ -1,0 +1,17 @@
+{
+  "objectClassName": "domain",
+  "handle": "12345_DOMAIN_COM-VRSN",
+  "ldhName": "EXAMPLE.COM",
+  "events": [
+    { "eventAction": "registration", "eventDate": "2000-03-10T05:00:00Z" },
+    { "eventAction": "expiration", "eventDate": "2027-03-10T05:00:00Z" }
+  ],
+  "entities": [{ "objectClassName": "entity", "roles": ["registrar"], "handle": "12345" }],
+  "nameservers": [{ "ldhName": "NS1.EXAMPLE.COM." }, { "ldhName": "NS2.EXAMPLE.COM" }],
+  "status": ["client transfer prohibited"],
+  "links": [
+    { "rel": "self", "type": "application/rdap+json", "href": "https://rdap.verisign.example/com/v1/domain/example.com" },
+    { "rel": "related", "type": "application/rdap+json", "href": "https://rdap.registrar.example/domain/example.com" },
+    { "rel": "related", "type": "application/rdap+json", "href": "https://second.registrar.example/domain/example.com" }
+  ]
+}

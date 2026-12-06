@@ -8,6 +8,7 @@ import { createCustomer } from "@/server/customers";
 import { UserError } from "@/server/errors";
 import { JOB_CLOSED } from "@/server/job-edit";
 import { createJob, intakeInput } from "@/server/jobs";
+import { projectInput } from "../helpers/project";
 import {
   addTask,
   completeTask,
@@ -38,15 +39,7 @@ function setup() {
   const { deps } = testDeps();
   const j = createJob(
     db,
-    intakeInput.parse({
-      workspace: "rd",
-      customerId: c.id,
-      devices: [{ type: "hdd", serial: "WD-T1" }],
-      symptoms: [],
-      description: "Disco non rilevato",
-      intakeMode: "banco",
-      urgency: "standard",
-    }),
+    intakeInput.parse(projectInput(c.id)),
     "u1",
     deps,
   ).job;
@@ -87,7 +80,7 @@ describe("addTask", () => {
     expect(notified[0]).toMatchObject({
       userIds: ["u2"],
       title: `Nuova attività · ${j.code}`,
-      url: `/pratiche/${j.id}`,
+      url: `/progetti/${j.id}`,
       tag: `task-${t.id}`,
     });
     expect(notified[0].body).toContain("Richiamare cliente");
@@ -112,7 +105,7 @@ describe("addTask", () => {
     expect(userMessageOf(() => addTask(db, { title: "x".repeat(201) }, "u1", deps))).toBe("Titolo: al massimo 200 caratteri");
     expect(userMessageOf(() => addTask(db, { title: "ok", dueDate: "2026-02-30" }, "u1", deps))).toBe("Data non valida");
     expect(userMessageOf(() => addTask(db, { title: "ok", assigneeId: "u3" }, "u1", deps))).toBe("Persona non trovata o disattivata");
-    expect(userMessageOf(() => addTask(db, { title: "ok", jobId: "nope" }, "u1", deps))).toBe("Pratica non trovata");
+    expect(userMessageOf(() => addTask(db, { title: "ok", jobId: "nope" }, "u1", deps))).toBe("Progetto non trovato");
     expect(db.select().from(task).all()).toHaveLength(0);
     // 200 characters are fine
     expect(addTask(db, { title: "x".repeat(200), jobId: j.id }, "u1", deps).title).toHaveLength(200);
@@ -121,7 +114,7 @@ describe("addTask", () => {
   it("refuses new tasks on a closed job", () => {
     const { db, job: j } = setup();
     const { deps } = testDeps();
-    db.update(job).set({ status: "riconsegnato" }).where(eq(job.id, j.id)).run();
+    db.update(job).set({ status: "chiuso" }).where(eq(job.id, j.id)).run();
     expect(userMessageOf(() => addTask(db, { title: "Ordinare testina", jobId: j.id }, "u1", deps))).toBe(JOB_CLOSED);
   });
 });

@@ -102,8 +102,8 @@ describe("vapidConfig", () => {
     expect(vapidConfig({ VAPID_PRIVATE_KEY: "priv" }, "info@x.it")).toBeNull();
   });
   it("uses mailto: + the company email as subject", () => {
-    expect(vapidConfig(keys, "info@data-flow.pro")).toEqual({
-      subject: "mailto:info@data-flow.pro",
+    expect(vapidConfig(keys, "cliente@example.com")).toEqual({
+      subject: "mailto:cliente@example.com",
       publicKey: "pub",
       privateKey: "priv",
     });
@@ -112,7 +112,7 @@ describe("vapidConfig", () => {
     expect(vapidConfig({ NEXT_PUBLIC_VAPID_PUBLIC_KEY: "pub2", VAPID_PRIVATE_KEY: "priv" }, "a@b.it")?.publicKey).toBe("pub2");
   });
   it("without a company email falls back to the https PUBLIC_BASE_URL as subject", () => {
-    expect(vapidConfig({ ...keys, PUBLIC_BASE_URL: "https://crm.data-flow.pro/" }, " ")?.subject).toBe("https://crm.data-flow.pro");
+    expect(vapidConfig({ ...keys, PUBLIC_BASE_URL: "https://crm.example.com/" }, " ")?.subject).toBe("https://crm.example.com");
   });
   it("is null when there is no email and no https base URL (no valid subject)", () => {
     expect(vapidConfig(keys, " ")).toBeNull();

@@ -36,12 +36,12 @@ export function signatureHeadline(s: Pick<JobSignatureView, "mode" | "name">): s
 }
 
 /**
- * "Firma" card on the job page: the current signature (who, how, when, image or scan) and three
- * actions: "Firma su schermo", "Invia link per firmare", "Firmata su carta". When the receipt is
+ * "Firma" card on the project page: the current signature (who, how, when, image or scan) and three
+ * actions: "Firma su schermo", "Invia link per firmare", "Firmata su carta". When the project sheet is
  * already signed, each action first asks to confirm that the signature will be replaced.
- * On a closed job (`closed`: riconsegnato / annullato) the link action is disabled with the
+ * On a closed job (`closed`: chiuso / annullato) the link action is disabled with the
  * reason; on-screen and paper signatures stay available.
- * `autoOpen` (`?firma=1`, intake "Salva e firma") opens the on-screen dialog; the parameter is
+ * `autoOpen` (`?firma=1`, intake "Crea e firma") opens the on-screen dialog; the parameter is
  * removed from the URL at once, so a reload does not open it again.
  */
 export function SignatureCard({
@@ -95,8 +95,8 @@ export function SignatureCard({
   });
 
   return (
-    <section aria-label="Firma ricevuta" className="space-y-4" data-hydrated={hydrated}>
-      {signature ? <Signed s={signature} /> : <p className="text-sm text-muted-foreground">Ricevuta non ancora firmata.</p>}
+    <section aria-label="Firma scheda progetto" className="space-y-4" data-hydrated={hydrated}>
+      {signature ? <Signed s={signature} /> : <p className="text-sm text-muted-foreground">Scheda progetto non ancora firmata.</p>}
 
       {signLink && <PendingLink link={signLink} />}
 
@@ -137,9 +137,9 @@ export function SignatureCard({
           <AlertDialogHeader>
             <AlertDialogTitle>Sostituire la firma?</AlertDialogTitle>
             <AlertDialogDescription>
-              La ricevuta risulta già {signature ? lowerFirst(signatureHeadline(signature)) : "firmata"}
+              La scheda progetto risulta già {signature ? lowerFirst(signatureHeadline(signature)) : "firmata"}
               {signature ? ` il ${formatWhen(signature.signedAt)}` : ""}. Continuando, la firma attuale verrà sostituita: resta
-              archiviata nella cronologia della pratica.
+              archiviata nella cronologia del progetto.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -209,7 +209,7 @@ function PendingLink({ link }: { link: JobSignLink }) {
     return (
       <p className="flex gap-2 text-sm text-muted-foreground">
         <Clock className="mt-0.5 size-4 shrink-0" aria-hidden />
-        {link.closed ? "Link per la firma non più valido: la pratica è chiusa." : `Link per la firma scaduto il ${formatDate(link.expiresAt)}.`}
+        {link.closed ? "Link per la firma non più valido: il progetto è chiuso." : `Link per la firma scaduto il ${formatDate(link.expiresAt)}.`}
       </p>
     );
   }

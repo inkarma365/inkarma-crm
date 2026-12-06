@@ -1,0 +1,9 @@
+Domain Name: EXAMPLE.COM
+Registry Domain ID: 12345_DOMAIN_COM-VRSN
+Registrar Registration Expiration Date: 2027-03-10 05:00:00
+Registrar: Example Registrar, Inc.
+Registrar IANA ID: 12345
+Domain Status: clientTransferProhibited http://www.icann.org/epp#clientTransferProhibited
+Registrant Organization: Example Organization
+Name Server: ns1.example.com.
+Name Server: ns2.example.com.

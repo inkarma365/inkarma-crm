@@ -26,8 +26,8 @@
   --color-ring: var(--ring);
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
-  --color-ws-rd: var(--ws-rd);
-  --color-ws-re: var(--ws-re);
+  --color-ws-web: var(--ws-web);
+  --color-ws-mkt: var(--ws-mkt);
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
@@ -81,8 +81,8 @@
   /* single restrained accent + workspace colors (rd = blue, re = amber) */
   --brand: oklch(0.52 0.095 195);
   --brand-foreground: oklch(0.99 0 0);
-  --ws-rd: oklch(0.55 0.19 258);
-  --ws-re: oklch(0.74 0.16 72);
+  --ws-web: oklch(0.55 0.19 258);
+  --ws-mkt: oklch(0.55 0.22 300);
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -119,8 +119,8 @@
   --chart-5: oklch(0.269 0 0);
   --brand: oklch(0.62 0.1 195);
   --brand-foreground: oklch(0.145 0 0);
-  --ws-rd: oklch(0.68 0.16 258);
-  --ws-re: oklch(0.8 0.15 75);
+  --ws-web: oklch(0.68 0.16 258);
+  --ws-mkt: oklch(0.7 0.17 300);
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);

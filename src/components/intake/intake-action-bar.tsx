@@ -20,26 +20,26 @@ export function IntakeActionBar({
       <Button
         type="button"
         variant="outline"
-        aria-label="Salva e stampa"
+        aria-label="Crea e stampa"
         disabled={disabled}
         onClick={() => submit("print")}
         className="h-12 flex-1 md:h-9 md:flex-none"
       >
         {pending === "print" ? <Loader2 className="animate-spin" aria-hidden /> : <Printer aria-hidden />}
         <span className="md:hidden">Stampa</span>
-        <span className="hidden md:inline">Salva e stampa</span>
+        <span className="hidden md:inline">Crea e stampa</span>
       </Button>
       <Button
         type="button"
         variant="outline"
-        aria-label="Salva e firma"
+        aria-label="Crea e firma"
         disabled={disabled}
         onClick={() => submit("sign")}
         className="h-12 flex-1 md:h-9 md:flex-none"
       >
         {pending === "sign" ? <Loader2 className="animate-spin" aria-hidden /> : <PenLine aria-hidden />}
         <span className="md:hidden">Firma</span>
-        <span className="hidden md:inline">Salva e firma</span>
+        <span className="hidden md:inline">Crea e firma</span>
       </Button>
       <Button
         type="button"
@@ -48,7 +48,7 @@ export function IntakeActionBar({
         className="h-12 flex-[1.4] bg-brand text-base text-brand-foreground hover:bg-brand/90 md:h-9 md:flex-none md:px-6 md:text-sm"
       >
         {pending === "open" && <Loader2 className="animate-spin" aria-hidden />}
-        Salva
+        Crea progetto
       </Button>
     </div>
   </div>

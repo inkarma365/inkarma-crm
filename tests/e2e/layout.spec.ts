@@ -53,7 +53,7 @@ async function overflow(page: Page, dsf: number) {
 
 /**
  * Phones: after scrolling to the end, the last content of <main> sits above the bars fixed to the
- * bottom of the screen (bottom nav with its raised + button, the intake action bar).
+ * bottom of the screen (bottom nav with its raised + button, the new-project action bar).
  */
 async function bottomBarsClear(page: Page) {
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -106,11 +106,11 @@ test("no horizontal scroll at 375 px; the bottom bar never covers the page", asy
   await check(page, "Oggi", dsf);
   const job = await createJobViaIntake(page);
   for (const [name, url] of [
-    ["Oggi (with a job)", "/"],
-    ["RD list", "/w/rd"],
-    ["RE list (empty)", "/w/re"],
-    ["new intake", "/w/rd/nuova"],
-    ["job page", job.url],
+    ["Oggi (with a project)", "/"],
+    ["web list", "/w/web"],
+    ["marketing list (empty)", "/w/mkt"],
+    ["new project", "/w/web/nuova"],
+    ["project page", job.url],
     ["calendar agenda", "/calendario?vista=agenda"],
     ["calendar week", "/calendario?vista=settimana"],
     ["calendar month", "/calendario?vista=mese"],

@@ -4,6 +4,7 @@ import { ArrowRight, ListChecks, MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { StatusDot, UrgencyBadge } from "@/components/job/status-badge";
 import { Button } from "@/components/ui/button";
+import { projectHref } from "@/domain/paths";
 import type { TodoJob } from "@/domain/priority";
 import { STATUS_LABELS } from "@/domain/status";
 import { cn } from "@/lib/utils";
@@ -11,9 +12,9 @@ import { DRAGGING, type RowProps } from "./row-drag";
 import { RowMenu } from "./row-menu";
 
 /** Workspace colour as the row's left edge (static strings so Tailwind keeps them). */
-export const WS_EDGE = { rd: "border-l-ws-rd", re: "border-l-ws-re" } as const;
+export const WS_EDGE = { web: "border-l-ws-web", mkt: "border-l-ws-mkt" } as const;
 
-const URGENCY_REASONS = new Set(["Emergenza", "Priorità"]);
+const URGENCY_REASONS = new Set(["Urgente", "Alta"]);
 
 /** Why the row is where it is: overdue in red, today in amber, the rest muted. Urgency has its badge. */
 export function Reasons({ reasons, className }: { reasons: string[]; className?: string }) {
@@ -43,7 +44,7 @@ export function Reasons({ reasons, className }: { reasons: string[]; className?:
 }
 
 /**
- * A job in the home list. The code link covers the whole row (tap opens the job); the "⋯" menu
+ * A project in the home list. The code link covers the whole row (tap opens the project); the "⋯" menu
  * pins and moves it, the grip drags it. `waiting`: jobs waiting on the customer, with the WhatsApp reminder.
  */
 export function TodoRowJob({ item, pinned, move, drag, waiting = false }: RowProps<TodoJob> & { waiting?: boolean }) {
@@ -58,7 +59,7 @@ export function TodoRowJob({ item, pinned, move, drag, waiting = false }: RowPro
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Link
-              href={`/pratiche/${item.id}`}
+              href={projectHref(item.id)}
               data-row
               className="font-mono text-sm font-semibold underline-offset-4 after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-none focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
             >
@@ -68,12 +69,12 @@ export function TodoRowJob({ item, pinned, move, drag, waiting = false }: RowPro
             <Reasons reasons={item.reasons} />
           </div>
           <p className="truncate text-sm">
-            {item.devices}
+            {item.title}
             <span className="text-muted-foreground"> · {item.customer}</span>
           </p>
           {(!waiting || item.openTasks > 0) && (
           <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-            {/* waiting rows already say the status in their reason ("Pronto da 3 gg") */}
+            {/* waiting rows already say the status in their reason ("Proposta inviata da 3 gg") */}
             {!waiting && (
               <>
                 <StatusDot status={item.status} />

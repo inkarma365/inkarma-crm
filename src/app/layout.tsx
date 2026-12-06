@@ -8,12 +8,12 @@ import { geistMono, geistSans } from "./fonts";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  applicationName: "Dataflow CRM",
-  title: "Dataflow CRM",
-  description: "CRM per laboratorio di recupero dati e riparazioni",
+  applicationName: "inKarma CRM",
+  title: "inKarma CRM",
+  description: "CRM di inKarma Web Agency: clienti, progetti, domini e rinnovi",
   // manifest: src/app/manifest.ts (linked automatically; removed on customer pages, see
   // src/lib/customer-page-metadata.ts, together with appleWebApp)
-  appleWebApp: { capable: true, title: "Dataflow", statusBarStyle: "default", startupImage: splashStartupImages() },
+  appleWebApp: { capable: true, title: "inKarma", statusBarStyle: "default", startupImage: splashStartupImages() },
   icons: {
     // /favicon.ico (src/app/favicon.ico) is linked by the file convention
     icon: [{ url: "/icons/192.png", type: "image/png", sizes: "192x192" }],

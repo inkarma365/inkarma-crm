@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Search, User } from "lucide-react";
+import { Globe, Loader2, Search, User } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { StatusBadge } from "@/components/job/status-badge";
@@ -13,6 +13,8 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { displayDomainName } from "@/domain/domain-name";
+import { projectHref } from "@/domain/paths";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { guardedNavigate } from "@/lib/nav-guard";
 import { cn } from "@/lib/utils";
@@ -89,7 +91,7 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
       open
       onOpenChange={(o) => !o && onClose()}
       title="Cerca"
-      description="Cerca pratiche e clienti per codice, seriale, tracking, nome o telefono"
+      description="Cerca progetti, clienti e domini per codice, titolo, nome, telefono o dominio"
       className="top-4 sm:top-1/4"
     >
       {/* results come from the server already ranked: no client-side filtering */}
@@ -97,7 +99,7 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
         <CommandInput
           value={q}
           onValueChange={setQ}
-          placeholder="Codice, seriale, nome, telefono…"
+          placeholder="Codice, titolo, nome, telefono…"
           autoCapitalize="off"
           autoCorrect="off"
           enterKeyHint="go"
@@ -114,15 +116,15 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
             <CommandEmpty>Nessun risultato per «{term}».</CommandEmpty>
           )}
           {data.jobs.length > 0 && (
-            <CommandGroup heading="Pratiche">
+            <CommandGroup heading="Progetti">
               {data.jobs.map((j) => (
-                <CommandItem key={j.id} value={`job-${j.id}`} onSelect={() => go(`/pratiche/${j.id}`)} className="min-h-11 gap-3">
+                <CommandItem key={j.id} value={`job-${j.id}`} onSelect={() => go(projectHref(j.id))} className="min-h-11 gap-3">
                   <span className={cn("size-2 shrink-0 rounded-full", WS_DOT[j.workspace])} aria-hidden />
                   <span className="min-w-0 flex-1">
-                    <span className="block font-mono text-sm font-medium">{j.code}</span>
-                    <span className="block truncate text-xs text-muted-foreground">
-                      {j.customer} · {j.devices}
+                    <span className="block truncate text-sm font-medium">
+                      <span className="font-mono">{j.code}</span> — {j.title}
                     </span>
+                    <span className="block truncate text-xs text-muted-foreground">{j.customer}</span>
                   </span>
                   <StatusBadge status={j.status} className="hidden h-5 px-2 sm:inline-flex" />
                 </CommandItem>
@@ -135,6 +137,19 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
                 <CommandItem key={c.id} value={`customer-${c.id}`} onSelect={() => go(`/clienti/${c.id}`)} className="min-h-11 gap-3">
                   <User className="size-4 text-muted-foreground" aria-hidden />
                   <span className="truncate">{c.name}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+          {data.domains && data.domains.length > 0 && (
+            <CommandGroup heading="Domini">
+              {data.domains.map((d) => (
+                <CommandItem key={d.id} value={`domain-${d.id}`} onSelect={() => go(`/domini/${d.id}`)} className="min-h-11 gap-3">
+                  <Globe className="size-4 text-muted-foreground" aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{displayDomainName(d.name)}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{d.customer}</span>
+                  </span>
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -155,7 +170,7 @@ export function SearchBarButton() {
       className="flex h-9 w-full max-w-sm items-center gap-2 rounded-md border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted"
     >
       <Search className="size-4" aria-hidden />
-      <span className="flex-1 text-left">Cerca pratiche, clienti…</span>
+      <span className="flex-1 text-left">Cerca progetti, clienti…</span>
       <kbd className="rounded border bg-background px-1.5 font-mono text-[11px]">Ctrl K</kbd>
     </button>
   );

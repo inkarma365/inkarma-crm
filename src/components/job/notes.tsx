@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { addNoteAction } from "@/app/(app)/pratiche/[id]/actions";
+import { addNoteAction } from "@/app/(app)/progetti/[id]/actions";
 
 /** Internal note composer (Ctrl/⌘+Enter to add). Notes are never shown to the customer. */
 export function NoteComposer({ jobId }: { jobId: string }) {

@@ -1,0 +1,18 @@
+    Domain name:
+        example.co.uk
+
+    Registrar:
+        Example Hosting Ltd [Tag = EXAMPLE]
+        URL: https://registrar.example
+
+    Relevant dates:
+        Registered on: 10-May-2010
+        Expiry date:  10-May-2027
+        Last updated:  10-Apr-2026
+
+    Registration status:
+        Registered until expiry date.
+
+    Name servers:
+        ns1.example.co.uk
+        ns2.example.co.uk

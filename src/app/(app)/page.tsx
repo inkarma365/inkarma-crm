@@ -15,7 +15,7 @@ import { getDeps } from "@/server/deps";
 import { listUsers } from "@/server/job-list";
 import { getTodo } from "@/server/todo";
 
-export const metadata: Metadata = { title: "Oggi · Dataflow CRM" };
+export const metadata: Metadata = { title: "Oggi · inKarma CRM" };
 
 function greeting(now: Date): string {
   const h = romeParts(now).hour;
@@ -24,7 +24,7 @@ function greeting(now: Date): string {
 
 /**
  * Home = the personal "Da fare" list of whoever is logged in (Task 15b): today's appointments,
- * pinned items, the rest by priority, then the jobs waiting on the customer.
+ * pinned items, the rest by priority, then the projects waiting on the customer.
  */
 export default async function OggiPage() {
   const me = await requireUser();
@@ -43,7 +43,7 @@ export default async function OggiPage() {
         actions={<QuickAddTask users={listUsers(db)} meId={me.id} />}
       />
       <AppBadgeSync count={data.badgeCount} />
-      <nav aria-label="Le mie pratiche aperte" className="-mt-3 mb-6 flex flex-wrap gap-2">
+      <nav aria-label="I miei progetti aperti" className="-mt-3 mb-6 flex flex-wrap gap-2">
         {wsKeys.map((ws) => (
           <Link
             key={ws}

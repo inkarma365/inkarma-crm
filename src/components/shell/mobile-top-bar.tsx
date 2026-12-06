@@ -14,7 +14,7 @@ export function MobileTopBar({ user }: { user: ShellUser }) {
         <span className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground">
           <Database className="size-3.5" />
         </span>
-        Dataflow
+        inKarma
       </Link>
       <div className="-mr-1 flex items-center gap-1">
         <SearchIconButton />

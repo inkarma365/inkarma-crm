@@ -1,0 +1,370 @@
+"use client";
+
+import { Loader2, Plus } from "lucide-react";
+import { useId, useState, useTransition } from "react";
+import { toast } from "sonner";
+import { createServiceAction, updateServiceAction } from "@/components/service/actions";
+import type { ServiceFormData, ServiceFormOptions } from "@/components/service/types";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { centsToInput, parseEuro } from "@/domain/money";
+
+const NO_DOMAIN = "none";
+
+/** Same rule as the server's addMonthsClamped, kept local so this client file pulls in no db code. */
+function addMonths(key: string, months: number): string {
+  const [y, m, d] = key.split("-").map(Number);
+  const total = y * 12 + (m - 1) + months;
+  const ny = Math.floor(total / 12);
+  const nm = (total % 12) + 1;
+  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate();
+  return `${ny}-${String(nm).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
+}
+
+const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Rome" });
+
+/** "Aggiungi servizio": a button that opens the form. */
+export function AddServiceButton({ customerId, options }: { customerId: string; options: ServiceFormOptions }) {
+  const [open, setOpen] = useState(false);
+  const [gen, setGen] = useState(0);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (o) setGen((g) => g + 1);
+        setOpen(o);
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button variant="outline" className="h-11 md:h-9">
+          <Plus aria-hidden />
+          Aggiungi servizio
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+        <ServiceForm key={gen} customerId={customerId} options={options} onDone={() => setOpen(false)} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Controlled dialog to edit an existing service (opened from the row menu). */
+export function EditServiceDialog({
+  open,
+  onOpenChange,
+  customerId,
+  options,
+  service,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  customerId: string;
+  options: ServiceFormOptions;
+  service: ServiceFormData;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+        {open && <ServiceForm customerId={customerId} options={options} service={service} onDone={() => onOpenChange(false)} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type Field = "description" | "priceCents" | "costCents" | "nextRenewalAt" | "startedAt" | null;
+
+function ServiceForm({
+  customerId,
+  options,
+  service,
+  onDone,
+}: {
+  customerId: string;
+  options: ServiceFormOptions;
+  service?: ServiceFormData;
+  onDone: () => void;
+}) {
+  const uid = useId();
+  const id = (k: string) => `${uid}-${k}`;
+  const monthsOf = (p: string) => options.periods.find((x) => x.value === p)?.months ?? 12;
+  const [kind, setKind] = useState(service?.kind ?? "hosting");
+  const [description, setDescription] = useState(service?.description ?? "");
+  const [domainId, setDomainId] = useState(service?.domainId ?? NO_DOMAIN);
+  const [provider, setProvider] = useState(service?.provider ?? "");
+  const [price, setPrice] = useState(service ? centsToInput(service.priceCents) : "");
+  const [cost, setCost] = useState(service?.costCents != null ? centsToInput(service.costCents) : "");
+  const [period, setPeriod] = useState(service?.period ?? "annuale");
+  const [startedAt, setStartedAt] = useState(service?.startedAt ?? (service ? "" : today()));
+  const [nextRenewalAt, setNextRenewalAt] = useState(service?.nextRenewalAt ?? addMonths(today(), 12));
+  // the proposed renewal follows start + period until the operator types their own date
+  const [renewalTouched, setRenewalTouched] = useState(!!service);
+  const [autoRenew, setAutoRenew] = useState(service?.autoRenew ?? true);
+  const [reminderEnabled, setReminderEnabled] = useState(service?.reminderEnabled ?? true);
+  const [notes, setNotes] = useState(service?.notes ?? "");
+  const [error, setError] = useState<{ field: Field; message: string } | null>(null);
+  const [pending, start] = useTransition();
+
+  const propose = (start: string, p: string) => {
+    if (!renewalTouched && start) setNextRenewalAt(addMonths(start, monthsOf(p)));
+  };
+  const fail = (field: Field, message: string) => {
+    setError({ field, message });
+    if (field) document.getElementById(id(field))?.focus();
+  };
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!description.trim()) return fail("description", "Scrivi una descrizione");
+    const priceCents = parseEuro(price.trim() || "0");
+    if (priceCents === null) return fail("priceCents", "Importo non valido (esempio: 120,00)");
+    const costCents = cost.trim() ? parseEuro(cost.trim()) : null;
+    if (cost.trim() && costCents === null) return fail("costCents", "Importo non valido (esempio: 80,00)");
+    if (!nextRenewalAt) return fail("nextRenewalAt", "Indica il prossimo rinnovo");
+    const payload = {
+      kind,
+      description,
+      domainId: domainId === NO_DOMAIN ? null : domainId,
+      provider,
+      priceCents,
+      costCents,
+      period,
+      startedAt: startedAt || null,
+      nextRenewalAt,
+      autoRenew,
+      reminderEnabled,
+      notes,
+    };
+    start(async () => {
+      const r = service ? await updateServiceAction(service.id, customerId, payload) : await createServiceAction(customerId, payload);
+      if (!r.ok) return fail(null, r.error);
+      toast.success(service ? "Servizio aggiornato" : "Servizio aggiunto");
+      onDone();
+    });
+  }
+
+  const err = (k: Field) =>
+    error?.field === k && (
+      <p id={id(`${k}-error`)} role="alert" className="text-sm text-destructive">
+        {error.message}
+      </p>
+    );
+  const inv = (k: Field) => (error?.field === k ? true : undefined);
+  const desc = (k: Field) => (error?.field === k ? id(`${k}-error`) : undefined);
+
+  return (
+    <form onSubmit={submit} noValidate className="grid gap-4">
+      <DialogHeader>
+        <DialogTitle>{service ? "Modifica servizio" : "Nuovo servizio"}</DialogTitle>
+        <DialogDescription>Gli importi sono in euro, IVA esclusa, per ogni periodo di fatturazione.</DialogDescription>
+      </DialogHeader>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-2">
+          <Label htmlFor={id("kind")}>Tipo</Label>
+          <Select value={kind} onValueChange={setKind} disabled={pending}>
+            <SelectTrigger id={id("kind")} className="h-11! w-full md:h-9!">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {options.kinds.map((k) => (
+                <SelectItem key={k.value} value={k.value}>
+                  {k.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={id("period")}>Periodicità</Label>
+          <Select
+            value={period}
+            onValueChange={(p) => {
+              setPeriod(p);
+              propose(startedAt, p);
+            }}
+            disabled={pending}
+          >
+            <SelectTrigger id={id("period")} className="h-11! w-full md:h-9!">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {options.periods.map((p) => (
+                <SelectItem key={p.value} value={p.value}>
+                  {p.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      <div className="grid gap-2">
+        <Label htmlFor={id("description")}>Descrizione</Label>
+        <Input
+          id={id("description")}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          maxLength={200}
+          placeholder="Hosting Piano Pro"
+          aria-invalid={inv("description")}
+          aria-describedby={desc("description")}
+          className="h-11 md:h-9"
+          disabled={pending}
+          autoComplete="off"
+        />
+        {err("description")}
+      </div>
+
+      {options.domains.length > 0 && (
+        <div className="grid gap-2">
+          <Label htmlFor={id("domain")}>Dominio collegato (facoltativo)</Label>
+          <Select value={domainId} onValueChange={setDomainId} disabled={pending}>
+            <SelectTrigger id={id("domain")} className="h-11! w-full md:h-9!">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_DOMAIN}>Nessuno</SelectItem>
+              {options.domains.map((d) => (
+                <SelectItem key={d.id} value={d.id}>
+                  {d.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-2">
+          <Label htmlFor={id("priceCents")}>Prezzo al cliente (€)</Label>
+          <Input
+            id={id("priceCents")}
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            inputMode="decimal"
+            placeholder="120,00"
+            aria-invalid={inv("priceCents")}
+            aria-describedby={desc("priceCents")}
+            className="h-11 md:h-9"
+            disabled={pending}
+            autoComplete="off"
+          />
+          {err("priceCents")}
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={id("costCents")}>Costo per noi (€, facoltativo)</Label>
+          <Input
+            id={id("costCents")}
+            value={cost}
+            onChange={(e) => setCost(e.target.value)}
+            inputMode="decimal"
+            placeholder="80,00"
+            aria-invalid={inv("costCents")}
+            aria-describedby={desc("costCents")}
+            className="h-11 md:h-9"
+            disabled={pending}
+            autoComplete="off"
+          />
+          {err("costCents")}
+        </div>
+      </div>
+
+      <div className="grid gap-2">
+        <Label htmlFor={id("provider")}>Fornitore (facoltativo)</Label>
+        <Input
+          id={id("provider")}
+          value={provider}
+          onChange={(e) => setProvider(e.target.value)}
+          maxLength={100}
+          placeholder="Aruba, SiteGround…"
+          className="h-11 md:h-9"
+          disabled={pending}
+          autoComplete="off"
+        />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-2">
+          <Label htmlFor={id("startedAt")}>Data di inizio</Label>
+          <Input
+            id={id("startedAt")}
+            type="date"
+            value={startedAt}
+            onChange={(e) => {
+              setStartedAt(e.target.value);
+              propose(e.target.value, period);
+            }}
+            className="h-11 md:h-9"
+            disabled={pending}
+          />
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={id("nextRenewalAt")}>Prossimo rinnovo</Label>
+          <Input
+            id={id("nextRenewalAt")}
+            type="date"
+            value={nextRenewalAt}
+            onChange={(e) => {
+              setNextRenewalAt(e.target.value);
+              setRenewalTouched(true);
+            }}
+            aria-invalid={inv("nextRenewalAt")}
+            aria-describedby={desc("nextRenewalAt")}
+            className="h-11 md:h-9"
+            disabled={pending}
+          />
+          {err("nextRenewalAt")}
+        </div>
+      </div>
+
+      <div className="grid gap-1">
+        <div className="flex min-h-11 items-center gap-3 md:min-h-0">
+          <Checkbox id={id("autoRenew")} checked={autoRenew} onCheckedChange={(v) => setAutoRenew(v === true)} disabled={pending} className="size-5" />
+          <Label htmlFor={id("autoRenew")} className="flex-1 cursor-pointer font-normal">
+            Si rinnova in automatico
+          </Label>
+        </div>
+        <div className="flex min-h-11 items-center gap-3 md:min-h-0">
+          <Checkbox
+            id={id("reminderEnabled")}
+            checked={reminderEnabled}
+            onCheckedChange={(v) => setReminderEnabled(v === true)}
+            disabled={pending}
+            className="size-5"
+          />
+          <Label htmlFor={id("reminderEnabled")} className="flex-1 cursor-pointer font-normal">
+            Invia il promemoria di rinnovo al cliente
+          </Label>
+        </div>
+      </div>
+
+      <div className="grid gap-2">
+        <Label htmlFor={id("notes")}>Note</Label>
+        <Textarea id={id("notes")} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} disabled={pending} />
+      </div>
+
+      {error && !error.field && (
+        <p role="alert" className="text-sm text-destructive">
+          {error.message}
+        </p>
+      )}
+      <DialogFooter>
+        <DialogClose asChild>
+          <Button type="button" variant="outline" className="h-11 md:h-9" disabled={pending}>
+            Annulla
+          </Button>
+        </DialogClose>
+        <Button type="submit" className="h-11 md:h-9" disabled={pending}>
+          {pending && <Loader2 className="animate-spin" aria-hidden />}
+          Salva
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}

@@ -56,7 +56,7 @@ export function ProfileNameForm({ initialName }: { initialName: string }) {
             setError(null);
           }}
         />
-        {error ? <FieldError>{error}</FieldError> : <FieldDescription>Come ti vedono i colleghi nelle pratiche.</FieldDescription>}
+        {error ? <FieldError>{error}</FieldError> : <FieldDescription>Come ti vedono i colleghi nei progetti.</FieldDescription>}
       </Field>
       <Button type="submit" className="h-11 sm:mt-[1.375rem] md:h-9" disabled={!hydrated || !changed || pending}>
         {pending && <Loader2 className="animate-spin" aria-hidden />}

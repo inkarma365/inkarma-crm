@@ -1,0 +1,11 @@
+Domain Name: EXAMPLE.COM
+Registry Domain ID: 12345_DOMAIN_COM-VRSN
+Registrar WHOIS Server: whois.registrar.example
+Updated Date: 2026-03-15T16:30:00Z
+Creation Date: 2000-03-10T05:00:00Z
+Registry Expiry Date: 2027-03-10T05:00:00Z
+Registrar: Example Registrar, Inc.
+Domain Status: clientTransferProhibited https://icann.org/epp#clientTransferProhibited
+Name Server: NS2.EXAMPLE.COM
+Name Server: NS1.EXAMPLE.COM
+DNSSEC: unsigned

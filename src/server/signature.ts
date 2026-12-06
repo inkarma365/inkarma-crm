@@ -1,12 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import { unlinkSync } from "node:fs";
 import path from "node:path";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { attachment, customer, device, job, jobAssignee, jobDevice, note, user, type JobSignature, type SignatureMode } from "@/db/schema";
-import { WORKSPACES, type Workspace } from "@/domain/catalog";
+import { attachment, customer, job, jobAssignee, note, user, type JobSignature, type SignatureMode } from "@/db/schema";
+import { projectTypeLabel, WORKSPACES, type Workspace } from "@/domain/catalog";
 import { receiptFilename, SIGN_LINK_CLOSED } from "@/domain/documents";
-import { deviceTypeLabel } from "@/domain/intake";
+import { projectHref } from "@/domain/paths";
 import { cleanPersonName, NAME_ERROR, personNameError } from "@/domain/person-name";
 import { buildWhatsAppUrl } from "@/domain/phone";
 import { isTerminal } from "@/domain/status";
@@ -15,6 +15,9 @@ import { renderReceipt } from "@/pdf/receipt";
 import { saveAttachment, uploadsDir, type Attachment } from "@/server/attachments";
 import { CONDITIONS_CHANGED, currentConditions, snapshotConditions } from "@/server/conditions";
 import { requirePublicBaseUrl, type Deps } from "@/server/deps";
+import { brandFromSettings } from "@/server/email/brand";
+import { signLinkEmail } from "@/server/email/content";
+import { sendCustomerEmail } from "@/server/email/send";
 import { UserError } from "@/server/errors";
 import { fireNotify, type Job } from "@/server/jobs";
 import { SMTP_MISSING } from "@/server/mailer";
@@ -38,7 +41,7 @@ export const CUSTOMER_ACTOR = "cliente";
 
 export const SIGNATURE_NOT_PNG = "Firma non valida: serve un'immagine PNG. Cancella e firma di nuovo";
 export const SIGNATURE_TOO_LARGE = "Firma troppo grande (massimo 300 KB): cancella e firma di nuovo";
-export const ALREADY_SIGNED = "La ricevuta è già firmata: conferma la sostituzione della firma";
+export const ALREADY_SIGNED = "La scheda progetto è già firmata: conferma la sostituzione della firma";
 export const SIGN_LINK_EMAIL_FAILED = "Invio dell'email non riuscito: copia il link o invialo su WhatsApp";
 export { SIGN_LINK_CLOSED };
 
@@ -110,13 +113,13 @@ export function archivedSignatureText(sig: JobSignature, recordedBy: string | nu
     recordedBy ? `registrata da ${recordedBy}` : null,
     sig.scanAttachmentId ? "con scansione allegata" : null,
   ].filter(Boolean);
-  return `Firma precedente sostituita: ${details.join(", ")}. L'immagine resta tra gli allegati della pratica.`;
+  return `Firma precedente sostituita: ${details.join(", ")}. L'immagine resta tra gli allegati del progetto.`;
 }
 
-/** Timeline note recorded with every signature: "Ricevuta firmata su schermo / online da <nome>", "… su carta". */
+/** Timeline note recorded with every signature: "Scheda progetto firmata su schermo / online da <nome>", "… su carta". */
 export function signedNoteText(sig: JobSignature): string {
-  if (sig.mode === "carta") return `Ricevuta firmata su carta${sig.scanAttachmentId ? " (scansione allegata)" : ""}`;
-  return `Ricevuta firmata ${sig.mode === "link" ? "online" : "su schermo"}${sig.name ? ` da ${sig.name}` : ""}`;
+  if (sig.mode === "carta") return `Scheda progetto firmata su carta${sig.scanAttachmentId ? " (scansione allegata)" : ""}`;
+  return `Scheda progetto firmata ${sig.mode === "link" ? "online" : "su schermo"}${sig.name ? ` da ${sig.name}` : ""}`;
 }
 
 type Tx = Db;
@@ -125,7 +128,7 @@ type Tx = Db;
  * Inside a transaction: refuses to overwrite an existing signature unless `replace`, archives
  * the previous one as a note (same transaction), closes any open sign link (its hash is kept on
  * the new signature so the link answers "already signed"), writes `job.signature` and records the
- * timeline note "Ricevuta firmata …".
+ * timeline note "Scheda progetto firmata …".
  * Task 12b: the signature also stores `conditionsSnapshot`, the conditions text current at
  * signing time (the receipt prints it from then on), and the customer's privacy consent is
  * recorded (`privacyAcceptedAt`, only when still empty): the signed declaration includes the
@@ -206,7 +209,7 @@ export function saveScreenSignature(
   const name = signerNameOf(input.signerName);
   return inTransaction(db, (tx, track) => {
     const current = getJob(tx, input.jobId);
-    if (!current) throw new UserError("Pratica non trovata");
+    if (!current) throw new UserError("Progetto non trovato");
     if (current.signature && !input.replace) throw new UserError(ALREADY_SIGNED);
     const a = track(saveAttachment(tx, { jobId: current.id, kind: "firma", file: { buffer: png, mime: "image/png" } }, byUserId ?? CUSTOMER_ACTOR, now));
     const sig: JobSignature = {
@@ -229,14 +232,14 @@ export type PaperSignatureInput = {
   replace?: boolean;
 };
 
-/** The customer signed the printed receipt: `job.signature = {mode: "carta", scanAttachmentId?, signedAt, byUserId}`. */
+/** The customer signed the printed project sheet: `job.signature = {mode: "carta", scanAttachmentId?, signedAt, byUserId}`. */
 export function markPaperSigned(db: Db, input: PaperSignatureInput, byUserId: string, now: Date = new Date()): JobSignature {
   return inTransaction(db, (tx) => writePaper(tx, input, byUserId, now));
 }
 
 function writePaper(tx: Tx, input: PaperSignatureInput, byUserId: string, now: Date): JobSignature {
   const current = getJob(tx, input.jobId);
-  if (!current) throw new UserError("Pratica non trovata");
+  if (!current) throw new UserError("Progetto non trovato");
   if (input.scanAttachmentId) {
     const scan = tx.select().from(attachment).where(eq(attachment.id, input.scanAttachmentId)).get();
     if (!scan || scan.jobId !== current.id || scan.kind !== "scansione_firma") {
@@ -265,7 +268,7 @@ export function markPaperSignedWithScan(
 ): JobSignature {
   return inTransaction(db, (tx, track) => {
     const current = getJob(tx, input.jobId);
-    if (!current) throw new UserError("Pratica non trovata");
+    if (!current) throw new UserError("Progetto non trovato");
     // checked before the file is written
     if (current.signature && !input.replace) throw new UserError(ALREADY_SIGNED);
     const scan = input.scan
@@ -294,10 +297,10 @@ export type SignLinkResult = {
 
 /**
  * Creates (or replaces) the remote sign link: a 32-byte `signToken` valid 14 days, then emails it
- * to the customer with the customer copy of the receipt attached. With no email (or a failed send)
+ * to the customer with the project sheet attached. With no email (or a failed send)
  * the link still exists: the operator copies it or sends it on WhatsApp. A timeline note records it.
  * An already signed job needs `replace` (the old signature is archived when the new one arrives).
- * Closed jobs (riconsegnato / annullato) get no link: SIGN_LINK_CLOSED. The attached receipt is
+ * Closed projects (chiuso / annullato) get no link: SIGN_LINK_CLOSED. The attached sheet is
  * always rendered unsigned (on a re-sign it must not show the signature being replaced).
  */
 export async function createSignLink(
@@ -316,7 +319,7 @@ export async function createSignLink(
   },
 ): Promise<SignLinkResult> {
   const ctx = jobMessageContext(db, jobId, deps.baseUrl);
-  if (!ctx) throw new UserError("Pratica non trovata");
+  if (!ctx) throw new UserError("Progetto non trovato");
   if (isTerminal(ctx.job.status)) throw new UserError(SIGN_LINK_CLOSED);
   if (ctx.job.signature && !opts.replace) throw new UserError(ALREADY_SIGNED);
   requirePublicBaseUrl(); // production without PUBLIC_BASE_URL: never send a localhost link
@@ -326,7 +329,7 @@ export async function createSignLink(
   const expiresAt = new Date(now.getTime() + SIGN_LINK_DAYS * DAY_MS);
   const writtenAt = db.transaction((tx) => {
     const cur = tx.select({ status: job.status, signature: job.signature, updatedAt: job.updatedAt }).from(job).where(eq(job.id, jobId)).get();
-    if (!cur) throw new UserError("Pratica non trovata");
+    if (!cur) throw new UserError("Progetto non trovato");
     if (opts.expectedUpdatedAt !== undefined && cur.updatedAt.getTime() !== opts.expectedUpdatedAt) throw new UserError(STALE_STATUS);
     if (isTerminal(cur.status)) throw new UserError(SIGN_LINK_CLOSED);
     if (cur.signature && !opts.replace) throw new UserError(ALREADY_SIGNED);
@@ -345,15 +348,10 @@ export async function createSignLink(
   if (email) {
     try {
       const pdf = await renderReceipt(db, jobId, { copies: "cliente", baseUrl: deps.baseUrl, now, unsigned: true });
-      await deps.mailer.send({
+      await sendCustomerEmail(deps, {
         to: email,
-        subject: `Firma la ricevuta — pratica ${vars.codice}`,
-        text:
-          `Gentile ${vars.cliente},\n\n` +
-          `per completare la presa in carico del suo ${vars.dispositivo} (pratica ${vars.codice}) ` +
-          `le chiediamo di leggere le condizioni di servizio e firmare la ricevuta online:\n\n${url}\n\n` +
-          `Il link è personale e valido fino al ${until}. In allegato trova la ricevuta con le condizioni.\n\n` +
-          `Un cordiale saluto,\n${vars.azienda}`,
+        ...signLinkEmail(vars, url, until),
+        brand: brandFromSettings(getSettings(db)),
         attachments: [{ filename: receiptFilename(vars.codice), content: pdf }],
       });
       emailedTo = email;
@@ -364,8 +362,8 @@ export async function createSignLink(
   }
   const whatsappUrl = buildWhatsAppUrl(
     ctx.customer.phone,
-    `Buongiorno ${vars.cliente}, per completare la presa in carico della pratica ${vars.codice} ` +
-      `la invitiamo a firmare la ricevuta qui: ${url} (link valido fino al ${until}). ${vars.azienda}`,
+    `Buongiorno ${vars.cliente}, per avviare il progetto «${vars.progetto}» (${vars.codice}) ` +
+      `la invitiamo a firmare la scheda progetto qui: ${url} (link valido fino al ${until}). ${vars.azienda}`,
   );
   addNote(
     db,
@@ -418,7 +416,7 @@ type TokenState =
 
 /**
  * What a sign token currently means, from indexed lookups only (signToken, then the link hash).
- * A link on a job that has since been closed (riconsegnato / annullato) counts as expired, from
+ * A link on a project that has since been closed (chiuso / annullato) counts as expired, from
  * the moment it was closed.
  */
 function resolveToken(db: Db, token: string, now: Date): TokenState {
@@ -488,9 +486,9 @@ export function signByToken(db: Db, input: SignByTokenInput, deps: Deps): SignBy
       .map((r) => r.userId);
     fireNotify(deps, {
       userIds,
-      title: `Ricevuta firmata · ${out.job.code}`,
-      body: `${name} ha firmato online la ricevuta di presa in carico`,
-      url: `/pratiche/${out.job.id}`,
+      title: `Scheda progetto firmata · ${out.job.code}`,
+      body: `${name} ha firmato online la scheda del progetto «${out.job.title}»`,
+      url: projectHref(out.job.id),
     });
   }
   return out.kind;
@@ -502,13 +500,10 @@ export function signByToken(db: Db, input: SignByTokenInput, deps: Deps): SignBy
 
 type SignPageCompany = Pick<Settings["company"], "name" | "legalName" | "vat" | "address" | "phone" | "email" | "website">;
 type SignPageBase = { code: string; workspace: Workspace; workspaceLabel: string; company: SignPageCompany };
-/** Type and brand/model only: serials, DF- codes and capacity are not shown on public pages. */
-export type SignPageDevice = { type: string; brand: string | null; model: string | null };
-
 /**
- * What `/firma/<token>` may show (global constraint for public pages): code, workspace, device type
- * and brand/model, dates, the workspace conditions and the company data. Never serials, the secret,
- * notes, problem description, customer contacts or operator names.
+ * What `/firma/<token>` may show (global constraint for public pages): code, work line, project
+ * title and type, dates, the line's conditions and the company data. Never notes, the brief,
+ * customer contacts or operator names.
  */
 export type SignPage =
   | { state: "not_found"; company: SignPageCompany }
@@ -518,8 +513,11 @@ export type SignPage =
       state: "active";
       createdAt: Date;
       expiresAt: Date;
-      devices: SignPageDevice[];
-      /** Workspace conditions with {{custodyDays}} / {{workCopyDays}} filled in. */
+      /** Project name. */
+      title: string;
+      /** Project type label ("Sito vetrina"), "" when none. */
+      typeLabel: string;
+      /** The line's conditions with {{ragioneSociale}} filled in. */
       conditions: string;
       /** sha256 of `conditions`: sent back by the form, so the customer signs exactly this text. */
       conditionsHash: string;
@@ -544,22 +542,14 @@ export function loadSignPage(db: Db, token: string, now: Date = new Date()): Sig
   if (t.kind === "used") return { ...base(t.job), state: "used", signedAt: t.signedAt };
   if (t.kind === "expired") return { ...base(t.job), state: "expired", expiredAt: t.expiredAt };
   const j = t.job;
-  // explicit columns: no serial, DF- code or capacity reaches the public page (or its RSC payload)
-  const devices = db
-    .select({ type: device.type, brand: device.brand, model: device.model })
-    .from(jobDevice)
-    .innerJoin(device, eq(device.id, jobDevice.deviceId))
-    .where(eq(jobDevice.jobId, j.id))
-    .orderBy(asc(jobDevice.position))
-    .all()
-    .map((d) => ({ type: deviceTypeLabel(d.type), brand: d.brand, model: d.model }));
   const cond = currentConditions(settings, j.workspace);
   return {
     ...base(j),
     state: "active",
     createdAt: j.createdAt,
     expiresAt: j.signTokenExpiresAt!,
-    devices,
+    title: j.title,
+    typeLabel: j.category ? projectTypeLabel(j.workspace, j.category) : "",
     conditions: cond.text,
     conditionsHash: cond.hash,
   };

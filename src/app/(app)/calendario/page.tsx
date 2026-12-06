@@ -7,11 +7,11 @@ import { requireUser } from "@/lib/session";
 import { listEvents } from "@/server/events";
 import { listUsers } from "@/server/job-list";
 
-export const metadata: Metadata = { title: "Calendario · Dataflow CRM" };
+export const metadata: Metadata = { title: "Calendario · inKarma CRM" };
 
 /**
  * Unified calendar. `?vista=mese|settimana|agenda` (none: Agenda on phones, Month on desktop),
- * `?d=YYYY-MM-DD` (default today, Europe/Rome), `?filtro=miei` or `?persona=<user id>`, `?ws=rd|re`.
+ * `?d=YYYY-MM-DD` (default today, Europe/Rome), `?filtro=miei` or `?persona=<user id>`, `?ws=web|mkt`.
  */
 export default async function CalendarioPage({
   searchParams,

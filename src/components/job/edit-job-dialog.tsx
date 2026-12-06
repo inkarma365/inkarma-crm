@@ -1,52 +1,47 @@
 "use client";
 
-import { Eye, EyeOff, Loader2, Pencil, RefreshCw, Store, Truck, Unlink } from "lucide-react";
+import { Loader2, Pencil, RefreshCw, Unlink } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { editJobAction } from "@/app/(app)/pratiche/[id]/edit-actions";
-import { maskStyle, URGENCY_ON } from "@/components/intake/field-styles";
-import { SymptomChips } from "@/components/intake/symptom-chips";
+import { editJobAction } from "@/app/(app)/progetti/[id]/edit-actions";
+import { URGENCY_ON } from "@/components/intake/field-styles";
 import { WS_DOT } from "@/components/shell/nav-items";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { WORKSPACES, type Workspace } from "@/domain/catalog";
-import { INTAKE_MODE_OPTIONS, URGENCY_OPTIONS } from "@/domain/intake";
+import { PROJECT_TYPES } from "@/domain/catalog";
+import { DESCRIPTION_MIN, TITLE_MAX, URGENCY_OPTIONS, type DomainOption } from "@/domain/intake";
 import { STATUS_LABELS } from "@/domain/status";
-import { cn, HIT_44 } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import type { EditableJob, JobEditPatch, LinkCandidate } from "@/server/job-edit";
 
 export type { EditableJob };
 
-type Form = Omit<
-  EditableJob,
-  "id" | "workspace" | "updatedAt" | "hasSecret" | "accessories" | "visualCondition" | "tracking" | "priorityData" | "destinationMedia"
-> & {
-  accessories: string;
-  visualCondition: string;
-  tracking: string;
-  priorityData: string;
-  destinationMedia: string;
+type Form = {
+  title: string;
+  category: string;
+  description: string;
+  urgency: EditableJob["urgency"];
+  /** `YYYY-MM-DD`, "" = none. */
+  deadline: string;
+  domainId: string | null;
+  linkedJobId: string | null;
 };
 
 const NONE = "nessuna";
 
 const toForm = (j: EditableJob): Form => ({
-  urgency: j.urgency,
-  symptoms: j.symptoms,
+  title: j.title,
+  category: j.category ?? "",
   description: j.description,
-  accessories: j.accessories ?? "",
-  visualCondition: j.visualCondition ?? "",
-  intakeMode: j.intakeMode,
-  tracking: j.tracking ?? "",
-  priorityData: j.priorityData ?? "",
-  destinationMedia: j.destinationMedia ?? "",
+  urgency: j.urgency,
+  deadline: j.deadline ?? "",
+  domainId: j.domainId,
   linkedJobId: j.linkedJobId,
 });
 
@@ -65,13 +60,20 @@ function mergeEdits(form: Form, started: EditableJob, current: EditableJob): For
 }
 
 /**
- * "Modifica pratica": urgency, symptoms, description, accessories, visual condition, intake mode
- * and tracking, RD priority data, destination media and password (write-only), and the linked job
- * (same customer, other workspace). Device identity is not edited here. The form is filled from
- * the page data when the dialog opens; if someone else saved meanwhile, "Aggiorna e riprova" loads
- * the current data, keeps the user's own changes and saves again. Not rendered on closed jobs.
+ * "Modifica progetto": title, type, brief, urgency, expected delivery, domain of the customer and
+ * the linked project (same customer). The form is filled from the page data when the dialog opens;
+ * if someone else saved meanwhile, "Aggiorna e riprova" loads the current data, keeps the user's own
+ * changes and saves again. Not rendered on closed projects.
  */
-export function EditJobDialog({ job, deviceType, candidates }: { job: EditableJob; deviceType: string | null; candidates: LinkCandidate[] }) {
+export function EditJobDialog({
+  job,
+  candidates,
+  domains,
+}: {
+  job: EditableJob;
+  candidates: LinkCandidate[];
+  domains: DomainOption[];
+}) {
   const [open, setOpen] = useState(false);
   const [gen, setGen] = useState(0);
   return (
@@ -85,11 +87,11 @@ export function EditJobDialog({ job, deviceType, candidates }: { job: EditableJo
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="h-11 md:h-8">
           <Pencil aria-hidden />
-          Modifica pratica
+          Modifica progetto
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
-        <JobForm key={gen} job={job} deviceType={deviceType} candidates={candidates} onDone={() => setOpen(false)} />
+        <JobForm key={gen} job={job} candidates={candidates} domains={domains} onDone={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -97,13 +99,13 @@ export function EditJobDialog({ job, deviceType, candidates }: { job: EditableJo
 
 function JobForm({
   job,
-  deviceType,
   candidates,
+  domains,
   onDone,
 }: {
   job: EditableJob;
-  deviceType: string | null;
   candidates: LinkCandidate[];
+  domains: DomainOption[];
   onDone: () => void;
 }) {
   const router = useRouter();
@@ -114,28 +116,19 @@ function JobForm({
   const [error, setError] = useState<string | null>(null);
   // newer data returned by a stale save
   const [fresh, setFresh] = useState<EditableJob | null>(null);
-  const [secret, setSecret] = useState("");
-  const [removeSecret, setRemoveSecret] = useState(false);
-  const [showSecret, setShowSecret] = useState(false);
   const [pending, start] = useTransition();
   const uid = useId();
   const id = (k: string) => `${uid}-${k}`;
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((p) => ({ ...p, [k]: v }));
-  const rd = job.workspace === "rd";
-  const otherWs: Workspace = rd ? "re" : "rd";
 
   function patchOf(form: Form): JobEditPatch {
     return {
-      urgency: form.urgency,
-      symptoms: form.symptoms,
+      title: form.title,
+      category: form.category,
       description: form.description,
-      accessories: form.accessories,
-      visualCondition: form.visualCondition,
-      intakeMode: form.intakeMode,
-      tracking: form.intakeMode === "corriere" ? form.tracking : "", // no tracking for counter intake
-      ...(rd ? { priorityData: form.priorityData, destinationMedia: form.destinationMedia } : {}),
-      // write-only: sent only when the user typed a new one or asked to remove it
-      ...(rd && removeSecret ? { secret: null } : rd && secret.trim() ? { secret } : {}),
+      urgency: form.urgency,
+      deadline: form.deadline || null,
+      domainId: form.domainId,
       linkedJobId: form.linkedJobId,
     };
   }
@@ -151,15 +144,20 @@ function JobForm({
         else router.refresh(); // e.g. closed meanwhile: the page shows the current state
         return;
       }
-      toast.success("Pratica aggiornata");
+      toast.success("Progetto aggiornato");
       onDone(); // the action's revalidatePath already refreshes this page
     });
   }
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (f.description.trim().length < 3) {
-      setError("Descrivi il problema (almeno 3 caratteri)");
+    if (!f.title.trim()) {
+      setError("Scrivi il nome del progetto");
+      document.getElementById(id("title"))?.focus();
+      return;
+    }
+    if (f.description.trim().length < DESCRIPTION_MIN) {
+      setError(`Descrivi il brief (almeno ${DESCRIPTION_MIN} caratteri)`);
       document.getElementById(id("description"))?.focus();
       return;
     }
@@ -171,181 +169,131 @@ function JobForm({
     const merged = mergeEdits(f, base, fresh);
     setBase(fresh);
     setF(merged);
-    if (!fresh.hasSecret) setRemoveSecret(false);
     save(merged, fresh.updatedAt);
   }
 
-  const area = (k: "description" | "accessories" | "visualCondition" | "priorityData", label: string, rows = 2) => (
-    <div className="grid gap-2">
-      <Label htmlFor={id(k)}>{label}</Label>
-      <Textarea id={id(k)} rows={rows} value={f[k]} onChange={(e) => set(k, e.target.value)} disabled={pending} maxLength={5000} />
-    </div>
-  );
+  const types = PROJECT_TYPES[job.workspace];
+  // a domain no longer listed (removed meanwhile) still has to be shown so the select is not blank
+  const domainValue = f.domainId && domains.some((d) => d.id === f.domainId) ? f.domainId : NONE;
 
   return (
     <form onSubmit={submit} noValidate className="grid gap-5">
       <DialogHeader>
-        <DialogTitle>Modifica pratica</DialogTitle>
-        <DialogDescription>Le modifiche vengono annotate nella cronologia. I dispositivi non si cambiano da qui.</DialogDescription>
+        <DialogTitle>Modifica progetto</DialogTitle>
+        <DialogDescription>Le modifiche vengono annotate nella cronologia.</DialogDescription>
       </DialogHeader>
 
       <div className="grid gap-2">
-        <Label id={id("urgency-label")}>Urgenza</Label>
+        <Label htmlFor={id("title")}>Titolo</Label>
+        <Input
+          id={id("title")}
+          value={f.title}
+          onChange={(e) => set("title", e.target.value)}
+          maxLength={TITLE_MAX}
+          autoComplete="off"
+          className="h-11 md:h-9"
+          disabled={pending}
+        />
+      </div>
+
+      <div className="grid gap-2">
+        <Label id={id("type-label")}>Tipo di progetto</Label>
         <ToggleGroup
           type="single"
           variant="outline"
-          spacing={0}
-          value={f.urgency}
-          onValueChange={(v) => v && set("urgency", v as Form["urgency"])}
-          aria-labelledby={id("urgency-label")}
-          className="w-full"
+          spacing={2}
+          value={f.category}
+          onValueChange={(v) => v && set("category", v)}
+          aria-labelledby={id("type-label")}
+          className="flex w-full flex-wrap justify-start"
           disabled={pending}
         >
-          {URGENCY_OPTIONS.map((o) => (
+          {types.map((t) => (
             <ToggleGroupItem
-              key={o.key}
-              value={o.key}
-              className={cn("h-11 flex-1 text-muted-foreground data-[state=on]:font-semibold md:h-9", URGENCY_ON[o.key], "data-[state=on]:text-foreground")}
+              key={t.key}
+              value={t.key}
+              className="h-11 px-3 text-sm text-muted-foreground data-[state=on]:bg-muted data-[state=on]:font-semibold data-[state=on]:text-foreground md:h-9"
             >
-              {o.label}
+              {t.label}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <p className="text-xs text-muted-foreground">Cambiando l&apos;urgenza le regole di assegnazione vengono rivalutate.</p>
+        <p className="text-xs text-muted-foreground">Cambiando il tipo le regole di assegnazione vengono rivalutate.</p>
       </div>
 
-      {deviceType && (
+      <div className="grid gap-2">
+        <Label htmlFor={id("description")}>Brief</Label>
+        <Textarea
+          id={id("description")}
+          rows={5}
+          value={f.description}
+          onChange={(e) => set("description", e.target.value)}
+          disabled={pending}
+          maxLength={5000}
+        />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid gap-2">
-          <Label id={id("symptoms-label")}>Sintomi</Label>
-          <SymptomChips type={deviceType} value={f.symptoms} onChange={(v) => set("symptoms", v)} labelledBy={id("symptoms-label")} />
+          <Label id={id("urgency-label")}>Urgenza</Label>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            spacing={0}
+            value={f.urgency}
+            onValueChange={(v) => v && set("urgency", v as Form["urgency"])}
+            aria-labelledby={id("urgency-label")}
+            className="w-full"
+            disabled={pending}
+          >
+            {URGENCY_OPTIONS.map((o) => (
+              <ToggleGroupItem
+                key={o.key}
+                value={o.key}
+                className={cn("h-11 flex-1 text-muted-foreground data-[state=on]:font-semibold md:h-9", URGENCY_ON[o.key], "data-[state=on]:text-foreground")}
+              >
+                {o.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
         </div>
-      )}
-      {area("description", "Descrizione del problema", 4)}
-      {rd && area("priorityData", "Dati prioritari")}
-      {rd && (
         <div className="grid gap-2">
-          <Label htmlFor={id("destinationMedia")}>Supporto di destinazione</Label>
+          <Label htmlFor={id("deadline")}>Consegna prevista</Label>
           <Input
-            id={id("destinationMedia")}
-            value={f.destinationMedia}
-            onChange={(e) => set("destinationMedia", e.target.value)}
-            placeholder="Es. HDD esterno fornito dal cliente"
+            id={id("deadline")}
+            type="date"
+            value={f.deadline}
+            onChange={(e) => set("deadline", e.target.value)}
             className="h-11 md:h-9"
             disabled={pending}
           />
         </div>
-      )}
-      {rd && (
-        <div className="grid gap-2">
-          <Label htmlFor={id("secret")}>Nuova password del supporto</Label>
-          {/* write-only: the stored value is never shown here; type=text + masking keeps it away
-              from the browser password manager (same as the intake) */}
-          <InputGroup className="h-11 md:h-9" data-disabled={pending || removeSecret || undefined}>
-            <InputGroupInput
-              id={id("secret")}
-              name="device-lock-note"
-              type="text"
-              value={secret}
-              onChange={(e) => setSecret(e.target.value)}
-              placeholder={base.hasSecret ? "Lascia vuoto per non cambiarla" : "Nessuna password registrata"}
-              autoComplete="off"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              data-1p-ignore
-              data-lpignore="true"
-              data-bwignore
-              data-form-type="other"
-              maxLength={1000}
-              disabled={pending || removeSecret}
-              style={showSecret || !secret ? undefined : maskStyle()}
-              className="h-full font-mono placeholder:font-sans"
-            />
-            <InputGroupAddon align="inline-end">
-              <InputGroupButton
-                size="icon-sm"
-                aria-label={showSecret ? "Nascondi la password digitata" : "Mostra la password digitata"}
-                aria-pressed={showSecret}
-                onClick={() => setShowSecret((s) => !s)}
-                disabled={pending || removeSecret}
-                className={HIT_44}
-              >
-                {showSecret ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-              </InputGroupButton>
-            </InputGroupAddon>
-          </InputGroup>
-          <p className="text-xs text-muted-foreground">
-            {base.hasSecret
-              ? "La password registrata resta cifrata e non viene mostrata. Scrivine una nuova solo per sostituirla."
-              : "Conservata cifrata, mai stampata in ricevuta."}
-          </p>
-          {base.hasSecret && (
-            <div className="flex min-h-11 items-center gap-3 md:min-h-0">
-              <Checkbox
-                id={id("removeSecret")}
-                checked={removeSecret}
-                onCheckedChange={(v) => {
-                  setRemoveSecret(v === true);
-                  if (v === true) setSecret("");
-                }}
-                disabled={pending}
-                className="size-5"
-              />
-              <Label htmlFor={id("removeSecret")} className="cursor-pointer font-normal">
-                Rimuovi password
-              </Label>
-            </div>
-          )}
-        </div>
-      )}
-      {area("accessories", "Accessori")}
-      {area("visualCondition", "Condizioni visive")}
-
-      <div className="grid gap-2">
-        <Label id={id("mode-label")}>Ingresso</Label>
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          spacing={0}
-          value={f.intakeMode}
-          onValueChange={(v) => v && set("intakeMode", v as Form["intakeMode"])}
-          aria-labelledby={id("mode-label")}
-          className="w-full"
-          disabled={pending}
-        >
-          {INTAKE_MODE_OPTIONS.map((o) => {
-            const Icon = o.key === "banco" ? Store : Truck;
-            return (
-              <ToggleGroupItem key={o.key} value={o.key} className="h-11 flex-1 text-muted-foreground data-[state=on]:bg-muted data-[state=on]:font-semibold data-[state=on]:text-foreground md:h-9">
-                <Icon aria-hidden />
-                {o.label}
-              </ToggleGroupItem>
-            );
-          })}
-        </ToggleGroup>
       </div>
-      {f.intakeMode === "corriere" && (
+      <p className="-mt-3 text-xs text-muted-foreground">Cambiando l&apos;urgenza le regole di assegnazione vengono rivalutate.</p>
+
+      {domains.length > 0 && (
         <div className="grid gap-2">
-          <Label htmlFor={id("tracking")}>Tracking</Label>
-          <Input
-            id={id("tracking")}
-            value={f.tracking}
-            onChange={(e) => set("tracking", e.target.value)}
-            placeholder="Numero di spedizione"
-            autoComplete="off"
-            maxLength={100}
-            className="h-11 font-mono placeholder:font-sans md:h-9"
-            disabled={pending}
-          />
+          <Label htmlFor={id("domain")}>Dominio</Label>
+          <Select value={domainValue} onValueChange={(v) => set("domainId", v === NONE ? null : v)} disabled={pending}>
+            <SelectTrigger id={id("domain")} className="h-11! w-full md:h-9!">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE}>Nessun dominio</SelectItem>
+              {domains.map((d) => (
+                <SelectItem key={d.id} value={d.id}>
+                  {d.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       )}
 
       <div className="grid gap-2">
-        <Label id={id("link-label")}>Pratica collegata</Label>
+        <Label id={id("link-label")}>Progetto collegato</Label>
         {candidates.length === 0 && !f.linkedJobId ? (
-          <p className="text-sm text-muted-foreground">
-            Il cliente non ha pratiche in {WORKSPACES[otherWs].label.toLowerCase()} da collegare.
-          </p>
+          <p className="text-sm text-muted-foreground">Il cliente non ha altri progetti da collegare.</p>
         ) : (
           <ToggleGroup
             type="single"
@@ -360,13 +308,13 @@ function JobForm({
           >
             <ToggleGroupItem value={NONE} className="h-11 justify-start gap-2 px-3 text-muted-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground md:h-9">
               <Unlink aria-hidden />
-              Nessuna
+              Nessuno
             </ToggleGroupItem>
             {candidates.map((c) => (
               <ToggleGroupItem key={c.id} value={c.id} className="h-11 justify-start gap-2 px-3 data-[state=on]:bg-muted data-[state=on]:font-semibold md:h-9">
-                <span className={cn("size-2 rounded-full", WS_DOT[c.workspace])} aria-hidden />
+                <span className={cn("size-2 shrink-0 rounded-full", WS_DOT[c.workspace])} aria-hidden />
                 <span className="font-mono">{c.code}</span>
-                <span className="truncate text-xs font-normal text-muted-foreground">{STATUS_LABELS[c.status]}</span>
+                <span className="truncate text-xs font-normal text-muted-foreground">{c.title} · {STATUS_LABELS[c.status]}</span>
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
@@ -375,7 +323,7 @@ function JobForm({
 
       {error && (
         <div role="alert" className="grid gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
-          <p className="text-destructive">{fresh ? "La pratica è stata aggiornata da un altro utente." : error}</p>
+          <p className="text-destructive">{fresh ? "Il progetto è stato aggiornato da un altro utente." : error}</p>
           {fresh && (
             <>
               <p className="text-muted-foreground">Le tue modifiche restano; gli altri campi prendono i valori aggiornati.</p>

@@ -2,11 +2,15 @@ import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { pushSubscription, user } from "@/db/schema";
 import type { Mailer, NotifyPayload } from "./deps";
+import { brandFromSettings } from "./email/brand";
+import { teamNotificationEmail } from "./email/content";
+import { sendTeamEmail } from "./email/send";
 import type { PushMessage, SendPush } from "./push";
+import { getSettings } from "./settings";
 
 export type NotifyDeps = { sendPush: SendPush; mailer: Mailer; baseUrl: string };
 
-/** Only app paths become links ("/pratiche/…"); anything else points to the home page. */
+/** Only app paths become links ("/progetti/…"); anything else points to the home page. */
 function appPath(url: string): string {
   return url.startsWith("/") && !url.startsWith("//") && !url.startsWith("/\\") ? url : "/";
 }
@@ -44,17 +48,6 @@ export async function pushToUser(db: Db, userId: string, message: PushMessage, s
   return out;
 }
 
-function emailText(p: NotifyPayload, baseUrl: string): string {
-  return [
-    p.body,
-    "",
-    `Apri: ${baseUrl}${appPath(p.url)}`,
-    "",
-    "—",
-    `Notifica automatica di Dataflow CRM. Puoi disattivare le email dal tuo profilo: ${baseUrl}/profilo`,
-  ].join("\n");
-}
-
 /**
  * Team notification: for each addressed *active* user (not banned) a push to every subscription
  * when `notifyPush`, and one email when `notifyEmail` (subject = title, body + absolute link).
@@ -78,6 +71,11 @@ export async function notify(db: Db, p: NotifyPayload, deps: NotifyDeps): Promis
       ...(p.badge !== undefined ? { badge: p.badge } : {}),
     };
     const baseUrl = deps.baseUrl.replace(/\/+$/, "");
+    const mail = teamNotificationEmail(
+      { title: p.title, body: p.body },
+      `${baseUrl}${url}`,
+      `Notifica automatica del CRM inKarma. Puoi disattivare le email dal tuo profilo: ${baseUrl}/profilo`,
+    );
     await Promise.all(
       users.map(async (u) => {
         if (u.notifyPush) {
@@ -89,7 +87,7 @@ export async function notify(db: Db, p: NotifyPayload, deps: NotifyDeps): Promis
         }
         if (u.notifyEmail) {
           try {
-            await deps.mailer.send({ to: u.email, subject: p.title, text: emailText(p, baseUrl) });
+            await sendTeamEmail(deps, { to: u.email, ...mail, brand: brandFromSettings(getSettings(db)) });
           } catch (e) {
             console.error(`[notify] email a ${u.id} non inviata: ${(e as Error).message}`);
           }

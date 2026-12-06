@@ -13,7 +13,7 @@ import { ensureIcalToken, icsFeedUrl } from "@/server/events";
 import { getNotificationPrefs } from "@/server/profile";
 import { vapidPublicKey } from "@/server/push";
 
-export const metadata: Metadata = { title: "Profilo · Dataflow CRM" };
+export const metadata: Metadata = { title: "Profilo · inKarma CRM" };
 
 /** One block of the profile page. */
 function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
@@ -37,10 +37,10 @@ export default async function ProfiloPage() {
     <>
       <PageHeader title="Profilo" description={`${user.name} · ${user.email}`} />
       <div className="grid max-w-2xl gap-6">
-        <Section id="profilo-nome" title="Il tuo nome" description="Compare nelle pratiche, nella timeline e nelle notifiche.">
+        <Section id="profilo-nome" title="Il tuo nome" description="Compare nei progetti, nella timeline e nelle notifiche.">
           <ProfileNameForm initialName={user.name} />
         </Section>
-        <Section id="profilo-notifiche" title="Notifiche" description="Come vuoi essere avvisato quando una pratica ti riguarda.">
+        <Section id="profilo-notifiche" title="Notifiche" description="Come vuoi essere avvisato quando un progetto ti riguarda.">
           <NotificationPrefs initial={prefs} />
         </Section>
         <Section

@@ -53,12 +53,12 @@ export function AppSidebar({ user }: { user: ShellUser }) {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild size="lg" tooltip="Dataflow">
+            <SidebarMenuButton asChild size="lg" tooltip="inKarma">
               <Link href="/">
                 <span className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
                   <Database className="size-4" />
                 </span>
-                <span className="text-base font-semibold tracking-tight">Dataflow</span>
+                <span className="text-base font-semibold tracking-tight">inKarma</span>
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>

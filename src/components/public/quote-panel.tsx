@@ -44,34 +44,34 @@ function outcome(s: RespondState): { tone: Tone; title: string; body: string } |
       return s.decision === "approvato"
         ? {
             tone: "success",
-            title: "Grazie, abbiamo registrato la tua approvazione",
-            body: "Avvieremo l'intervento a breve. Puoi seguire l'avanzamento da questa pagina.",
+            title: "Grazie, abbiamo registrato la sua approvazione",
+            body: "Avvieremo le attività a breve. Può seguire l'avanzamento da questa pagina.",
           }
         : {
             tone: "info",
-            title: "Abbiamo registrato il rifiuto del preventivo",
-            body: "Non eseguiremo alcun intervento. Ti contatteremo per la restituzione del dispositivo.",
+            title: "Abbiamo registrato il rifiuto della proposta",
+            body: "Non procederemo con il progetto. La contatteremo per eventuali chiarimenti.",
           };
     case "already":
       return {
         tone: "info",
-        title: "Avevamo già registrato la tua risposta",
-        body: `Preventivo ${s.decision} il ${s.at}.`,
+        title: "Avevamo già registrato la sua risposta",
+        body: `Proposta ${s.decision === "approvato" ? "approvata" : "rifiutata"} il ${s.at}.`,
       };
     case "stale":
       return {
         tone: "warning",
-        title: "Il preventivo è stato aggiornato",
+        title: "La proposta è stata aggiornata",
         body: staleQuoteBody(s.amount, s.canRespond),
       };
     case "closed":
       return {
         tone: "info",
-        title: "Il preventivo non è più in attesa di risposta",
-        body: "Lo stato aggiornato della pratica è indicato in alto. Per chiarimenti contattaci.",
+        title: "La proposta non è più in attesa di risposta",
+        body: "Lo stato aggiornato del progetto è indicato in alto. Per chiarimenti ci contatti.",
       };
     case "not_found":
-      return { tone: "error", title: "Pratica non trovata", body: "Il link potrebbe non essere più valido. Contattaci." };
+      return { tone: "error", title: "Progetto non trovato", body: "Il link potrebbe non essere più valido. Ci contatti." };
     case "error":
       return { tone: "error", title: "Risposta non registrata", body: s.error };
     default:
@@ -80,8 +80,8 @@ function outcome(s: RespondState): { tone: Tone; title: string; body: string } |
 }
 
 /**
- * Quote on the customer page: amount, description and, while it awaits an answer, the
- * "Nome e cognome" field with "Approvo il preventivo" / "Rifiuto". Each choice asks for
+ * Proposal (quote) on the customer page: amount, description and, while it awaits an answer, the
+ * "Nome e cognome" field with "Approvo la proposta" / "Rifiuto". Each choice asks for
  * confirmation; the version travels in the request so a revised quote is never approved blindly.
  * The component stays mounted across the post-answer refresh, so the outcome message persists;
  * `quote` is null when the quote is no longer shown (e.g. the job was cancelled meanwhile): then
@@ -148,7 +148,7 @@ export function QuotePanel({ token, code, quote }: { token: string; code: string
     return banner ? (
       <section aria-labelledby={ids.title} className="rounded-xl border bg-card p-5 shadow-xs sm:p-6" data-hydrated={hydrated}>
         <h2 id={ids.title} className="mb-3 text-base font-semibold">
-          Preventivo
+          Proposta
         </h2>
         {banner}
       </section>
@@ -166,7 +166,7 @@ export function QuotePanel({ token, code, quote }: { token: string; code: string
       <div className="p-5 sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h2 id={ids.title} className="text-base font-semibold">
-            Preventivo
+            Proposta
           </h2>
           {quote.sentAt && (
             <p className="text-xs text-muted-foreground">
@@ -189,8 +189,8 @@ export function QuotePanel({ token, code, quote }: { token: string; code: string
           }}
         >
           <div className="space-y-1">
-            <p className="text-sm font-semibold">La tua risposta</p>
-            <p className="text-sm text-muted-foreground">Non procediamo con l&apos;intervento senza la tua approvazione.</p>
+            <p className="text-sm font-semibold">La sua risposta</p>
+            <p className="text-sm text-muted-foreground">Non procediamo senza la sua approvazione.</p>
           </div>
           <input type="hidden" name="token" value={token} />
           <input type="hidden" name="version" value={quote.version} />
@@ -224,7 +224,7 @@ export function QuotePanel({ token, code, quote }: { token: string; code: string
           <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
             <Button type="button" className="h-11" disabled={!hydrated || pending} onClick={() => choose("approve")}>
               {pending ? <Loader2 className="animate-spin" aria-hidden /> : <ThumbsUp aria-hidden />}
-              Approvo il preventivo
+              Approvo la proposta
             </Button>
             <Button
               type="button"
@@ -246,7 +246,7 @@ export function QuotePanel({ token, code, quote }: { token: string; code: string
             ) : (
               <Info className="size-4 text-muted-foreground" aria-hidden />
             )}
-            Preventivo {quote.response!.decision} il {quote.response!.at}
+            Proposta {quote.response!.decision === "approvato" ? "approvata" : "rifiutata"} il {quote.response!.at}
           </p>
         )
       )}
@@ -256,11 +256,11 @@ export function QuotePanel({ token, code, quote }: { token: string; code: string
           <AlertDialogHeader>
             <AlertDialogTitle>{ask === "reject" ? "Confermi il rifiuto?" : "Confermi l'approvazione?"}</AlertDialogTitle>
             <AlertDialogDescription>
-              {ask === "reject" ? "Rifiuti" : "Approvi"} il preventivo di {quote.amount} per la pratica {code}, a nome di{" "}
+              {ask === "reject" ? "Rifiuta" : "Approva"} la proposta di {quote.amount} per il progetto {code}, a nome di{" "}
               <strong className="font-medium text-foreground">{name.trim()}</strong>.{" "}
               {ask === "reject"
-                ? "Non eseguiremo alcun intervento e ti contatteremo per la restituzione."
-                : "Avvieremo l'intervento descritto."}
+                ? "Non procederemo con il progetto."
+                : "Avvieremo le attività descritte."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
