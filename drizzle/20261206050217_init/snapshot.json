@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "d0629d2c-ce4d-4d11-94d5-dfba49eb7b42",
+  "id": "705f5fbc-c61c-429f-bb8e-c8f016b4a684",
   "prevIds": [
-    "fd454a0a-10cb-461a-b60c-20d515e71e54"
+    "00000000-0000-0000-0000-000000000000"
   ],
   "ddl": [
     {
@@ -47,6 +47,10 @@
       "entityType": "tables"
     },
     {
+      "name": "news_seen",
+      "entityType": "tables"
+    },
+    {
       "name": "note",
       "entityType": "tables"
     },
@@ -72,6 +76,18 @@
     },
     {
       "name": "status_event",
+      "entityType": "tables"
+    },
+    {
+      "name": "task",
+      "entityType": "tables"
+    },
+    {
+      "name": "todo_order",
+      "entityType": "tables"
+    },
+    {
+      "name": "todo_pin",
       "entityType": "tables"
     },
     {
@@ -445,6 +461,16 @@
     {
       "table": "customer",
       "name": "address",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "customer",
+      "name": "addressParts",
       "type": "text",
       "notNull": false,
       "autoincrement": false,
@@ -1043,6 +1069,36 @@
       "entityType": "columns"
     },
     {
+      "table": "news_seen",
+      "name": "userId",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "news_seen",
+      "name": "lastSeen",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "news_seen",
+      "name": "seenAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
       "table": "note",
       "name": "id",
       "type": "text",
@@ -1403,6 +1459,186 @@
       "entityType": "columns"
     },
     {
+      "table": "task",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "task",
+      "name": "title",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "task",
+      "name": "jobId",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "task",
+      "name": "assigneeId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "task",
+      "name": "createdById",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "task",
+      "name": "dueDate",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "task",
+      "name": "doneAt",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "task",
+      "name": "doneById",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "task",
+      "name": "createdAt",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo_order",
+      "name": "userId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo_order",
+      "name": "kind",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo_order",
+      "name": "refId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo_order",
+      "name": "position",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo_pin",
+      "name": "id",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo_pin",
+      "name": "userId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo_pin",
+      "name": "kind",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo_pin",
+      "name": "refId",
+      "type": "text",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "todo_pin",
+      "name": "position",
+      "type": "integer",
+      "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
       "table": "user",
       "name": "id",
       "type": "text",
@@ -1701,6 +1937,20 @@
       "entityType": "indexes"
     },
     {
+      "table": "job",
+      "name": "job_signature_linkHash_idx",
+      "columns": [
+        {
+          "value": "json_extract(\"signature\", '$.linkHash')",
+          "isExpression": true
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "job_device",
       "name": "job_device_deviceId_idx",
       "columns": [
@@ -1766,6 +2016,60 @@
         }
       ],
       "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "task",
+      "name": "task_assignee_done_idx",
+      "columns": [
+        {
+          "value": "assigneeId",
+          "isExpression": false
+        },
+        {
+          "value": "doneAt",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "task",
+      "name": "task_jobId_idx",
+      "columns": [
+        {
+          "value": "jobId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
+      "table": "todo_pin",
+      "name": "todo_pin_user_kind_ref_uq",
+      "columns": [
+        {
+          "value": "userId",
+          "isExpression": false
+        },
+        {
+          "value": "kind",
+          "isExpression": false
+        },
+        {
+          "value": "refId",
+          "isExpression": false
+        }
+      ],
+      "isUnique": true,
       "where": null,
       "origin": "manual",
       "entityType": "indexes"
@@ -1980,6 +2284,21 @@
       "entityType": "fks"
     },
     {
+      "table": "task",
+      "name": "fk_task_jobId_job_id_fk",
+      "columns": [
+        "jobId"
+      ],
+      "tableTo": "job",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "nameExplicit": false,
+      "entityType": "fks"
+    },
+    {
       "table": "event_assignee",
       "name": "event_assignee_pk",
       "columns": [
@@ -2005,6 +2324,17 @@
       "columns": [
         "jobId",
         "deviceId"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "todo_order",
+      "name": "todo_order_pk",
+      "columns": [
+        "userId",
+        "kind",
+        "refId"
       ],
       "nameExplicit": false,
       "entityType": "pks"
@@ -2073,6 +2403,15 @@
       "entityType": "pks"
     },
     {
+      "table": "news_seen",
+      "name": "news_seen_pk",
+      "columns": [
+        "userId"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
       "table": "note",
       "name": "note_pk",
       "columns": [
@@ -2120,6 +2459,24 @@
     {
       "table": "status_event",
       "name": "status_event_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "task",
+      "name": "task_pk",
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
+      "entityType": "pks"
+    },
+    {
+      "table": "todo_pin",
+      "name": "todo_pin_pk",
       "columns": [
         "id"
       ],

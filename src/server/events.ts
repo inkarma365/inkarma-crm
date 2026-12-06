@@ -477,7 +477,7 @@ export function calendarFeedResponse(
     headers: {
       ...FEED_HEADERS,
       "Content-Type": "text/calendar; charset=utf-8",
-      "Content-Disposition": 'inline; filename="dataflow-crm.ics"',
+      "Content-Disposition": 'inline; filename="inkarma-crm.ics"',
     },
   });
 }

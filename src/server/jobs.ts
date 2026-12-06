@@ -6,7 +6,6 @@ import { assignmentRule, customer, device, job, jobAssignee, jobDevice, statusEv
 import { DEVICE_TYPES, WORKSPACES, type Workspace } from "@/domain/catalog";
 import { formatJobCode } from "@/domain/codes";
 import { encryptSecret } from "@/domain/crypto";
-import { customerAddressSchema, formatAddress } from "@/domain/address";
 import { MSG } from "@/domain/intake";
 import { matchAssignees, matchRuleAssignees, type Rule } from "@/domain/rules";
 import { isNoSerial, normalizeSerial } from "@/domain/serial";
@@ -15,8 +14,6 @@ import type { Deps } from "@/server/deps";
 import { DuplicateSerialError, InvalidSerialError, intakeDevice, resolveDevice, type IntakeDevice } from "@/server/devices";
 import { getSecretsKey } from "@/server/secrets";
 import { nextSequence } from "@/server/sequences";
-import { parcelSchema } from "@/server/settings";
-import { insertPickupDraft } from "@/server/shipment-draft";
 
 export { getActiveUserIds };
 export type { IntakeDevice };
@@ -68,19 +65,6 @@ export const intakeInput = z
     tracking: optText,
     urgency: z.enum(URG),
     linkedJobId: optText,
-    /**
-     * "Salva e richiedi ritiro" (Ingresso = Corriere): the pickup `bozza` is created with the job;
-     * `address` is the customer's address completed in the intake block (saved on the customer).
-     */
-    pickup: z
-      .object({
-        parcels: z.array(parcelSchema, { error: "Colli non validi" }).min(1).max(10).optional(),
-        insuranceCents: z.number().int().min(0).max(5_000_000).nullable().optional(),
-        serviceId: z.number().int().positive().nullable().optional(),
-        address: customerAddressSchema.optional(),
-      })
-      .strict()
-      .optional(),
   })
   .superRefine((v, ctx) => {
     const allowed = DEVICE_TYPES[v.workspace].map((t) => t.key);
@@ -308,20 +292,6 @@ export function createJob(
         emailStatus: "disattivata",
       })
       .run();
-    if (input.pickup && input.intakeMode === "corriere") {
-      let c = cust;
-      if (input.pickup.address) {
-        const parts = input.pickup.address;
-        c =
-          tx
-            .update(customer)
-            .set({ addressParts: parts, address: formatAddress(parts) })
-            .where(eq(customer.id, cust.id))
-            .returning()
-            .get() ?? cust;
-      }
-      insertPickupDraft(tx, { jobId: id, customer: c, deviceTypes: types, pickup: input.pickup, byUserId, now });
-    }
     const assigneeIds = recomputeAssignees(tx, id);
     return { job: row, deviceIds, assigneeIds, types, customerName: cust.name };
   });

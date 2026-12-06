@@ -23,8 +23,6 @@ import { cn } from "@/lib/utils";
 /** Preformatted on the server (Europe/Rome, it-IT), so server and client render the same text. */
 export type PublicQuoteView = {
   amount: string;
-  /** Part of the amount due to shipping, or null. */
-  shipping: string | null;
   description: string;
   version: number;
   sentAt: string | null;
@@ -177,7 +175,6 @@ export function QuotePanel({ token, code, quote }: { token: string; code: string
           )}
         </div>
         <p className="mt-3 text-3xl font-semibold tracking-tight tabular-nums">{quote.amount}</p>
-        {quote.shipping && <p className="mt-1 text-sm text-muted-foreground tabular-nums">di cui spedizione {quote.shipping}</p>}
         <p className="mt-3 text-sm leading-relaxed break-words whitespace-pre-wrap">{quote.description}</p>
       </div>
 

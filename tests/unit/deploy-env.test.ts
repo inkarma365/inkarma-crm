@@ -36,9 +36,8 @@ describe("deployEnvReport", () => {
     expect(deployEnvReport({ ...good, NEXT_PUBLIC_GOOGLE_PLACES_API_KEY: "k" }, opts).errors.join()).toMatch(/NEXT_PUBLIC_GOOGLE_PLACES_API_KEY/);
   });
 
-  it("warns when the label worker is off, and knows every shipping variable", () => {
-    expect(deployEnvReport({ ...good, SHIPPING_WORKER: "off" }, opts).warnings.join()).toMatch(/SHIPPING_WORKER=off/);
-    for (const k of ["PACCOFACILE_TRANSPORT", "PLACES_TRANSPORT", "PACCOFACILE_ALLOW_LIVE_IN_DEV", "SHIPPING_WORKER", "GOOGLE_PLACES_API_KEY"]) {
+  it("knows every Places variable", () => {
+    for (const k of ["PLACES_TRANSPORT", "GOOGLE_PLACES_API_KEY"]) {
       expect(DEPLOY_ENV_KEYS).toContain(k);
     }
   });
@@ -81,11 +80,10 @@ describe("deployEnvReport", () => {
     expect(deployEnvReport({ ...good, AUTH_RATE_LIMIT_DISABLED: "1" }, opts).errors.join()).toMatch(/AUTH_RATE_LIMIT_DISABLED/);
   });
 
-  it("refuses fake shipping and places transports (error, not warning)", () => {
-    const r = deployEnvReport({ ...good, PACCOFACILE_TRANSPORT: "fake", PLACES_TRANSPORT: "fake" }, opts);
-    expect(r.errors.join()).toMatch(/PACCOFACILE_TRANSPORT=fake/);
+  it("refuses the fake places transport (error, not warning)", () => {
+    const r = deployEnvReport({ ...good, PLACES_TRANSPORT: "fake" }, opts);
     expect(r.errors.join()).toMatch(/PLACES_TRANSPORT=fake/);
-    expect(deployEnvReport({ ...good, PACCOFACILE_TRANSPORT: "" }, opts).errors).toEqual([]);
+    expect(deployEnvReport({ ...good, PLACES_TRANSPORT: "" }, opts).errors).toEqual([]);
   });
 
   it("warns, without failing, when push or email will be off", () => {

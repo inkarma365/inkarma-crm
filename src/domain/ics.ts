@@ -93,7 +93,7 @@ export function buildIcs(events: IcsEvent[], calName: string, opts: { baseUrl?: 
   ];
   for (const e of events) {
     const startKey = romeDateKey(e.startsAt);
-    lines.push("BEGIN:VEVENT", `UID:${e.id}@dataflow-crm`, `DTSTAMP:${stamp}`);
+    lines.push("BEGIN:VEVENT", `UID:${e.id}@inkarma-crm`, `DTSTAMP:${stamp}`);
     if (e.updatedAt) {
       lines.push(
         `LAST-MODIFIED:${utcStamp(e.updatedAt)}`,

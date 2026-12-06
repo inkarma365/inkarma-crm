@@ -82,11 +82,11 @@ smoke
 
 step "restore after losing the data folder"
 (cd "$APP" && HOME="$SRV" node --env-file=.env scripts/backup.mjs --restore latest) && fail "restore ran while the CRM was up"
-pm2 stop dataflow-crm >/dev/null
+pm2 stop inkarma-crm >/dev/null
 rm -rf "${SRV:?}/crm-data/"*
 (cd "$APP" && HOME="$SRV" node --env-file=.env --disable-warning=ExperimentalWarning scripts/backup.mjs --restore latest)
 [ "$(cat "$SRV/crm-data/uploads/job-prova/foto.webp")" = foto ] || fail "uploads not restored"
-pm2 start dataflow-crm >/dev/null
+pm2 start inkarma-crm >/dev/null
 for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:3300/api/healthz >/dev/null 2>&1 && break; sleep 1; done
 smoke # the admin user (database) is back
 

@@ -1,1 +1,0 @@
-CREATE INDEX `job_signature_linkHash_idx` ON `job` (json_extract("signature", '$.linkHash'));

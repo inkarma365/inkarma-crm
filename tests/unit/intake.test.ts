@@ -1,6 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { job, user } from "@/db/schema";
-import { emptyAddressParts } from "@/domain/address";
 import { createTestDb } from "../helpers/db";
 import { testDeps } from "../helpers/deps";
 import {
@@ -14,8 +13,6 @@ import {
   newDevice,
   newIntakeId,
   parseDraft,
-  pickupActive,
-  pickupAddressErrors,
   serializeDraft,
   validateDraft,
   type IntakeDraft,
@@ -152,7 +149,6 @@ describe("misc helpers", () => {
   it("intakeTarget and fieldErrorsFromIssues", () => {
     expect(intakeTarget("j1", "open")).toBe("/pratiche/j1");
     expect(intakeTarget("j1", "print")).toBe("/pratiche/j1?stampa=1");
-    expect(intakeTarget("j1", "ritiro")).toBe("/pratiche/j1?spedizione=ritiro");
     expect(intakeTarget("j1", "sign")).toBe("/pratiche/j1?firma=1");
     expect(
       fieldErrorsFromIssues([
@@ -350,46 +346,11 @@ describe("submitIntake", () => {
   });
 });
 
-describe("courier pickup in the draft (v2)", () => {
-  const address = { ...emptyAddressParts(), street: "Via Roma", number: "12", postalCode: "00184", city: "Roma", province: "RM" };
-
-  it("migrates a version 1 draft without losing anything", () => {
-    const d = filled({ intakeMode: "corriere", tracking: "", accessories: "Alimentatore", urgency: "priorita", symptoms: ["Non rilevato"] });
-    const v2 = JSON.parse(serializeDraft(d, new Date("2026-12-02T10:00:00Z")));
-    // what version 1 stored: same shape, no pickup
-    const { pickup: _pickup, ...draftV1 } = v2.draft;
-    void _pickup;
-    const v1 = JSON.stringify({ ...v2, v: 1, draft: draftV1 });
-    const back = parseDraft(v1, "rd")!;
-    expect(back.draft).toEqual({ ...d, secret: "", devices: back.draft.devices, pickup: { requested: true, parcels: null, insuranceCents: null, address: null } });
-    expect(back.draft.devices.map((x) => x.serial)).toEqual(["wd123"]);
-    expect(back.savedAt.toISOString()).toBe("2026-12-02T10:00:00.000Z");
-    // a version 1 courier intake with a tracking: the customer ships by themselves
-    const withTracking = JSON.stringify({ ...v2, v: 1, draft: { ...draftV1, tracking: "1Z999" } });
-    expect(parseDraft(withTracking, "rd")!.draft.pickup.requested).toBe(false);
-    expect(parseDraft(withTracking, "rd")!.draft.tracking).toBe("1Z999");
-    // unknown future versions are dropped
-    expect(parseDraft(JSON.stringify({ ...v2, v: 3 }), "rd")).toBeNull();
-  });
-
-  it("round-trips the pickup block and drops malformed values", () => {
-    const parcels = [{ type: "pacco" as const, weightGrams: 2000, lengthCm: 30, heightCm: 20, depthCm: 10 }];
-    const d = filled({ intakeMode: "corriere", pickup: { requested: true, parcels, insuranceCents: 30000, address } });
-    expect(parseDraft(serializeDraft(d, new Date()), "rd")!.draft.pickup).toEqual(d.pickup);
-    const raw = JSON.parse(serializeDraft(d, new Date()));
-    raw.draft.pickup = { requested: false, parcels: [{ type: "pacco", weightGrams: "x" }], insuranceCents: -5, address: { street: 1 } };
-    expect(parseDraft(JSON.stringify(raw), "rd")!.draft.pickup).toEqual({ requested: false, parcels: null, insuranceCents: null, address: null });
-  });
-
-  it("sends the pickup only when active, with the address completed in the block", () => {
-    const d = filled({ intakeMode: "corriere", pickup: { requested: true, parcels: null, insuranceCents: null, address } });
-    expect(pickupActive(d, true)).toBe(true);
-    expect(pickupActive(d, false)).toBe(false);
-    expect(pickupActive({ ...d, intakeMode: "banco" }, true)).toBe(false);
-    expect(draftToPayload(d, { active: true, serviceId: 108 }).pickup).toEqual({ insuranceCents: null, serviceId: 108, address });
-    expect(draftToPayload(d).pickup).toBeUndefined();
-    expect(pickupAddressErrors(d)).toEqual({});
-    const noAddress = filled({ intakeMode: "corriere" });
-    expect(Object.keys(pickupAddressErrors(noAddress))).toEqual(expect.arrayContaining(["street", "number", "postalCode", "city"]));
+describe("draft versions", () => {
+  it("drops drafts of an unknown version", () => {
+    const d = filled({ intakeMode: "corriere", tracking: "1Z999" });
+    const raw = JSON.parse(serializeDraft(d, new Date("2026-12-02T10:00:00Z")));
+    expect(parseDraft(JSON.stringify(raw), "rd")!.draft.tracking).toBe("1Z999");
+    expect(parseDraft(JSON.stringify({ ...raw, v: 99 }), "rd")).toBeNull();
   });
 });

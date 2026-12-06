@@ -4,14 +4,12 @@ import type { Db } from "@/db/client";
 import { customer, device, EMAIL_STATUSES, job, jobDevice, statusEvent } from "@/db/schema";
 import { deviceTypeLabel } from "@/domain/intake";
 import { buildWhatsAppUrl } from "@/domain/phone";
-import { quoteShippingText } from "@/domain/quote-shipping";
 import { isTerminal, STATUS_LABELS, STATUSES, type Status } from "@/domain/status";
 import { renderTemplate } from "@/domain/templates";
 import { formatEuro } from "@/lib/format";
 import type { Deps } from "@/server/deps";
 import { UserError } from "@/server/errors";
 import { removeFutureJobEvents } from "@/server/event-cleanup";
-import { applyJobStatusToShipments } from "@/server/shipment-status";
 import { getSettings } from "@/server/settings";
 
 export type EmailStatus = (typeof EMAIL_STATUSES)[number];
@@ -20,10 +18,7 @@ type JobRow = typeof job.$inferSelect;
 
 /** Job columns a caller may write together with the status (quote data, see quote.ts). */
 export type JobStatusExtras = Partial<
-  Pick<
-    typeof job.$inferInsert,
-    "quoteAmountCents" | "quoteShippingCents" | "quoteShippingLines" | "quoteDescription" | "quoteVersion" | "quoteSentAt" | "quoteResponse"
-  >
+  Pick<typeof job.$inferInsert, "quoteAmountCents" | "quoteDescription" | "quoteVersion" | "quoteSentAt" | "quoteResponse">
 >;
 
 export type ChangeStatusInput = {
@@ -138,8 +133,6 @@ function buildContext(
       link: `${baseUrl.replace(/\/+$/, "")}/s/${j.publicToken}`,
       azienda: settings.company.name,
       importo: j.quoteAmountCents == null ? "" : formatEuro(j.quoteAmountCents),
-      /** ", di cui spedizione 18,00 €" after the amount, or nothing. */
-      spedizione: quoteShippingText(j.quoteShippingCents),
       /** The quote description (what the amount covers). */
       preventivo: j.quoteDescription ?? "",
       stato: STATUS_LABELS[j.status],
@@ -225,8 +218,6 @@ export async function changeStatus(db: Db, rawInput: ChangeStatusInput, deps: De
       .run();
     // closed: future appointments go (calendar and phone feeds), with a timeline note
     if (isTerminal(input.to)) removeFutureJobEvents(tx as unknown as Db, input.jobId, now, input.byUserId ?? CUSTOMER_NOTE_AUTHOR);
-    // riconsegnato: the paid return is delivered; annullato: drafts are cancelled (shipment-status.ts)
-    if (current.status !== input.to) applyJobStatusToShipments(tx as unknown as Db, input.jobId, input.to, now, input.byUserId ?? CUSTOMER_NOTE_AUTHOR);
     const ev = tx
       .insert(statusEvent)
       .values({

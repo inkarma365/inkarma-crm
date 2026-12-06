@@ -1,14 +1,9 @@
-import { type Db, getDb } from "@/db/client";
+import { getDb } from "@/db/client";
 import { UserError } from "./errors";
 import { getMailer } from "./mailer";
 import { notify } from "./notify";
-import { createPaccofacileClient } from "./paccofacile/client";
-import { createFakePaccofacileClient, getFakeState } from "./paccofacile/fake";
-import type { PaccofacileClient } from "./paccofacile/types";
 import { placesClient, type PlacesClient } from "./places";
 import { sendPush } from "./push";
-import { getSettings } from "./settings";
-import { getShippingCredentials } from "./shipping-settings";
 
 export type Mailer = {
   send(msg: {
@@ -37,12 +32,6 @@ export type Deps = {
   mailer: Mailer;
   notify: (p: NotifyPayload) => Promise<void>;
   baseUrl: string;
-  /**
-   * Paccofacile client for the configured environment, or null when the credentials are missing
-   * (shipping off). With PACCOFACILE_TRANSPORT=fake: the in-memory fake, always configured.
-   * May throw a PaccofacileError (live environment outside production, see client.ts).
-   */
-  shipping: (db: Db) => PaccofacileClient | null;
   /** Google Places (address suggestions), or null without a key: the address stays manual. */
   places: PlacesClient | null;
 };
@@ -69,15 +58,6 @@ export function requirePublicBaseUrl(env: Record<string, string | undefined> = p
   return DEV_BASE_URL;
 }
 
-/** The Paccofacile client from the settings and the encrypted credentials (see `Deps.shipping`). */
-export function shippingClient(db: Db, env: Record<string, string | undefined> = process.env): PaccofacileClient | null {
-  const environment = getSettings(db).shipping.environment;
-  if (env.PACCOFACILE_TRANSPORT === "fake") return createFakePaccofacileClient(getFakeState(env), environment);
-  const creds = getShippingCredentials(db);
-  if (!creds) return null;
-  return createPaccofacileClient({ environment, ...creds }, undefined, { env });
-}
-
 /** Real dependencies. `notify` sends web-push + email to the team (never throws, see notify.ts). */
 export function getDeps(): Deps {
   const mailer = getMailer();
@@ -87,7 +67,6 @@ export function getDeps(): Deps {
     mailer,
     notify: (p) => notify(getDb(), p, { sendPush, mailer, baseUrl }),
     baseUrl,
-    shipping: (db) => shippingClient(db),
     places: placesClient(),
   };
 }

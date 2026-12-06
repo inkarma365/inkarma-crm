@@ -10,12 +10,8 @@ export default async function MessaggiPage() {
   const s = getSettings(getDb());
   return (
     <MessagesEditor
-      initial={{ templates: s.templates, quoteTemplate: s.quoteTemplate, shippingTemplates: s.shippingTemplates }}
-      defaults={{
-        templates: DEFAULT_SETTINGS.templates,
-        quoteTemplate: DEFAULT_SETTINGS.quoteTemplate,
-        shippingTemplates: DEFAULT_SETTINGS.shippingTemplates,
-      }}
+      initial={{ templates: s.templates, quoteTemplate: s.quoteTemplate }}
+      defaults={{ templates: DEFAULT_SETTINGS.templates, quoteTemplate: DEFAULT_SETTINGS.quoteTemplate }}
       example={{ azienda: s.company.name, baseUrl: publicBaseUrl() }}
     />
   );

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import { setting } from "@/db/schema";
-import { DEFAULT_SETTINGS, SHIPPING_TEMPLATE_KEYS, type DeepPartial, type Settings } from "@/domain/defaults";
+import { DEFAULT_SETTINGS, type DeepPartial, type Settings } from "@/domain/defaults";
 import {
   BODY_MAX,
   companyFields,
@@ -14,9 +14,6 @@ import {
   WHATSAPP_MAX,
 } from "@/domain/settings-validation";
 import { STATUSES } from "@/domain/status";
-import { shipmentPartySchema } from "@/domain/address";
-import { DEVICE_TYPES } from "@/domain/catalog";
-import { ENVELOPE_SIZES, PARCEL_PRESET_KEYS, PRICING_MODES, SHIPPING_ENVIRONMENTS } from "@/domain/shipping-types";
 
 export type { Settings, DeepPartial };
 
@@ -26,43 +23,6 @@ const conditionsText = templateText(CONDITION_KEYS, CONDITIONS_MAX);
 
 const templateSchema = z
   .object({ emailEnabled: z.boolean(), subject, body, whatsapp: templateText(MESSAGE_KEYS, WHATSAPP_MAX) })
-  .partial()
-  .strict();
-
-const DEVICE_TYPE_KEYS = [...new Set(Object.values(DEVICE_TYPES).flatMap((list) => list.map((t) => t.key)))];
-
-const int = (min: number, max: number) => z.number().int().min(min).max(max);
-
-/** Paccofacile minimums: 1 kg, 2 cm per side. Upper bounds only catch typos. */
-export const parcelSchema = z.discriminatedUnion("type", [
-  z
-    .object({
-      type: z.literal("pacco"),
-      weightGrams: int(1000, 1_000_000),
-      lengthCm: int(2, 1000),
-      heightCm: int(2, 1000),
-      depthCm: int(2, 1000),
-    })
-    .strict(),
-  z.object({ type: z.literal("busta"), size: z.enum(ENVELOPE_SIZES) }).strict(),
-]);
-
-const parcelPresetSchema = z
-  .object({ preset: z.enum(PARCEL_PRESET_KEYS), parcel: parcelSchema, perDiskGrams: int(0, 100_000).nullable() })
-  .strict();
-
-const shippingPatchSchema = z
-  .object({
-    environment: z.enum(SHIPPING_ENVIRONMENTS),
-    lab: shipmentPartySchema,
-    parcelPresets: z.partialRecord(z.enum(DEVICE_TYPE_KEYS as [string, ...string[]]), parcelPresetSchema),
-    preferredServiceId: z.number().int().positive().nullable(),
-    defaultPricing: z.object({ ritiro: z.enum(PRICING_MODES), ritorno: z.enum(PRICING_MODES) }).partial().strict(),
-    billing: z
-      .object({ type: z.union([z.literal(1), z.literal(2)]).nullable(), date: z.union([z.literal(1), z.literal(2)]).nullable() })
-      .partial()
-      .strict(),
-  })
   .partial()
   .strict();
 
@@ -77,10 +37,6 @@ const patchSchema = z
     staleDays: daysField("staleDays"),
     custodyDays: daysField("custodyDays"),
     workCopyDays: daysField("workCopyDays"),
-    shipping: shippingPatchSchema,
-    shippingTemplates: z
-      .object(Object.fromEntries(SHIPPING_TEMPLATE_KEYS.map((k) => [k, z.object({ subject, body, whatsapp: templateText(MESSAGE_KEYS, WHATSAPP_MAX) }).partial().strict().optional()])))
-      .strict(),
   })
   .partial()
   .strict();
@@ -91,22 +47,15 @@ function isObj(v: unknown): v is Json {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/**
- * Values replaced as a whole instead of merged key by key: a parcel preset switching from "pacco"
- * to "busta" must not keep the old weight and sizes, and the lab is always saved complete.
- */
-const WHOLE_VALUES = [/^shipping\.lab$/, /^shipping\.parcelPresets\.[^.]+$/];
-
 function deepMerge(base: unknown, over: unknown, path = ""): unknown {
-  if (!isObj(base) || !isObj(over) || WHOLE_VALUES.some((re) => re.test(path))) return over === undefined ? base : over;
+  if (!isObj(base) || !isObj(over)) return over === undefined ? base : over;
   const out: Json = { ...base };
   for (const [k, v] of Object.entries(over)) out[k] = deepMerge(base[k], v, path ? `${path}.${k}` : k);
   return out;
 }
 
 /**
- * Stored overrides of the `Settings` keys only. Other rows of `setting` (e.g. the encrypted
- * `shippingSecrets`, read only by server/shipping-settings.ts) never reach `getSettings`.
+ * Stored overrides of the `Settings` keys only. Other rows of `setting` never reach `getSettings`.
  */
 function readStored(db: Db): Json {
   const out: Json = {};

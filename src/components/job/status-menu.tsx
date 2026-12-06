@@ -23,14 +23,12 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { requestShipmentSheet } from "@/components/shipping/open-sheet";
 import { isTerminal, STATUS_LABELS, STATUSES, suggestedNext, type Status } from "@/domain/status";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { HIT_44 } from "@/lib/utils";
 import { changeStatusAction } from "@/app/(app)/pratiche/[id]/actions";
 import type { JobQuote } from "@/server/job-page";
 import { QuoteDialog, RecordResponseDialog } from "./quote-card";
-import type { QuoteShippingSource } from "./quote-shipping-rows";
 import { StatusDot } from "./status-badge";
 import { focusStatusToast, showStatusToast } from "./status-toast";
 import { useJobEvents } from "@/components/calendar/job-events";
@@ -48,8 +46,6 @@ export function StatusActions({
   customerEmail,
   clearsSecret,
   quote,
-  quoteShipping = null,
-  returnByCourier = false,
 }: {
   jobId: string;
   status: Status;
@@ -59,10 +55,6 @@ export function StatusActions({
   /** The job still holds an RD secret (cleared by terminal statuses). */
   clearsSecret: boolean;
   quote: JobQuote | null;
-  /** Shipping rows the quote dialog proposes. */
-  quoteShipping?: QuoteShippingSource | null;
-  /** Courier job with Paccofacile configured: "Pronto" offers the return shipment instead of the pickup appointment. */
-  returnByCourier?: boolean;
 }) {
   const hydrated = useHydrated();
   const router = useRouter();
@@ -103,15 +95,9 @@ export function StatusActions({
         return;
       }
       setTarget(null);
-      // ready: by courier the return sheet (sender = lab, UX §4), at the counter the pickup appointment
+      // ready: offer the pickup appointment at the counter
       const followUp =
-        to !== "pronto"
-          ? undefined
-          : returnByCourier
-            ? { label: "Prepara la spedizione", onClick: () => requestShipmentSheet("ritorno") }
-            : jobEvents
-              ? { label: "Fissa il ritiro", onClick: () => jobEvents.openNew("ritiro") }
-              : undefined;
+        to === "pronto" && jobEvents ? { label: "Fissa il ritiro", onClick: () => jobEvents.openNew("ritiro") } : undefined;
       const { opener } = returnFocus.current;
       returnFocus.current.toastId = showStatusToast(r, undefined, followUp, () =>
         opener instanceof HTMLElement && opener.isConnected ? opener : menuTriggerRef.current,
@@ -171,7 +157,6 @@ export function StatusActions({
         status={status}
         current={quote}
         customerEmail={customerEmail}
-        shipping={quoteShipping}
       />
       {quote && (
         <RecordResponseDialog

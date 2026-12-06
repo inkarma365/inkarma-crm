@@ -5,7 +5,6 @@ import Link from "next/link";
 import { StatusDot, UrgencyBadge } from "@/components/job/status-badge";
 import { Button } from "@/components/ui/button";
 import type { TodoJob } from "@/domain/priority";
-import { CHORE_CHECK, CHORE_COURIER, CHORE_PRINT } from "@/domain/shipment-list";
 import { STATUS_LABELS } from "@/domain/status";
 import { cn } from "@/lib/utils";
 import { DRAGGING, type RowProps } from "./row-drag";
@@ -29,9 +28,7 @@ export function Reasons({ reasons, className }: { reasons: string[]; className?:
             "inline-flex h-5 items-center rounded-full px-2 text-xs font-medium whitespace-nowrap",
             r.startsWith("Scaduta")
               ? "bg-red-500/12 text-red-700 dark:text-red-300"
-              : r === CHORE_CHECK
-                ? "bg-rose-500/12 text-rose-700 dark:text-rose-300"
-                : r === "Scade oggi" || r === CHORE_COURIER || r === CHORE_PRINT
+              : r === "Scade oggi"
                 ? "bg-amber-500/15 text-amber-800 dark:text-amber-300"
                 : r === "Scade domani"
                   ? "bg-sky-500/12 text-sky-700 dark:text-sky-300"
@@ -61,7 +58,7 @@ export function TodoRowJob({ item, pinned, move, drag, waiting = false }: RowPro
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Link
-              href={item.shipping?.length ? `/pratiche/${item.id}#spedizioni` : `/pratiche/${item.id}`}
+              href={`/pratiche/${item.id}`}
               data-row
               className="font-mono text-sm font-semibold underline-offset-4 after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-none focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
             >

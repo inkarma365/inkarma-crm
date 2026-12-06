@@ -10,7 +10,7 @@ test("address autocomplete: keyboard pick, verified summary, missing civico, Esc
   await page.getByLabel("Cerca cliente").fill(name);
   await page.getByRole("option", { name: `Crea nuovo «${name}»` }).click();
 
-  await page.getByRole("button", { name: "Aggiungi indirizzo (per le spedizioni)" }).click();
+  await page.getByRole("button", { name: "Aggiungi indirizzo" }).click();
 
   const street = page.getByRole("combobox", { name: "Via" });
   const list = page.getByRole("listbox", { name: "Indirizzi suggeriti" });

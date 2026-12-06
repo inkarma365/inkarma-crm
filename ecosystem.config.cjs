@@ -16,7 +16,7 @@ const fileEnv = existsSync(envFile) ? parseEnv(readFileSync(envFile, "utf8")) : 
 module.exports = {
   apps: [
     {
-      name: "dataflow-crm",
+      name: "inkarma-crm",
       script: "server.js",
       cwd: __dirname,
       node_args: "--disable-warning=ExperimentalWarning", // node:sqlite still says it's experimental on Node 22

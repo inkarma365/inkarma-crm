@@ -13,11 +13,5 @@ export async function register() {
     const { getDb } = await import("./db/client");
     const { runMigrations } = await import("./db/migrate");
     runMigrations(getDb());
-    // label downloads and retention for Paccofacile shipments (off in e2e: "Riprova ora" drives it)
-    if (process.env.SHIPPING_WORKER !== "off") {
-      const { startShippingWorker } = await import("./server/shipping-worker");
-      const { getDeps } = await import("./server/deps");
-      startShippingWorker(getDb, getDeps);
-    }
   }
 }

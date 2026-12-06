@@ -1,5 +1,3 @@
-import { emptyAddressParts } from "./address";
-import type { ParcelPreset, ShippingSettings } from "./shipping-types";
 import type { Status } from "./status";
 
 export type StatusTemplate = {
@@ -27,26 +25,6 @@ export type Settings = {
   staleDays: number;
   custodyDays: number;
   workCopyDays: number;
-  shipping: ShippingSettings;
-  /** Customer emails about shipments (Impostazioni › Messaggi). No cost or margin, ever. */
-  shippingTemplates: Record<ShippingTemplateKey, ShippingTemplate>;
-};
-
-/** `whatsapp`: the short text of "Avvisa su WhatsApp" (the label email has none: the PDF goes by email). */
-export type ShippingTemplate = { subject: string; body: string; whatsapp?: string };
-
-/**
- * - ritiro_prenotato: at the purchase of a pickup (date, time slot, packing instructions);
- * - etichetta: pickup label ready and the customer has to print it (PDF attached);
- * - in_viaggio: first tracking number of a return shipment.
- */
-export const SHIPPING_TEMPLATE_KEYS = ["ritiro_prenotato", "etichetta", "in_viaggio"] as const;
-export type ShippingTemplateKey = (typeof SHIPPING_TEMPLATE_KEYS)[number];
-
-export const SHIPPING_TEMPLATE_LABELS: Record<ShippingTemplateKey, string> = {
-  ritiro_prenotato: "Ritiro prenotato",
-  etichetta: "Ecco l'etichetta",
-  in_viaggio: "In viaggio verso di te",
 };
 
 export type DeepPartial<T> = {
@@ -55,7 +33,7 @@ export type DeepPartial<T> = {
 
 const BOZZA = "BOZZA — testo da far verificare a un legale";
 
-const PRIVACY = `Trattamento dei dati personali. Ai sensi del Regolamento (UE) 2016/679 (GDPR), il titolare del trattamento è Dataflow di Carta Francesco. I dati del Cliente sono trattati solo per eseguire il servizio richiesto e gli adempimenti di legge; per le spedizioni sono comunicati a Paccofacile e al corriere; per compilare e verificare gli indirizzi il testo digitato è trasmesso a Google (Google Maps Platform). Per esercitare i propri diritti o chiedere informazioni il Cliente può scrivere a info@data-flow.pro.`;
+const PRIVACY = `Trattamento dei dati personali. Ai sensi del Regolamento (UE) 2016/679 (GDPR), il titolare del trattamento è Dataflow di Carta Francesco. I dati del Cliente sono trattati solo per eseguire il servizio richiesto e gli adempimenti di legge; per compilare e verificare gli indirizzi il testo digitato è trasmesso a Google (Google Maps Platform). Per esercitare i propri diritti o chiedere informazioni il Cliente può scrivere a info@data-flow.pro.`;
 
 const FORO = `Foro competente. Per ogni controversia, se il Cliente è un consumatore, è competente il giudice del luogo di residenza o domicilio del Cliente; se il Cliente è un professionista, è competente in via esclusiva il Foro di Ferrara.`;
 
@@ -130,8 +108,8 @@ const TEMPLATES: Record<Status, StatusTemplate> = {
   preventivo_inviato: tpl(
     true,
     "Preventivo per il suo {{dispositivo}} — pratica {{codice}}",
-    "abbiamo completato la diagnosi del suo {{dispositivo}} (pratica {{codice}}) e preparato il preventivo: {{importo}}{{spedizione}}.\n\nPuò consultare il dettaglio e approvare o rifiutare direttamente da qui: {{link}}\n\nNon procederemo con l'intervento fino alla sua risposta. Per qualsiasi dubbio siamo a disposizione.",
-    "Buongiorno {{cliente}}, il preventivo per il suo {{dispositivo}} (pratica {{codice}}) è di {{importo}}{{spedizione}}. Può approvarlo o rifiutarlo qui: {{link}} — {{azienda}}",
+    "abbiamo completato la diagnosi del suo {{dispositivo}} (pratica {{codice}}) e preparato il preventivo: {{importo}}.\n\nPuò consultare il dettaglio e approvare o rifiutare direttamente da qui: {{link}}\n\nNon procederemo con l'intervento fino alla sua risposta. Per qualsiasi dubbio siamo a disposizione.",
+    "Buongiorno {{cliente}}, il preventivo per il suo {{dispositivo}} (pratica {{codice}}) è di {{importo}}. Può approvarlo o rifiutarlo qui: {{link}} — {{azienda}}",
   ),
   approvato: tpl(
     false,
@@ -171,66 +149,6 @@ const TEMPLATES: Record<Status, StatusTemplate> = {
   ),
 };
 
-const pacco = (kg: number, l: number, h: number, d: number): ParcelPreset["parcel"] => ({
-  type: "pacco",
-  weightGrams: kg * 1000,
-  lengthCm: l,
-  heightCm: h,
-  depthCm: d,
-});
-
-/** Initial parcel per device type (UX §9, editable in Impostazioni › Spedizioni). */
-const PARCEL_PRESETS: Record<string, ParcelPreset> = {
-  hdd: { preset: "pacco_piccolo", parcel: pacco(1, 25, 20, 12), perDiskGrams: null },
-  pcb_hdd_ssd: { preset: "pacco_piccolo", parcel: pacco(1, 25, 20, 12), perDiskGrams: null },
-  ssd: { preset: "busta_piccola", parcel: { type: "busta", size: "PICCOLA" }, perDiskGrams: null },
-  usb_sd: { preset: "busta_piccola", parcel: { type: "busta", size: "PICCOLA" }, perDiskGrams: null },
-  smartphone: { preset: "pacco_piccolo", parcel: pacco(1, 25, 20, 12), perDiskGrams: null },
-  smartphone_tablet: { preset: "pacco_piccolo", parcel: pacco(1, 25, 20, 12), perDiskGrams: null },
-  nas: { preset: "pacco_medio", parcel: pacco(3, 40, 30, 30), perDiskGrams: 700 },
-  raid: { preset: "pacco_medio", parcel: pacco(3, 40, 30, 30), perDiskGrams: 700 },
-  server: { preset: "su_misura", parcel: pacco(15, 70, 50, 30), perDiskGrams: null },
-  scheda_pc: { preset: "pacco_medio", parcel: pacco(3, 50, 40, 15), perDiskGrams: null },
-  console: { preset: "pacco_medio", parcel: pacco(5, 50, 40, 20), perDiskGrams: null },
-  elettronica_varia: { preset: "pacco_piccolo", parcel: pacco(1, 30, 20, 15), perDiskGrams: null },
-  altro: { preset: "pacco_piccolo", parcel: pacco(1, 30, 20, 15), perDiskGrams: null },
-};
-
-/** Shipping defaults: sandbox, empty lab address, no billing choice yet (no silent default on money). */
-export const DEFAULT_SHIPPING: ShippingSettings = {
-  environment: "sandbox",
-  lab: { ...emptyAddressParts(), name: "", phone: "", email: null },
-  parcelPresets: PARCEL_PRESETS,
-  preferredServiceId: null,
-  defaultPricing: { ritiro: "gratis", ritorno: "costo" },
-  billing: { type: null, date: null },
-};
-
-const SHIPPING_TEMPLATES: Record<ShippingTemplateKey, ShippingTemplate> = {
-  ritiro_prenotato: {
-    subject: "Ritiro del suo dispositivo — pratica {{codice}}",
-    body:
-      "Gentile {{cliente}},\n\nil corriere {{corriere}} passerà a ritirare il pacco {{data_ritiro}}, {{fascia}}, all'indirizzo che ci ha indicato.\n\nImballi il dispositivo con cura: per i dischi usi una scatola rigida e almeno 5 cm di imbottitura su ogni lato.\n\nPuò seguire la pratica qui: {{link}}" +
-      SIGN,
-    whatsapp:
-      "Buongiorno {{cliente}}, il corriere {{corriere}} passerà a ritirare il pacco {{data_ritiro}}, {{fascia}} (pratica {{codice}}). Lo imballi con cura. Può seguire la pratica qui: {{link}} — {{azienda}}",
-  },
-  etichetta: {
-    subject: "Ecco l'etichetta per il ritiro — pratica {{codice}}",
-    body:
-      "Gentile {{cliente}},\n\nin allegato trova l'etichetta per la spedizione del suo {{dispositivo}} (pratica {{codice}}): la stampi e la attacchi sul pacco ben chiuso.\n\nIl corriere {{corriere}} passerà {{data_ritiro}}, {{fascia}}.\n\nPuò seguire la pratica qui: {{link}}" +
-      SIGN,
-  },
-  in_viaggio: {
-    subject: "Il suo dispositivo è in partenza — pratica {{codice}}",
-    body:
-      "Gentile {{cliente}},\n\nil suo {{dispositivo}} (pratica {{codice}}) parte {{data_ritiro}} con {{corriere}}.\n\nTracking: {{tracking}}\nSegua la spedizione qui: {{link_tracking}}" +
-      SIGN,
-    whatsapp:
-      "Buongiorno {{cliente}}, il suo {{dispositivo}} (pratica {{codice}}) parte {{data_ritiro}} con {{corriere}}. Tracking: {{tracking}}. Segua la spedizione qui: {{link_tracking}} — {{azienda}}",
-  },
-};
-
 export const DEFAULT_SETTINGS: Settings = {
   company: {
     name: "Dataflow",
@@ -247,11 +165,9 @@ export const DEFAULT_SETTINGS: Settings = {
   templates: TEMPLATES,
   quoteTemplate: {
     subject: "Preventivo pratica {{codice}} — {{azienda}}",
-    body: "Gentile {{cliente}},\n\nil preventivo per il suo {{dispositivo}} (pratica {{codice}}) è di {{importo}}{{spedizione}}.\n\nDettaglio dell'intervento:\n{{preventivo}}\n\nPuò approvarlo o rifiutarlo da questo link: {{link}}\n\nNon procederemo con l'intervento senza la sua approvazione. Per qualsiasi chiarimento siamo a disposizione." + SIGN,
+    body: "Gentile {{cliente}},\n\nil preventivo per il suo {{dispositivo}} (pratica {{codice}}) è di {{importo}}.\n\nDettaglio dell'intervento:\n{{preventivo}}\n\nPuò approvarlo o rifiutarlo da questo link: {{link}}\n\nNon procederemo con l'intervento senza la sua approvazione. Per qualsiasi chiarimento siamo a disposizione." + SIGN,
   },
   staleDays: 7,
   custodyDays: 90,
   workCopyDays: 30,
-  shipping: DEFAULT_SHIPPING,
-  shippingTemplates: SHIPPING_TEMPLATES,
 };

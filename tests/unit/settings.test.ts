@@ -136,14 +136,8 @@ describe("placeholders", () => {
       "link",
       "azienda",
       "importo",
-      "spedizione",
       "stato",
       "preventivo",
-      "corriere",
-      "data_ritiro",
-      "fascia",
-      "tracking",
-      "link_tracking",
     ]);
     expect(unknownPlaceholders("{{a}} {{ b }} {{a}} {{cliente}}", known)).toEqual(["a", "b"]);
     expect(unknownPlaceholders("nessuna", known)).toEqual([]);

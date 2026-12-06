@@ -20,8 +20,6 @@ import {
   isMultiDisk,
   MSG,
   newDevice,
-  pickupActive,
-  pickupAddressErrors,
   URGENCY_OPTIONS,
   validateDraft,
   visibleDevices,
@@ -35,7 +33,6 @@ import {
 } from "@/domain/intake";
 import { normalizeSerial } from "@/domain/serial";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { addressInputId } from "@/components/address/address-field";
 import { CustomerPicker } from "./customer-picker";
 import { afterSave, autosaveDraft, discardOffered, openDrafts, resumeOffered } from "./draft-store";
 import { DeviceList, DeviceTypePicker, LinkedJobPicker } from "./device-fields";
@@ -44,7 +41,6 @@ import { URGENCY_ON } from "./field-styles";
 import { Section, Segmented } from "./form-section";
 import { IntakeActionBar } from "./intake-action-bar";
 import { RecoveryFields } from "./recovery-fields";
-import { PickupBlock, type IntakeShipping } from "./pickup-block";
 import { needsDuplicateChoice, type SerialCheckState } from "./serial-field";
 import { SymptomChips } from "./symptom-chips";
 
@@ -81,20 +77,17 @@ export function IntakeForm({
   workspace,
   userId,
   prefill,
-  shipping = null,
 }: {
   workspace: Workspace;
   /** Current user: drafts are stored per user. */
   userId: string;
   prefill?: IntakePrefill;
-  /** Paccofacile configured: the "Ritiro dal cliente" block with Ingresso = Corriere (null: as before). */
-  shipping?: IntakeShipping | null;
 }) {
   // Remount once hydrated so the stored draft can be read in a state initializer
   // (the server render never sees localStorage).
   const hydrated = useHydrated();
   return (
-    <IntakeFormInner key={hydrated ? "client" : "server"} hydrated={hydrated} ws={workspace} userId={userId} prefill={prefill} shipping={shipping} />
+    <IntakeFormInner key={hydrated ? "client" : "server"} hydrated={hydrated} ws={workspace} userId={userId} prefill={prefill} />
   );
 }
 
@@ -103,13 +96,11 @@ function IntakeFormInner({
   ws,
   userId,
   prefill,
-  shipping,
 }: {
   hydrated: boolean;
   ws: Workspace;
   userId: string;
   prefill?: IntakePrefill;
-  shipping: IntakeShipping | null;
 }) {
   const storageKey = draftKey(ws, userId);
   const router = useRouter();
@@ -125,11 +116,6 @@ function IntakeFormInner({
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState<IntakeAfter | null>(null);
   const alertRef = useRef<HTMLDivElement>(null);
-  const [addressTried, setAddressTried] = useState(false);
-  const preferredService = useRef<number | null>(null);
-  const onPreferred = useCallback((id: number | null) => {
-    preferredService.current = id;
-  }, []);
   const dirty = useRef(false);
   const saved = useRef(false);
 
@@ -210,27 +196,17 @@ function IntakeFormInner({
       toast.error("Controlla i campi evidenziati");
       return;
     }
-    const pickup = pickupActive(draft, !!shipping);
-    if (pickup) {
-      const missing = Object.keys(pickupAddressErrors(draft)) as (keyof ReturnType<typeof pickupAddressErrors>)[];
-      if (missing.length) {
-        flushSync(() => setAddressTried(true));
-        document.getElementById(addressInputId("pickup-address", missing[0]))?.focus();
-        toast.error("Serve l'indirizzo completo per richiedere il ritiro.");
-        return;
-      }
-    }
     setPending(after);
     setFormError(null);
     try {
-      const r = await createJobAction(draftToPayload(draft, { active: pickup, serviceId: preferredService.current }), after, draft.intakeId);
+      const r = await createJobAction(draftToPayload(draft), after, draft.intakeId);
       if (r.ok) {
         saved.current = true;
         // clears this intake's key; a draft still on offer is offered once more, then dropped
         try {
           afterSave(localStorage, storageKey, offer);
         } catch {}
-        toast.success(after === "ritiro" ? `Pratica ${r.code} salvata. Scegli il corriere.` : `Pratica ${r.code} creata`);
+        toast.success(`Pratica ${r.code} creata`);
         router.push(r.url);
         return;
       }
@@ -293,12 +269,11 @@ function IntakeFormInner({
         <CustomerPicker
           value={draft.customer}
           onChange={(c) =>
-            // a link and a pickup address completed in the block belong to that customer: changing
-            // customer drops them (incl. the ?da= prefill), so B is never saved with A's address
+            // a link belongs to that customer: changing customer drops it (incl. the ?da= prefill)
             update(
               (d) => {
                 const same = !!c && c.id === d.customer?.id;
-                return { ...d, customer: c, linkedJob: same ? d.linkedJob : null, pickup: same ? d.pickup : { ...d.pickup, address: null } };
+                return { ...d, customer: c, linkedJob: same ? d.linkedJob : null };
               },
               ["customerId", "linkedJobId"],
             )
@@ -400,17 +375,7 @@ function IntakeFormInner({
             itemClass={() => "data-[state=on]:bg-muted"}
           />
         </div>
-        {draft.intakeMode === "corriere" && shipping && (
-          <PickupBlock
-            draft={draft}
-            shipping={shipping}
-            onPickup={(pickup) => set("pickup", pickup)}
-            onTracking={(t) => set("tracking", t)}
-            onPreferred={onPreferred}
-            addressErrors={addressTried && Object.keys(pickupAddressErrors(draft)).length ? pickupAddressErrors(draft) : null}
-          />
-        )}
-        {draft.intakeMode === "corriere" && !shipping && (
+        {draft.intakeMode === "corriere" && (
           <Field>
             <FieldLabel htmlFor="tracking">Tracking</FieldLabel>
             <Input
@@ -432,7 +397,7 @@ function IntakeFormInner({
         </Alert>
       )}
 
-      <IntakeActionBar pending={pending} disabled={disabled} pickup={pickupActive(draft, !!shipping)} submit={(after) => void submit(after)} />
+      <IntakeActionBar pending={pending} disabled={disabled} submit={(after) => void submit(after)} />
     </form>
   );
 }

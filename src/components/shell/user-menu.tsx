@@ -21,7 +21,7 @@ import { signOut } from "@/lib/auth-client";
 import { initials } from "@/lib/format";
 import { guardedNavigate } from "@/lib/nav-guard";
 import { cleanupDeviceOnSignOut } from "@/lib/pwa";
-import { SECONDARY_NAV, SHIPPING_NAV, type ShellUser } from "./nav-items";
+import { SECONDARY_NAV, type ShellUser } from "./nav-items";
 
 /** `decorative`: the name is printed next to it, so screen readers skip the initials. */
 export function UserAvatar({ name, className, decorative = false }: { name: string; className?: string; decorative?: boolean }) {
@@ -36,7 +36,7 @@ export const ROLE_LABEL: Record<ShellUser["role"], string> = { admin: "Amministr
 
 /**
  * User dropdown (Profilo, Novità, tema, Esci). `trigger` is the (asChild) element that opens it.
- * With `withNav` Spedizioni and the secondary destinations (Clienti, Impostazioni) are listed first (mobile).
+ * With `withNav` the secondary destinations (Clienti, Impostazioni) are listed first (mobile).
  */
 export function UserMenu({
   user,
@@ -77,7 +77,7 @@ export function UserMenu({
         <DropdownMenuSeparator />
         {withNav && (
           <>
-            {[SHIPPING_NAV, ...SECONDARY_NAV].filter((i) => !i.adminOnly || user.role === "admin").map((item) => (
+            {SECONDARY_NAV.filter((i) => !i.adminOnly || user.role === "admin").map((item) => (
               <DropdownMenuItem key={item.href} asChild className="min-h-11">
                 <Link href={item.href}>
                   <item.icon />

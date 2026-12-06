@@ -4,7 +4,6 @@ import { getDb } from "@/db/client";
 import type { CustomerOption, IntakeAfter, IntakePayload, LinkableJob } from "@/domain/intake";
 import { requireUser } from "@/lib/session";
 import { findCustomers } from "@/server/customers";
-import { quotePreview, shipmentFailure, type QuotePreviewInput, type QuotePreviewResult } from "@/server/shipments";
 import { getDeps } from "@/server/deps";
 import {
   linkableRecoveryJobs,
@@ -15,12 +14,11 @@ import {
   type IntakeResult,
 } from "@/server/intake";
 
-const AFTER: IntakeAfter[] = ["open", "print", "sign", "ritiro"];
+const AFTER: IntakeAfter[] = ["open", "print", "sign"];
 
 /**
- * Creates the job (with the pickup `bozza` when the payload has `pickup`). On success the client
- * clears the draft and navigates to `url` (`/pratiche/<id>`, `?stampa=1`, `?firma=1` or
- * `?spedizione=ritiro` according to `after`).
+ * Creates the job. On success the client clears the draft and navigates to `url`
+ * (`/pratiche/<id>`, `?stampa=1` or `?firma=1` according to `after`).
  * `intakeId` (the draft's uuid) makes a retried save return the job already created.
  */
 export async function createJobAction(input: IntakePayload, after: IntakeAfter, intakeId?: string): Promise<IntakeResult> {
@@ -43,20 +41,4 @@ export async function linkableJobsAction(customerId: string): Promise<LinkableJo
   await requireUser();
   if (typeof customerId !== "string" || !customerId) return [];
   return linkableRecoveryJobs(getDb(), customerId);
-}
-
-/**
- * Intake "Ritiro con corriere": indicative services before the job exists (localities and
- * parcels only, to the lab by default). Nothing is saved on Paccofacile.
- */
-export async function quotePreviewAction(
-  input: QuotePreviewInput,
-): Promise<({ ok: true } & QuotePreviewResult) | { ok: false; error: string }> {
-  await requireUser();
-  if (typeof input !== "object" || input === null) return { ok: false, error: "Richiesta non valida" };
-  try {
-    return { ok: true, ...(await quotePreview(getDb(), input, getDeps())) };
-  } catch (e) {
-    return { ok: false, error: shipmentFailure(e, "quotePreview").error };
-  }
 }

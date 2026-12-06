@@ -208,7 +208,7 @@ export function runRestore({ dataDir, backupDir, date, now = new Date() }) {
     tar(["-xzf", "-"], dataDir, uploadsBackup, "r");
     uploads = `uploads da ${path.basename(uploadsBackup)}`;
   }
-  return `[restore] ${new Date(now).toISOString()} ok db da ${path.basename(dbBackup)}, ${uploads}; ${present.length ? `dati precedenti spostati in ${aside}` : "nessun dato precedente"}. Ora: pm2 start dataflow-crm`;
+  return `[restore] ${new Date(now).toISOString()} ok db da ${path.basename(dbBackup)}, ${uploads}; ${present.length ? `dati precedenti spostati in ${aside}` : "nessun dato precedente"}. Ora: pm2 start inkarma-crm`;
 }
 
 async function main(argv) {
@@ -237,7 +237,7 @@ async function main(argv) {
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`data non valida: ${value} (usa YYYY-MM-DD o latest)`);
   const port = process.env.PORT?.trim() || "3000";
   if (await crmIsRunning(port)) {
-    throw new Error(`il CRM risponde sulla porta ${port}: fermalo prima del ripristino (pm2 stop dataflow-crm)`);
+    throw new Error(`il CRM risponde sulla porta ${port}: fermalo prima del ripristino (pm2 stop inkarma-crm)`);
   }
   return runRestore({ dataDir, backupDir, date });
 }

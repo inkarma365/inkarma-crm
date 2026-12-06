@@ -1,9 +1,7 @@
 "use server";
 
-import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db/client";
-import { shipment as shipmentTable } from "@/db/schema";
 import { STATUS_LABELS, STATUSES, type Status } from "@/domain/status";
 import { requireUser } from "@/lib/session";
 import { saveAttachment } from "@/server/attachments";
@@ -11,33 +9,10 @@ import { getDeps } from "@/server/deps";
 import { userMessage } from "@/server/errors";
 import { addNote } from "@/server/notes";
 import { parseEuro } from "@/domain/money";
-import { shippingTotal, type QuoteShippingLine } from "@/domain/quote-shipping";
-import { estimateReturnShipping } from "@/server/quote-shipping";
 import { manualStatusError, recordQuoteResponse, sendQuote, type QuoteChannel, type QuoteDecision } from "@/server/quote";
 import { sendReceiptEmail } from "@/server/receipt-email";
 import { revealSecret } from "@/server/secrets";
 import { createSignLink, markPaperSignedWithScan, saveScreenSignature } from "@/server/signature";
-import {
-  cancelShipment,
-  confirmShipment,
-  createDraft,
-  markDelivered,
-  payShipment,
-  quoteShipment,
-  refreshLabel,
-  resolveShipmentError,
-  sendShipmentNotice,
-  shipmentFailure,
-  type ConfirmShipmentInput,
-  type CreateDraftInput,
-  type PayShipmentInput,
-  type QuoteShipmentInput,
-  type ResolveShipmentErrorInput,
-  type ShipmentFieldErrors,
-  type ShipmentQuote,
-  type ShipmentResult,
-  type ShipmentView,
-} from "@/server/shipments";
 import { changeStatus, markWhatsAppClicked, type EmailStatus } from "@/server/status";
 
 /** Every action re-checks the session (the layout is not a data boundary). */
@@ -163,8 +138,6 @@ export async function sendQuoteAction(
   expectedFrom: string,
   /** Quote version the dialog showed (0 = first quote): a double submit of a revision is refused. */
   expectedVersion?: number,
-  /** Shipping rows added to the quote: then `amount` is the intervention only (may be empty). */
-  shippingLines?: QuoteShippingLine[],
 ): Promise<ActionResult<StatusChangeOk & { version: number }>> {
   const user = await requireUser();
   if (!isId(jobId) || !isStatus(expectedFrom) || typeof amount !== "string" || typeof description !== "string") {
@@ -173,17 +146,12 @@ export async function sendQuoteAction(
   if (expectedVersion !== undefined && !(Number.isInteger(expectedVersion) && expectedVersion >= 0)) {
     return { ok: false, error: "Richiesta non valida" };
   }
-  if (shippingLines !== undefined && !(Array.isArray(shippingLines) && shippingLines.every(isObject))) {
-    return { ok: false, error: "Richiesta non valida" };
-  }
-  const lines = shippingLines?.length ? shippingLines : undefined;
-  const cents = lines && !amount.trim() ? 0 : parseEuro(amount);
+  const cents = parseEuro(amount);
   if (cents === null) return { ok: false, error: AMOUNT_INVALID };
-  const shipping = lines ? shippingTotal(lines) : 0;
   try {
     const r = await sendQuote(
       getDb(),
-      { jobId, amountCents: cents + shipping, shippingLines: lines ?? [], description, byUserId: user.id, expectedFrom, expectedVersion },
+      { jobId, amountCents: cents, description, byUserId: user.id, expectedFrom, expectedVersion },
       getDeps(),
     );
     revalidatePath(`/pratiche/${jobId}`);
@@ -310,124 +278,4 @@ export async function markPaperSignedAction(jobId: string, form: FormData): Prom
   } catch (e) {
     return { ok: false, error: userMessage(e, "markPaperSigned") };
   }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Spedizioni (Paccofacile). Failures carry Italian text; address problems also `fieldErrors`.
-// A failed purchase is recorded on the shipment (lastError / stato), so the page is revalidated
-// on failure too.
-// ---------------------------------------------------------------------------------------------
-
-export type ShipmentActionResult<T extends object = object> = ({ ok: true } & T) | (Fail & { fieldErrors?: ShipmentFieldErrors });
-
-const BAD_REQUEST = { ok: false as const, error: "Richiesta non valida" };
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
-function revalidateShipment(shipmentId: unknown): void {
-  if (!isId(shipmentId)) return;
-  const row = getDb().select({ jobId: shipmentTable.jobId }).from(shipmentTable).where(eq(shipmentTable.id, shipmentId)).get();
-  if (row) revalidatePath(`/pratiche/${row.jobId}`);
-}
-
-async function runShipmentAction<T extends object>(
-  shipmentId: unknown,
-  context: string,
-  run: () => Promise<T>,
-): Promise<ShipmentActionResult<T>> {
-  try {
-    const r = await run();
-    revalidateShipment(shipmentId);
-    return { ok: true, ...r };
-  } catch (e) {
-    revalidateShipment(shipmentId);
-    return { ok: false, ...shipmentFailure(e, context) };
-  }
-}
-
-/** The return not requested yet, priced for the quote dialog (no write). */
-export async function estimateReturnShippingAction(jobId: string): Promise<ShipmentActionResult<{ cents: number; carrier: string }>> {
-  await requireUser();
-  if (!isId(jobId)) return BAD_REQUEST;
-  try {
-    return { ok: true, ...(await estimateReturnShipping(getDb(), jobId, getDeps())) };
-  } catch (e) {
-    return { ok: false, ...shipmentFailure(e, "estimateReturnShipping") };
-  }
-}
-
-/** Services for the sheet, cheapest first (no write). Address problems come back as `fieldErrors`. */
-export async function quoteShipmentAction(input: QuoteShipmentInput): Promise<ShipmentActionResult<{ quote: ShipmentQuote }>> {
-  await requireUser();
-  if (!isObject(input)) return BAD_REQUEST;
-  try {
-    return { ok: true, quote: await quoteShipment(getDb(), input, getDeps()) };
-  } catch (e) {
-    return { ok: false, ...shipmentFailure(e, "quoteShipment") };
-  }
-}
-
-/** A `bozza` for the job (reuses an untouched one of the same direction). */
-export async function createDraftAction(input: CreateDraftInput): Promise<ShipmentActionResult<{ shipment: ShipmentView }>> {
-  const user = await requireUser();
-  if (!isObject(input)) return BAD_REQUEST;
-  try {
-    const shipment = createDraft(getDb(), input, user.id, getDeps());
-    revalidatePath(`/pratiche/${shipment.jobId}`);
-    return { ok: true, shipment };
-  } catch (e) {
-    return { ok: false, ...shipmentFailure(e, "createDraft") };
-  }
-}
-
-/** "Paga e prenota" / "Salva e paga dopo". Never call it twice for the same click: `save` happens once ever. */
-export async function confirmShipmentAction(input: ConfirmShipmentInput): Promise<ShipmentActionResult<ShipmentResult>> {
-  const user = await requireUser();
-  if (!isObject(input)) return BAD_REQUEST;
-  return runShipmentAction(input.shipmentId, "confirmShipment", () => confirmShipment(getDb(), input, user.id, getDeps()));
-}
-
-/** "Paga" on a `creata` shipment (buy only). */
-export async function payShipmentAction(input: PayShipmentInput): Promise<ShipmentActionResult<ShipmentResult>> {
-  const user = await requireUser();
-  if (!isObject(input)) return BAD_REQUEST;
-  return runShipmentAction(input.shipmentId, "payShipment", () => payShipment(getDb(), input, user.id, getDeps()));
-}
-
-/** "Riprova etichetta": one label / tracking attempt now. */
-export async function refreshLabelAction(shipmentId: string): Promise<ShipmentActionResult<ShipmentResult>> {
-  const user = await requireUser();
-  if (!isId(shipmentId)) return BAD_REQUEST;
-  return runShipmentAction(shipmentId, "refreshLabel", () => refreshLabel(getDb(), { shipmentId }, user.id, getDeps()));
-}
-
-/** "Invia etichetta al cliente" / "Invia di nuovo l'email". */
-export async function sendShipmentEmailAction(shipmentId: string): Promise<ShipmentActionResult<ShipmentResult>> {
-  const user = await requireUser();
-  if (!isId(shipmentId)) return BAD_REQUEST;
-  return runShipmentAction(shipmentId, "sendShipmentEmail", () => sendShipmentNotice(getDb(), { shipmentId }, user.id, getDeps()));
-}
-
-export async function markDeliveredAction(shipmentId: string): Promise<ShipmentActionResult<{ shipment: ShipmentView }>> {
-  const user = await requireUser();
-  if (!isId(shipmentId)) return BAD_REQUEST;
-  return runShipmentAction(shipmentId, "markDelivered", async () => ({ shipment: await markDelivered(getDb(), { shipmentId }, user.id, getDeps()) }));
-}
-
-/** Cancels here; `refundOnPaccofacile` true when it was paid (the refund is asked on Paccofacile). */
-export async function cancelShipmentAction(
-  shipmentId: string,
-): Promise<ShipmentActionResult<{ shipment: ShipmentView; refundOnPaccofacile: boolean }>> {
-  const user = await requireUser();
-  if (!isId(shipmentId)) return BAD_REQUEST;
-  return runShipmentAction(shipmentId, "cancelShipment", () => cancelShipment(getDb(), { shipmentId }, user.id, getDeps()));
-}
-
-/**
- * "Da controllare" → the operator's check on Paccofacile: "Non risulta creata, riprova" (bozza),
- * "Non risulta pagata" (creata) or "Risulta pagata" (pagata, label fetched). Writes a timeline note.
- */
-export async function resolveShipmentErrorAction(input: ResolveShipmentErrorInput): Promise<ShipmentActionResult<ShipmentResult>> {
-  const user = await requireUser();
-  if (!isObject(input)) return BAD_REQUEST;
-  return runShipmentAction(input.shipmentId, "resolveShipmentError", () => resolveShipmentError(getDb(), input, user.id, getDeps()));
 }

@@ -1,10 +1,8 @@
-import { and, eq, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { z } from "@/lib/zod-it";
 import type { Db } from "@/db/client";
-import { job, jobAssignee, note, shipment, user, type QuoteResponse } from "@/db/schema";
+import { job, jobAssignee, note, user, type QuoteResponse } from "@/db/schema";
 import { cleanPersonName, NAME_ERROR, NAME_MAX, NAME_TOO_LONG, personNameError } from "@/domain/person-name";
-import { QUOTE_SHIPPING_MAX_LINES, RETURN_ESTIMATE_KEY, shippingTotal, type QuoteShippingLine } from "@/domain/quote-shipping";
-import { SHIPMENT_DIRECTIONS } from "@/domain/shipping-types";
 import { isTerminal, type Status } from "@/domain/status";
 import { formatEuro, formatWhen } from "@/lib/format";
 import type { Deps } from "@/server/deps";
@@ -80,61 +78,6 @@ export function archivedResponseText(
   );
 }
 
-export const QUOTE_SHIPPING_INVALID = "Righe di spedizione non valide: ricarica la pagina";
-export const QUOTE_SHIPPING_OVER = "La spedizione non può superare l'importo del preventivo";
-
-const shippingLines = z
-  .array(
-    z
-      .object({
-        shipmentId: z.string().min(1).max(100).nullable(),
-        direction: z.enum(SHIPMENT_DIRECTIONS),
-        cents: z.number().int().min(1).max(QUOTE_MAX_CENTS),
-      })
-      .strict(),
-  )
-  .max(QUOTE_SHIPPING_MAX_LINES);
-
-/**
- * The shipping part of a quote, checked against its total: lines well formed, each shipment once,
- * only the return may be an estimate. Returns the stored values (null when there is no shipping).
- */
-export function validateQuoteShipping(
-  amountCents: number,
-  input: Pick<SendQuoteInput, "shippingCents" | "shippingLines">,
-): { cents: number | null; lines: QuoteShippingLine[] | null } {
-  let lines: QuoteShippingLine[] = [];
-  if (input.shippingLines !== undefined) {
-    const parsed = shippingLines.safeParse(input.shippingLines);
-    if (!parsed.success) throw new UserError(QUOTE_SHIPPING_INVALID);
-    lines = parsed.data;
-    const keys = lines.map((l) => l.shipmentId ?? RETURN_ESTIMATE_KEY);
-    if (new Set(keys).size !== keys.length || lines.some((l) => l.shipmentId === null && l.direction !== "ritorno")) {
-      throw new UserError(QUOTE_SHIPPING_INVALID);
-    }
-  }
-  const sum = input.shippingLines === undefined ? (input.shippingCents ?? 0) : shippingTotal(lines);
-  if (input.shippingCents !== undefined && input.shippingCents !== sum) throw new UserError(QUOTE_SHIPPING_INVALID);
-  if (!Number.isSafeInteger(sum) || sum < 0) throw new UserError(QUOTE_SHIPPING_INVALID);
-  if (sum > amountCents) throw new UserError(QUOTE_SHIPPING_OVER);
-  return { cents: sum || null, lines: lines.length ? lines : null };
-}
-
-/** Every line naming a shipment must name a live shipment of this job, in the same direction. */
-function checkShippingLines(db: Db, jobId: string, lines: QuoteShippingLine[] | null): void {
-  if (!lines?.some((l) => l.shipmentId !== null)) return;
-  const live = db
-    .select({ id: shipment.id, direction: shipment.direction })
-    .from(shipment)
-    .where(and(eq(shipment.jobId, jobId), ne(shipment.status, "annullata")))
-    .all();
-  for (const l of lines) {
-    if (l.shipmentId !== null && !live.some((s) => s.id === l.shipmentId && s.direction === l.direction)) {
-      throw new UserError(QUOTE_SHIPPING_INVALID);
-    }
-  }
-}
-
 /** Throws UserError with the Italian message; returns the trimmed description. */
 export function validateQuote(amountCents: number, description: string): string {
   if (!Number.isSafeInteger(amountCents)) throw new UserError("Importo non valido");
@@ -162,12 +105,8 @@ function reload(db: Db, jobId: string): Job {
 
 export type SendQuoteInput = {
   jobId: string;
-  /** The total the customer approves, shipping included. */
   amountCents: number;
   description: string;
-  /** Part of the total due to shipments ("di cui spedizione"); with `shippingLines` it is their sum. */
-  shippingCents?: number;
-  shippingLines?: QuoteShippingLine[];
   byUserId: string;
   /** Status the operator saw (stale page → STALE_STATUS, nothing written). */
   expectedFrom?: Status;
@@ -194,7 +133,6 @@ export type SendQuoteResult = ChangeStatusResult & { version: number };
  */
 export async function sendQuote(db: Db, input: SendQuoteInput, deps: Deps): Promise<SendQuoteResult> {
   const description = validateQuote(input.amountCents, input.description);
-  const shipping = validateQuoteShipping(input.amountCents, input);
   const now = deps.now();
   let version = 0;
   const r = await changeStatus(
@@ -210,7 +148,6 @@ export async function sendQuote(db: Db, input: SendQuoteInput, deps: Deps): Prom
       inTransaction: (tx, current) => {
         if (isTerminal(current.status)) throw new UserError("La pratica è chiusa: non si può inviare un preventivo");
         if (input.expectedVersion !== undefined && current.quoteVersion !== input.expectedVersion) throw new UserError(STALE_STATUS);
-        checkShippingLines(tx, current.id, shipping.lines);
         version = current.quoteVersion + 1;
         const previous = current.quoteResponse;
         if (previous) {
@@ -229,8 +166,6 @@ export async function sendQuote(db: Db, input: SendQuoteInput, deps: Deps): Prom
         }
         return {
           quoteAmountCents: input.amountCents,
-          quoteShippingCents: shipping.cents,
-          quoteShippingLines: shipping.lines,
           quoteDescription: description,
           quoteVersion: version,
           quoteSentAt: now,

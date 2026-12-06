@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { PublicContacts, PublicFooter, PublicHeader, PublicShell } from "@/components/public/shell";
 import { QuotePanel } from "@/components/public/quote-panel";
-import { returnHint, ShipmentPanel } from "@/components/public/shipment-panel";
 import { StatusBadge, StatusDot } from "@/components/job/status-badge";
 import { WS_DOT } from "@/components/shell/nav-items";
 import { getDb } from "@/db/client";
@@ -71,9 +70,7 @@ export default async function PublicJobPage({ params }: Props) {
             <StatusBadge status={pub.status} data-testid="public-status" className="h-7 px-3 text-sm" />
             <span className="text-sm text-muted-foreground">dal {formatWhen(pub.statusChangedAt)}</span>
           </div>
-          <p className="mt-3 text-sm leading-relaxed text-pretty">
-            {(pub.status === "pronto" && returnHint(pub.shipments)) || STATUS_HINT[pub.status]}
-          </p>
+          <p className="mt-3 text-sm leading-relaxed text-pretty">{STATUS_HINT[pub.status]}</p>
           <dl className="mt-5 grid gap-4 border-t pt-4 text-sm sm:grid-cols-[1fr_auto]">
             <div className="min-w-0">
               <dt className="text-muted-foreground">{pub.devices.length > 1 ? "Dispositivi" : "Dispositivo"}</dt>
@@ -90,8 +87,6 @@ export default async function PublicJobPage({ params }: Props) {
           </dl>
         </section>
 
-        {pub.shipments.length > 0 && <ShipmentPanel shipments={pub.shipments} companyName={company.name} className={card} />}
-
         {/* mounted whenever a quote exists, even when it is no longer shown (e.g. job annullato
             while the customer answered), so the outcome message of the answer still renders */}
         {pub.hasQuote && (
@@ -102,7 +97,6 @@ export default async function PublicJobPage({ params }: Props) {
               pub.quote
                 ? {
                     amount: formatEuro(pub.quote.amountCents),
-                    shipping: pub.quote.shippingCents ? formatEuro(pub.quote.shippingCents) : null,
                     description: pub.quote.description,
                     version: pub.quote.version,
                     sentAt: pub.quote.sentAt ? formatDate(pub.quote.sentAt) : null,

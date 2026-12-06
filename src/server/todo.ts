@@ -24,7 +24,6 @@ import { isTerminal, suggestedNext } from "@/domain/status";
 import { UserError } from "@/server/errors";
 import { jobDueByJob, listEvents, type CalendarEvent } from "@/server/events";
 import { listJobs } from "@/server/job-list";
-import { shipmentChoresByJob } from "@/server/shipment-list";
 import { currentStatusWhatsAppUrls } from "@/server/status";
 
 export const PIN_INVALID = "Questa voce non è più nella tua lista";
@@ -73,7 +72,6 @@ function myItems(db: Db, userId: string, now: Date, baseUrl?: string): { items: 
           .map((r) => [r.jobId!, r.n])
       : [],
   );
-  const chores = shipmentChoresByJob(db, jobIds, now);
   const jobs: TodoJob[] = rows.map((r) => {
     const d = due.get(r.id);
     return {
@@ -90,7 +88,6 @@ function myItems(db: Db, userId: string, now: Date, baseUrl?: string): { items: 
       next: suggestedNext(r.status),
       openTasks: openTasks.get(r.id) ?? 0,
       ...(waitingUrls?.has(r.id) ? { whatsappUrl: waitingUrls.get(r.id) ?? null } : {}),
-      ...(chores.has(r.id) ? { shipping: chores.get(r.id) } : {}),
     };
   });
 

@@ -8,13 +8,10 @@ import type { IntakeAfter } from "@/domain/intake";
 export function IntakeActionBar({
   pending,
   disabled,
-  pickup,
   submit,
 }: {
   pending: IntakeAfter | null;
   disabled: boolean;
-  /** "Salva e richiedi ritiro" instead of "Salva". */
-  pickup: boolean;
   submit: (after: IntakeAfter) => void;
 }) {
   return (
@@ -44,27 +41,15 @@ export function IntakeActionBar({
         <span className="md:hidden">Firma</span>
         <span className="hidden md:inline">Salva e firma</span>
       </Button>
-      {pickup ? (
-        <Button
-          type="button"
-          disabled={disabled}
-          onClick={() => submit("ritiro")}
-          className="h-12 flex-[1.4] bg-brand text-sm leading-tight whitespace-normal text-brand-foreground hover:bg-brand/90 md:h-9 md:flex-none md:px-6"
-        >
-          {pending === "ritiro" && <Loader2 className="animate-spin" aria-hidden />}
-          Salva e richiedi ritiro
-        </Button>
-      ) : (
-        <Button
-          type="button"
-          disabled={disabled}
-          onClick={() => submit("open")}
-          className="h-12 flex-[1.4] bg-brand text-base text-brand-foreground hover:bg-brand/90 md:h-9 md:flex-none md:px-6 md:text-sm"
-        >
-          {pending === "open" && <Loader2 className="animate-spin" aria-hidden />}
-          Salva
-        </Button>
-      )}
+      <Button
+        type="button"
+        disabled={disabled}
+        onClick={() => submit("open")}
+        className="h-12 flex-[1.4] bg-brand text-base text-brand-foreground hover:bg-brand/90 md:h-9 md:flex-none md:px-6 md:text-sm"
+      >
+        {pending === "open" && <Loader2 className="animate-spin" aria-hidden />}
+        Salva
+      </Button>
     </div>
   </div>
   );

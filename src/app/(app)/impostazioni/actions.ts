@@ -9,18 +9,8 @@ import type { Role } from "@/domain/users";
 import { auth } from "@/lib/auth";
 import { requireAdmin } from "@/lib/session";
 import { userMessage } from "@/server/errors";
-import { getDeps } from "@/server/deps";
 import { saveRules, type RuleInput } from "@/server/rules";
 import { updateSettings } from "@/server/settings";
-import {
-  nationalCarriers,
-  saveShippingSettings,
-  verifyShippingConnection,
-  type CarriersResult,
-  type ConnectionResult,
-  type SaveShippingInput,
-  type ShippingSecretsView,
-} from "@/server/shipping-settings";
 import {
   adminApi,
   changeRole,
@@ -68,13 +58,9 @@ export async function saveConditionsAction(input: {
 export async function saveMessagesAction(input: {
   templates: Settings["templates"];
   quoteTemplate: Settings["quoteTemplate"];
-  shippingTemplates: Settings["shippingTemplates"];
 }): Promise<SettingsResult> {
   await requireAdmin();
-  return save(
-    { templates: input.templates, quoteTemplate: input.quoteTemplate, shippingTemplates: input.shippingTemplates },
-    "settings:messages",
-  );
+  return save({ templates: input.templates, quoteTemplate: input.quoteTemplate }, "settings:messages");
 }
 
 export async function saveRulesAction(rules: RuleInput[]): Promise<SettingsResult> {
@@ -86,33 +72,6 @@ export async function saveRulesAction(rules: RuleInput[]): Promise<SettingsResul
   }
   revalidatePath("/impostazioni/regole");
   return { ok: true };
-}
-
-/**
- * Impostazioni › Spedizioni. Only the view goes back to the browser (last 4 characters of the
- * secrets): a replaced token or API key is never returned, not even the new one.
- */
-export async function saveShippingAction(input: SaveShippingInput): Promise<SettingsResult<{ secrets: ShippingSecretsView }>> {
-  await requireAdmin();
-  try {
-    const secrets = saveShippingSettings(getDb(), input);
-    revalidatePath("/impostazioni/spedizioni");
-    return { ok: true, secrets };
-  } catch (e) {
-    return fail(e, "settings:shipping");
-  }
-}
-
-/** "Verifica collegamento": account and credit with the saved credentials. */
-export async function verifyShippingAction(): Promise<ConnectionResult> {
-  await requireAdmin();
-  return verifyShippingConnection(getDb(), getDeps());
-}
-
-/** National services for "Corriere preferito". */
-export async function shippingCarriersAction(): Promise<CarriersResult> {
-  await requireAdmin();
-  return nationalCarriers(getDb(), getDeps());
 }
 
 // ------------------------------------------------------------------------------------------

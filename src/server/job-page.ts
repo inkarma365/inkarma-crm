@@ -3,17 +3,14 @@ import type { Db } from "@/db/client";
 import { customer, device, job, jobAssignee, jobDevice, note, statusEvent, user, type QuoteResponse, type SignatureMode } from "@/db/schema";
 import type { Workspace } from "@/domain/catalog";
 import { isTerminal, type Status } from "@/domain/status";
-import type { QuoteShippingLine } from "@/domain/quote-shipping";
 import { listAttachments } from "@/server/attachments";
 import { listJobEvents } from "@/server/events";
 import { listUsers } from "@/server/job-list";
 import { getSettings } from "@/server/settings";
-import { listJobShipments, SYSTEM_ACTOR, type ShipmentView } from "@/server/shipments";
 import { CUSTOMER_ACTOR, signatureAttachment } from "@/server/signature";
 import { statusWhatsAppUrl, type EmailStatus } from "@/server/status";
 import { listJobTasks } from "@/server/tasks";
 
-export type { ShipmentView };
 
 export type LinkedJob = { id: string; code: string; workspace: Workspace; status: Status; createdAt: Date };
 
@@ -40,9 +37,6 @@ export type TimelineItem =
 /** Operator view of the quote; null until the first sendQuote. */
 export type JobQuote = {
   amountCents: number;
-  /** Part of `amountCents` due to shipments, and the rows it is made of (0 / [] without shipping). */
-  shippingCents: number;
-  shippingLines: QuoteShippingLine[];
   description: string;
   version: number;
   sentAt: Date | null;
@@ -93,7 +87,7 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
   const j = row.job;
   const users = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((u) => [u.id, u.name]));
   const nameOf = (uid: string | null) =>
-    uid === CUSTOMER_ACTOR ? "Cliente" : uid === SYSTEM_ACTOR ? "Sistema" : uid ? (users.get(uid) ?? "Utente rimosso") : "";
+    uid === CUSTOMER_ACTOR ? "Cliente" : uid ? (users.get(uid) ?? "Utente rimosso") : "";
 
   const devices = db
     .select({
@@ -180,8 +174,6 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
     j.quoteVersion > 0 && j.quoteAmountCents != null
       ? {
           amountCents: j.quoteAmountCents,
-          shippingCents: j.quoteShippingCents ?? 0,
-          shippingLines: j.quoteShippingLines ?? [],
           description: j.quoteDescription ?? "",
           version: j.quoteVersion,
           sentAt: j.quoteSentAt,
@@ -249,11 +241,6 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
     users: listUsers(db),
     /** "Attività" card: open tasks by due date, then the completed ones. */
     tasks: listJobTasks(db, id),
-    /**
-     * "Spedizioni" card, oldest first. Internal page: cost and margin included; never credentials,
-     * label file paths or the raw Paccofacile quote.
-     */
-    shipments: listJobShipments(db, id, now, baseUrl),
   };
 }
 

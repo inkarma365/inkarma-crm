@@ -36,9 +36,6 @@ export default defineConfig({
       DATA_DIR: path.resolve(process.cwd(), ".e2e-data"),
       AUTH_RATE_LIMIT_DISABLED: "1",
       MAIL_TRANSPORT: "outbox",
-      SHIPPING_WORKER: "off",
-      PACCOFACILE_TRANSPORT: "fake", // in-memory Paccofacile, never the real API
-      PACCOFACILE_FAKE_LABEL_AFTER: "0", // the label is ready at the first request
       PLACES_TRANSPORT: "fake", // canned address suggestions, never Google
       GOOGLE_PLACES_API_KEY: "",
       BETTER_AUTH_SECRET: "e2e-secret-e2e-secret-e2e-secret-0000",

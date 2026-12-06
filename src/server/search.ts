@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { customer, device, job, jobDevice, shipment } from "@/db/schema";
+import { customer, device, job, jobDevice } from "@/db/schema";
 import type { Workspace } from "@/domain/catalog";
 import { phoneDigits } from "@/domain/phone";
 import { normalizeSerial } from "@/domain/serial";
@@ -27,8 +27,8 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const like = (col: SQL | typeof job.code, term: string) => sql`${col} like ${`%${escapeLike(term)}%`} escape '\\'`;
 
 /**
- * Global search (⌘K): job code, device serial / printedSerial, tracking number (of a shipment or
- * typed on the job; at least 5 characters), customer name, company, email and phone digits (only for
+ * Global search (⌘K): job code, device serial / printedSerial, tracking number (typed on the
+ * job; at least 5 characters), customer name, company, email and phone digits (only for
  * phone-like queries with at least 4 digits).
  * Jobs matched directly come first, then the jobs of matching customers. At most 20 results.
  */
@@ -66,10 +66,7 @@ export function searchAll(db: Db, rawQ: string, opts: { openOnly?: boolean } = {
   const tracking = q.replace(/\s+/g, "");
   const byTracking =
     tracking.length >= TRACKING_MIN && /\d/.test(tracking)
-      ? or(
-          like(sql`replace(${job.tracking}, ' ', '')`, tracking),
-          sql`exists (select 1 from ${shipment}, json_each(${shipment.trackingNumbers}) as t where ${shipment.jobId} = ${job.id} and t.value like ${`%${escapeLike(tracking)}%`} escape '\\')`,
-        )
+      ? like(sql`replace(${job.tracking}, ' ', '')`, tracking)
       : undefined;
   const direct = db
     .selectDistinct({ id: job.id, createdAt: job.createdAt })

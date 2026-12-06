@@ -1,3 +1,20 @@
+CREATE TABLE `account` (
+	`id` text PRIMARY KEY,
+	`account_id` text NOT NULL,
+	`provider_id` text NOT NULL,
+	`user_id` text NOT NULL,
+	`access_token` text,
+	`refresh_token` text,
+	`id_token` text,
+	`access_token_expires_at` integer,
+	`refresh_token_expires_at` integer,
+	`scope` text,
+	`password` text,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL,
+	CONSTRAINT `fk_account_user_id_user_id_fk` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
 CREATE TABLE `assignment_rule` (
 	`id` text PRIMARY KEY,
 	`workspace` text NOT NULL,
@@ -30,6 +47,7 @@ CREATE TABLE `customer` (
 	`phone` text,
 	`email` text,
 	`address` text,
+	`addressParts` text,
 	`privacyAcceptedAt` integer,
 	`notes` text,
 	`createdAt` integer NOT NULL
@@ -119,6 +137,12 @@ CREATE TABLE `job_device` (
 	CONSTRAINT `fk_job_device_deviceId_device_id_fk` FOREIGN KEY (`deviceId`) REFERENCES `device`(`id`)
 );
 --> statement-breakpoint
+CREATE TABLE `news_seen` (
+	`userId` text PRIMARY KEY,
+	`lastSeen` integer NOT NULL,
+	`seenAt` integer NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE `note` (
 	`id` text PRIMARY KEY,
 	`jobId` text NOT NULL,
@@ -149,6 +173,19 @@ CREATE TABLE `sequence` (
 	`value` integer NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE `session` (
+	`id` text PRIMARY KEY,
+	`expires_at` integer NOT NULL,
+	`token` text NOT NULL UNIQUE,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL,
+	`ip_address` text,
+	`user_agent` text,
+	`user_id` text NOT NULL,
+	`impersonated_by` text,
+	CONSTRAINT `fk_session_user_id_user_id_fk` FOREIGN KEY (`user_id`) REFERENCES `user`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
 CREATE TABLE `setting` (
 	`key` text PRIMARY KEY,
 	`value` text NOT NULL
@@ -167,13 +204,75 @@ CREATE TABLE `status_event` (
 	CONSTRAINT `fk_status_event_jobId_job_id_fk` FOREIGN KEY (`jobId`) REFERENCES `job`(`id`)
 );
 --> statement-breakpoint
+CREATE TABLE `task` (
+	`id` text PRIMARY KEY,
+	`title` text NOT NULL,
+	`jobId` text,
+	`assigneeId` text NOT NULL,
+	`createdById` text NOT NULL,
+	`dueDate` text,
+	`doneAt` integer,
+	`doneById` text,
+	`createdAt` integer NOT NULL,
+	CONSTRAINT `fk_task_jobId_job_id_fk` FOREIGN KEY (`jobId`) REFERENCES `job`(`id`) ON DELETE CASCADE
+);
+--> statement-breakpoint
+CREATE TABLE `todo_order` (
+	`userId` text NOT NULL,
+	`kind` text NOT NULL,
+	`refId` text NOT NULL,
+	`position` integer NOT NULL,
+	CONSTRAINT `todo_order_pk` PRIMARY KEY(`userId`, `kind`, `refId`)
+);
+--> statement-breakpoint
+CREATE TABLE `todo_pin` (
+	`id` text PRIMARY KEY,
+	`userId` text NOT NULL,
+	`kind` text NOT NULL,
+	`refId` text NOT NULL,
+	`position` integer NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE `user` (
+	`id` text PRIMARY KEY,
+	`name` text NOT NULL,
+	`email` text NOT NULL UNIQUE,
+	`email_verified` integer DEFAULT false NOT NULL,
+	`image` text,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL,
+	`role` text DEFAULT 'user',
+	`banned` integer DEFAULT false,
+	`ban_reason` text,
+	`ban_expires` integer,
+	`notify_push` integer DEFAULT true NOT NULL,
+	`notify_email` integer DEFAULT true NOT NULL,
+	`ical_token` text
+);
+--> statement-breakpoint
+CREATE TABLE `verification` (
+	`id` text PRIMARY KEY,
+	`identifier` text NOT NULL,
+	`value` text NOT NULL,
+	`expires_at` integer NOT NULL,
+	`created_at` integer NOT NULL,
+	`updated_at` integer NOT NULL
+);
+--> statement-breakpoint
+CREATE INDEX `account_user_id_idx` ON `account` (`user_id`);--> statement-breakpoint
 CREATE INDEX `attachment_jobId_idx` ON `attachment` (`jobId`);--> statement-breakpoint
 CREATE INDEX `device_printedSerial_idx` ON `device` (`printedSerial`);--> statement-breakpoint
 CREATE INDEX `event_startsAt_idx` ON `event` (`startsAt`);--> statement-breakpoint
 CREATE INDEX `job_customerId_idx` ON `job` (`customerId`);--> statement-breakpoint
 CREATE INDEX `job_status_idx` ON `job` (`status`);--> statement-breakpoint
 CREATE INDEX `job_signToken_idx` ON `job` (`signToken`);--> statement-breakpoint
+CREATE INDEX `job_signature_linkHash_idx` ON `job` (json_extract("signature", '$.linkHash'));--> statement-breakpoint
 CREATE INDEX `job_device_deviceId_idx` ON `job_device` (`deviceId`);--> statement-breakpoint
 CREATE INDEX `note_jobId_idx` ON `note` (`jobId`);--> statement-breakpoint
 CREATE INDEX `secret_reveal_jobId_idx` ON `secret_reveal` (`jobId`);--> statement-breakpoint
-CREATE INDEX `status_event_jobId_idx` ON `status_event` (`jobId`);
+CREATE INDEX `session_user_id_idx` ON `session` (`user_id`);--> statement-breakpoint
+CREATE INDEX `status_event_jobId_idx` ON `status_event` (`jobId`);--> statement-breakpoint
+CREATE INDEX `task_assignee_done_idx` ON `task` (`assigneeId`,`doneAt`);--> statement-breakpoint
+CREATE INDEX `task_jobId_idx` ON `task` (`jobId`);--> statement-breakpoint
+CREATE UNIQUE INDEX `todo_pin_user_kind_ref_uq` ON `todo_pin` (`userId`,`kind`,`refId`);--> statement-breakpoint
+CREATE INDEX `verification_identifier_idx` ON `verification` (`identifier`);

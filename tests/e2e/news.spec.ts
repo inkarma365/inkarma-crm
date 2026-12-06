@@ -42,7 +42,7 @@ test("unread news open in a window; Ho capito closes it for good", async ({ page
   await signIn(page);
   await expect(dialog(page)).toBeVisible({ timeout: 20_000 });
   await expect(dialog(page)).toContainText("Metti in ordine le cose da fare");
-  await expect(dialog(page)).not.toContainText("Attivare le spedizioni"); // administrators only
+  await expect(dialog(page)).not.toContainText("Testi delle email"); // administrators only
   const ok = dialog(page).getByRole("button", { name: "Ho capito" });
   await expect(ok).toBeInViewport();
   await ok.click();
@@ -98,7 +98,7 @@ test("the news can be read again from the user menu", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Novità" }).click();
   await expect(page).toHaveURL(/\/novita$/);
   await expect(page.getByRole("heading", { level: 1, name: "Novità" })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "Spedizioni e lista «Da fare»" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Lista «Da fare» e indirizzi" })).toBeVisible();
 });
 
 test("opening the news page counts as read", async ({ page }) => {

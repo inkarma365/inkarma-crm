@@ -19,7 +19,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-APP=dataflow-crm
+APP=inkarma-crm
 MODE=deploy
 case "${1:-}" in
   "") ;;

@@ -16,7 +16,7 @@ import {
   SidebarRail,
   SidebarSeparator,
 } from "@/components/ui/sidebar";
-import { MAIN_NAV, SECONDARY_NAV, SHIPPING_NAV, WS_DOT, isActivePath, type NavItem, type ShellUser } from "./nav-items";
+import { MAIN_NAV, SECONDARY_NAV, WS_DOT, isActivePath, type NavItem, type ShellUser } from "./nav-items";
 import { NavPending } from "./nav-pending";
 import { NewIntakeSidebarButton } from "./new-intake-button";
 import { ROLE_LABEL, UserAvatar, UserMenu } from "./user-menu";
@@ -77,7 +77,7 @@ export function AppSidebar({ user }: { user: ShellUser }) {
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {[...MAIN_NAV, SHIPPING_NAV].map((item) => (
+              {MAIN_NAV.map((item) => (
                 <NavLink key={item.href} item={item} pathname={pathname} />
               ))}
             </SidebarMenu>

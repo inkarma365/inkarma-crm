@@ -317,7 +317,7 @@ function NewCustomerForm({
         {showAddress ? (
           <AddressField
             idPrefix={addrPrefix}
-            label="Indirizzo (per le spedizioni)"
+            label="Indirizzo"
             value={v.addressParts}
             onChange={(addressParts) => {
               setV((p) => ({ ...p, addressParts }));
@@ -339,7 +339,7 @@ function NewCustomerForm({
             }}
           >
             <MapPin aria-hidden />
-            Aggiungi indirizzo (per le spedizioni)
+            Aggiungi indirizzo
           </Button>
         )}
         {errors.form && <FieldError>{errors.form}</FieldError>}

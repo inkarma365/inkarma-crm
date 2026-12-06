@@ -1,13 +1,12 @@
-import { addressPartsSchema, emptyAddressParts, validateForShipping, type AddressParts } from "./address";
+import { addressPartsSchema, type AddressParts } from "./address";
 import { DEVICE_TYPES, type Workspace } from "./catalog";
 import { isNoSerial, normalizeSerial } from "./serial";
-import type { Parcel } from "./shipping-types";
 
 /** Pure state, validation and (de)serialization for the "Nuova presa in carico" form. */
 
 export type Urgency = "standard" | "priorita" | "emergenza";
 export type IntakeMode = "banco" | "corriere";
-export type IntakeAfter = "open" | "print" | "sign" | "ritiro";
+export type IntakeAfter = "open" | "print" | "sign";
 /** Field path ("customerId", "devices.0.serial", …) → Italian message. */
 export type FieldErrors = Record<string, string>;
 
@@ -76,20 +75,6 @@ export type DraftDevice = {
   differentDevice?: boolean;
 };
 
-/**
- * "Ritiro dal cliente" block (Ingresso = Corriere, Paccofacile configured). `requested`: the
- * switch (on by default); `parcels`/`insuranceCents` as edited (null = from the devices / none);
- * `address`: the customer's address completed in the block (saved on the customer with the job).
- */
-export type DraftPickup = {
-  requested: boolean;
-  parcels: Parcel[] | null;
-  insuranceCents: number | null;
-  address: AddressParts | null;
-};
-
-export const emptyPickup = (): DraftPickup => ({ requested: true, parcels: null, insuranceCents: null, address: null });
-
 export type IntakeDraft = {
   /** Client id of this intake (uuid), sent with the submit so a retried save never creates a second job. */
   intakeId: string;
@@ -109,7 +94,6 @@ export type IntakeDraft = {
   urgency: Urgency;
   intakeMode: IntakeMode;
   tracking: string;
-  pickup: DraftPickup;
   linkedJob: { id: string; code: string } | null;
 };
 
@@ -153,7 +137,6 @@ export function emptyDraft(
     urgency: "standard",
     intakeMode: "banco",
     tracking: "",
-    pickup: emptyPickup(),
     linkedJob: prefill.linkedJob ?? null,
   };
 }
@@ -189,8 +172,7 @@ export function isDraftEmpty(d: IntakeDraft): boolean {
   );
 }
 
-/** 2: `pickup` (courier pickup at save). Version 1 drafts are migrated without losing anything. */
-export const DRAFT_VERSION = 2;
+export const DRAFT_VERSION = 1;
 const DRAFT_PREFIX = "intake-draft-";
 /** Per workspace and per user, so drafts never leak between operators sharing a browser. */
 export const draftKey = (ws: Workspace, userId: string) => `${DRAFT_PREFIX}${ws}:${userId}`;
@@ -230,40 +212,7 @@ function draftAddress(v: unknown): AddressParts | null {
 }
 const str = (v: unknown) => (isStr(v) ? v : "");
 
-const PARCEL_KEYS = { pacco: ["type", "weightGrams", "lengthCm", "heightCm", "depthCm"], busta: ["type", "size"] } as const;
-const isInt = (v: unknown, min: number) => typeof v === "number" && Number.isInteger(v) && v >= min;
-
-/** Parcels of a stored draft: kept only when every one is well formed (else null = from the devices). */
-function draftParcels(v: unknown): Parcel[] | null {
-  if (!Array.isArray(v) || v.length === 0 || v.length > 10) return null;
-  const out: Parcel[] = [];
-  for (const x of v as Record<string, unknown>[]) {
-    if (!x || typeof x !== "object") return null;
-    if (x.type === "busta" && (x.size === "LETTERA" || x.size === "PICCOLA" || x.size === "MEDIA")) out.push({ type: "busta", size: x.size });
-    else if (x.type === "pacco" && isInt(x.weightGrams, 1) && isInt(x.lengthCm, 1) && isInt(x.heightCm, 1) && isInt(x.depthCm, 1)) {
-      const p = Object.fromEntries(PARCEL_KEYS.pacco.map((k) => [k, x[k]])) as Parcel;
-      out.push(p);
-    } else return null;
-  }
-  return out;
-}
-
-/**
- * The pickup block of a stored draft. Version 1 had none: the switch is on unless a tracking was
- * already typed (the customer ships by themselves).
- */
-function draftPickup(v: unknown, version: number, tracking: string): DraftPickup {
-  if (version < 2 || !v || typeof v !== "object") return { ...emptyPickup(), requested: !tracking.trim() };
-  const p = v as Record<string, unknown>;
-  return {
-    requested: p.requested !== false,
-    parcels: draftParcels(p.parcels),
-    insuranceCents: isInt(p.insuranceCents, 1) && (p.insuranceCents as number) <= 5_000_000 ? (p.insuranceCents as number) : null,
-    address: draftAddress(p.address),
-  };
-}
-
-/** Parses a stored draft; null when missing, corrupt, too new or for another workspace. Older versions are migrated. */
+/** Parses a stored draft; null when missing, corrupt, too new or for another workspace. */
 export function parseDraft(raw: string | null, ws: Workspace): StoredDraft | null {
   if (!raw) return null;
   let data: unknown;
@@ -279,7 +228,7 @@ export function parseDraft(raw: string | null, ws: Workspace): StoredDraft | nul
     draft?: Record<string, unknown>;
     ignoredOnce?: unknown;
   };
-  if ((v !== 1 && v !== DRAFT_VERSION) || !draft || typeof draft !== "object" || draft.workspace !== ws) return null;
+  if (v !== DRAFT_VERSION || !draft || typeof draft !== "object" || draft.workspace !== ws) return null;
   const base = emptyDraft(ws);
   const types = DEVICE_TYPES[ws].map((t) => t.key);
   const devices = Array.isArray(draft.devices)
@@ -324,7 +273,6 @@ export function parseDraft(raw: string | null, ws: Workspace): StoredDraft | nul
     urgency: URGENCY_OPTIONS.some((u) => u.key === draft.urgency) ? (draft.urgency as Urgency) : "standard",
     intakeMode: draft.intakeMode === "corriere" ? "corriere" : "banco",
     tracking: str(draft.tracking),
-    pickup: draftPickup(draft.pickup, v, str(draft.tracking)),
     linkedJob: lj && isStr(lj.id) && isStr(lj.code) ? { id: lj.id, code: lj.code } : null,
   };
   const at = isStr(savedAt) ? new Date(savedAt) : new Date(NaN);
@@ -379,38 +327,12 @@ export type IntakePayload = {
   tracking?: string;
   urgency: Urgency;
   linkedJobId?: string;
-  pickup?: { parcels?: Parcel[]; insuranceCents?: number | null; serviceId?: number | null; address?: AddressParts };
 };
 
 const opt = (s: string) => (s.trim() ? s.trim() : undefined);
 
-/** The pickup block is shown and on: Ingresso = Corriere, Paccofacile configured, switch on. */
-export function pickupActive(d: IntakeDraft, shippingConfigured: boolean): boolean {
-  return shippingConfigured && d.intakeMode === "corriere" && d.pickup.requested;
-}
-
-/** The address the pickup will use: the one completed in the block, else the customer's. */
-export function pickupAddress(d: IntakeDraft): AddressParts | null {
-  return d.pickup.address ?? d.customer?.addressParts ?? null;
-}
-
-/**
- * What is missing in the pickup address (UX §8.4), per field; the name and phone are checked in
- * the sheet (the customer's data). Empty when the address is complete.
- */
-export function pickupAddressErrors(d: IntakeDraft): Partial<Record<keyof AddressParts, string>> {
-  const a = pickupAddress(d) ?? emptyAddressParts();
-  const all = validateForShipping({ ...a, name: "x", phone: "000000", email: null });
-  const out: Partial<Record<keyof AddressParts, string>> = {};
-  for (const k of ["street", "number", "kmNumber", "postalCode", "city", "province", "country"] as const) if (all[k]) out[k] = all[k];
-  return out;
-}
-
-/**
- * Payload for `createJobAction`. With the pickup active (`pickup` = `pickupActive`), the job is
- * saved with a pickup `bozza` and, when completed in the block, the customer's address.
- */
-export function draftToPayload(d: IntakeDraft, pickup: { active: boolean; serviceId?: number | null } = { active: false }): IntakePayload {
+/** Payload for `createJobAction`. */
+export function draftToPayload(d: IntakeDraft): IntakePayload {
   const rd = d.workspace === "rd";
   const capacity = showsCapacity(d.workspace, d.deviceType);
   return {
@@ -437,16 +359,6 @@ export function draftToPayload(d: IntakeDraft, pickup: { active: boolean; servic
     tracking: d.intakeMode === "corriere" ? opt(d.tracking) : undefined,
     urgency: d.urgency,
     linkedJobId: canLinkRecovery(d.workspace, d.deviceType) ? d.linkedJob?.id : undefined,
-    ...(pickup.active && d.intakeMode === "corriere"
-      ? {
-          pickup: {
-            ...(d.pickup.parcels ? { parcels: d.pickup.parcels } : {}),
-            insuranceCents: d.pickup.insuranceCents,
-            serviceId: pickup.serviceId ?? null,
-            ...(d.pickup.address ? { address: d.pickup.address } : {}),
-          },
-        }
-      : {}),
   };
 }
 
@@ -463,7 +375,6 @@ export function fieldErrorsFromIssues(issues: { path: readonly PropertyKey[]; me
 /** Where to go after a successful save. */
 export function intakeTarget(jobId: string, after: IntakeAfter): string {
   const base = `/pratiche/${jobId}`;
-  if (after === "ritiro") return `${base}?spedizione=ritiro`;
   return after === "print" ? `${base}?stampa=1` : after === "sign" ? `${base}?firma=1` : base;
 }
 

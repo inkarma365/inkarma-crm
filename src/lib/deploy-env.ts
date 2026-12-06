@@ -18,7 +18,6 @@ export const DEPLOY_ENV_KEYS = [
   "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "NEXT_PUBLIC_VAPID_PUBLIC_KEY", "SMTP_HOST", "MAIL_FROM",
   "MAIL_TRANSPORT", "TRUSTED_PROXY_HOPS", "AUTH_RATE_LIMIT_DISABLED",
   "GOOGLE_PLACES_API_KEY", "NEXT_PUBLIC_GOOGLE_PLACES_API_KEY", "PLACES_TRANSPORT",
-  "PACCOFACILE_TRANSPORT", "PACCOFACILE_ALLOW_LIVE_IN_DEV", "SHIPPING_WORKER",
 ] as const;
 
 /**
@@ -26,7 +25,7 @@ export const DEPLOY_ENV_KEYS = [
  * every deploy and by hand). Messages name variables and problems, never values.
  * Errors: everything productionEnvErrors refuses at start-up, plus a missing .env, a .env readable
  * by others, no PORT, DATA_DIR inside the app folder (a deploy replaces that folder) and the
- * test-only switches (AUTH_RATE_LIMIT_DISABLED, fake Paccofacile / Places transports). Warnings: features that will be off (push, email) or surprising.
+ * test-only switches (AUTH_RATE_LIMIT_DISABLED, fake Places transport). Warnings: features that will be off (push, email) or surprising.
  * `envMode` is the .env permission bits (null = no .env); `appDir` and relative DATA_DIR resolve
  * against the current directory, which is the app folder for the server and for the scripts.
  */
@@ -58,12 +57,8 @@ export function deployEnvReport(env: Env, opts: { appDir: string; envMode: numbe
     }
   }
 
-  for (const k of ["PACCOFACILE_TRANSPORT", "PLACES_TRANSPORT"]) {
+  for (const k of ["PLACES_TRANSPORT"]) {
     if (val(k) === "fake") errors.push(`${k}=fake è solo per test ed e2e: toglila (in produzione le risposte sarebbero finte).`);
-  }
-  if (val("PACCOFACILE_ALLOW_LIVE_IN_DEV")) warnings.push("PACCOFACILE_ALLOW_LIVE_IN_DEV serve solo in sviluppo: in produzione è inutile, toglila.");
-  if (val("SHIPPING_WORKER") === "off") {
-    warnings.push("SHIPPING_WORKER=off: etichette e tracking non si scaricano da soli. Toglila in produzione.");
   }
 
   if (val("AUTH_RATE_LIMIT_DISABLED") === "1") errors.push("AUTH_RATE_LIMIT_DISABLED=1 è solo per i test e2e: toglilo (limite ai tentativi di login).");

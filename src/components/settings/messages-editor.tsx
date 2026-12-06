@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { SHIPPING_TEMPLATE_KEYS, SHIPPING_TEMPLATE_LABELS, type Settings, type ShippingTemplateKey } from "@/domain/defaults";
+import type { Settings } from "@/domain/defaults";
 import { MESSAGE_KEYS, MESSAGE_VARS, placeholderError } from "@/domain/settings-validation";
 import { STATUSES, type Status } from "@/domain/status";
 import { renderTemplate } from "@/domain/templates";
@@ -20,50 +20,28 @@ import { cn } from "@/lib/utils";
 import { insertPlaceholder, PlaceholderChips, PlaceholderWarning } from "./placeholders";
 import { SaveBar } from "./save-bar";
 
-export type MessagesValues = {
-  templates: Settings["templates"];
-  quoteTemplate: Settings["quoteTemplate"];
-  shippingTemplates: Settings["shippingTemplates"];
-};
-type ShipItem = `ship:${ShippingTemplateKey}`;
-type ItemKey = Status | "quote" | ShipItem;
+export type MessagesValues = { templates: Settings["templates"]; quoteTemplate: Settings["quoteTemplate"] };
+type ItemKey = Status | "quote";
 type FieldKey = "subject" | "body" | "whatsapp";
 
 const QUOTE_LABEL = "Email del preventivo";
 const ITEMS: { key: ItemKey; label: string }[] = [
   ...STATUSES.map((s) => ({ key: s.key as ItemKey, label: s.label as string })),
   { key: "quote", label: QUOTE_LABEL },
-  ...SHIPPING_TEMPLATE_KEYS.map((k) => ({ key: `ship:${k}` as ItemKey, label: SHIPPING_TEMPLATE_LABELS[k] })),
 ];
-const shipKey = (k: ItemKey): ShippingTemplateKey | null => (k.startsWith("ship:") ? (k.slice(5) as ShippingTemplateKey) : null);
-const statusKey = (k: ItemKey): Status | null => (k === "quote" || shipKey(k) ? null : (k as Status));
-/** The first shipping item opens its own group in the list. */
-const FIRST_SHIP: ItemKey = `ship:${SHIPPING_TEMPLATE_KEYS[0]}`;
-const SHIP_TEXT: Record<ShippingTemplateKey, string> = {
-  ritiro_prenotato: "Inviata all'acquisto del ritiro, se «Invia email al cliente» è acceso.",
-  etichetta: "Parte quando l'etichetta del ritiro è pronta e la deve stampare il cliente: il PDF è allegato.",
-  in_viaggio: "Parte al primo numero di tracking della spedizione al cliente.",
-};
 const FIELD_LABEL: Record<FieldKey, string> = { subject: "Oggetto", body: "Corpo dell'email", whatsapp: "Testo WhatsApp" };
 const labelOf = (k: ItemKey) => ITEMS.find((i) => i.key === k)!.label;
-const fullLabelOf = (k: ItemKey) => (shipKey(k) ? `Spedizione: ${labelOf(k)}` : labelOf(k));
 
-/** Fields of an item, as plain strings (quote and label emails have no WhatsApp text; only statuses a switch). */
+/** Fields of an item, as plain strings (the quote template has no WhatsApp text nor switch). */
 function fieldsOf(v: MessagesValues, k: ItemKey): Partial<Record<FieldKey, string>> {
   if (k === "quote") return { subject: v.quoteTemplate.subject, body: v.quoteTemplate.body };
-  const ship = shipKey(k);
-  if (ship) {
-    const s = v.shippingTemplates[ship];
-    return { subject: s.subject, body: s.body, ...(s.whatsapp !== undefined ? { whatsapp: s.whatsapp } : {}) };
-  }
-  const t = v.templates[k as Status];
+  const t = v.templates[k];
   return { subject: t.subject, body: t.body, whatsapp: t.whatsapp };
 }
 
 /** First problem of the whole form: [item, Italian message], or null. */
 function firstProblem(v: MessagesValues): [ItemKey, string] | null {
-  for (const { key } of ITEMS) {
-    const label = fullLabelOf(key);
+  for (const { key, label } of ITEMS) {
     for (const [f, text] of Object.entries(fieldsOf(v, key)) as [FieldKey, string][]) {
       if (placeholderError(text, MESSAGE_KEYS)) return [key, `Ci sono variabili sconosciute in «${label}»: correggile prima di salvare`];
       if (text.trim() === "") return [key, `${FIELD_LABEL[f]} vuoto in «${label}»`];
@@ -72,7 +50,7 @@ function firstProblem(v: MessagesValues): [ItemKey, string] | null {
   return null;
 }
 
-/** Settings → Messaggi: per status email switch, subject, body, WhatsApp; the quote and shipping emails; live preview. */
+/** Settings → Messaggi: per status email switch, subject, body, WhatsApp; the quote email; live preview. */
 export function MessagesEditor({
   initial,
   defaults,
@@ -94,35 +72,30 @@ export function MessagesEditor({
     whatsapp: useRef<HTMLTextAreaElement>(null),
   };
   const dirty = useMemo(() => JSON.stringify(values) !== JSON.stringify(saved), [values, saved]);
-  const switchChanged = (k: ItemKey) => {
-    const s = statusKey(k);
-    return !!s && values.templates[s].emailEnabled !== saved.templates[s].emailEnabled;
-  };
-  const changed = (k: ItemKey) => JSON.stringify(fieldsOf(values, k)) !== JSON.stringify(fieldsOf(saved, k)) || switchChanged(k);
+  const changed = (k: ItemKey) => JSON.stringify(fieldsOf(values, k)) !== JSON.stringify(fieldsOf(saved, k)) ||
+    (k !== "quote" && values.templates[k].emailEnabled !== saved.templates[k].emailEnabled);
 
   const isQuote = item === "quote";
-  const ship = shipKey(item);
-  const status = statusKey(item);
   const fields = fieldsOf(values, item);
-  const tpl = status ? values.templates[status] : null;
+  const tpl = isQuote ? null : values.templates[item];
 
   function setField(f: FieldKey, text: string) {
-    setValues((v) => {
-      if (isQuote) return { ...v, quoteTemplate: { ...v.quoteTemplate, [f]: text } };
-      if (ship) return { ...v, shippingTemplates: { ...v.shippingTemplates, [ship]: { ...v.shippingTemplates[ship], [f]: text } } };
-      return { ...v, templates: { ...v.templates, [status!]: { ...v.templates[status!], [f]: text } } };
-    });
+    setValues((v) =>
+      item === "quote"
+        ? { ...v, quoteTemplate: { ...v.quoteTemplate, [f]: text } }
+        : { ...v, templates: { ...v.templates, [item]: { ...v.templates[item], [f]: text } } },
+    );
   }
   function setEmail(on: boolean) {
-    if (!status) return;
-    setValues((v) => ({ ...v, templates: { ...v.templates, [status]: { ...v.templates[status], emailEnabled: on } } }));
+    if (item === "quote") return;
+    setValues((v) => ({ ...v, templates: { ...v.templates, [item]: { ...v.templates[item], emailEnabled: on } } }));
   }
   function restoreDefault() {
-    setValues((v) => {
-      if (isQuote) return { ...v, quoteTemplate: defaults.quoteTemplate };
-      if (ship) return { ...v, shippingTemplates: { ...v.shippingTemplates, [ship]: defaults.shippingTemplates[ship] } };
-      return { ...v, templates: { ...v.templates, [status!]: defaults.templates[status!] } };
-    });
+    setValues((v) =>
+      item === "quote"
+        ? { ...v, quoteTemplate: defaults.quoteTemplate }
+        : { ...v, templates: { ...v.templates, [item]: defaults.templates[item] } },
+    );
   }
 
   function onSave() {
@@ -151,17 +124,11 @@ export function MessagesEditor({
     link: `${example.baseUrl}/s/esempio`,
     azienda: example.azienda,
     importo: "250,00 €",
-    spedizione: ", di cui spedizione 18,00 €",
-    stato: status ? labelOf(status) : labelOf("preventivo_inviato"),
+    stato: isQuote ? labelOf("preventivo_inviato") : labelOf(item),
     preventivo: "Recupero completo dei dati e copia su disco esterno",
-    corriere: "GLS",
-    data_ritiro: "mercoledì 9 dicembre",
-    fascia: "in mattinata",
-    tracking: "GL123456789",
-    link_tracking: `${example.baseUrl}/s/esempio`,
   };
   const isDefault = JSON.stringify(fields) === JSON.stringify(fieldsOf(defaults, item)) &&
-    (!status || values.templates[status].emailEnabled === defaults.templates[status].emailEnabled);
+    (isQuote || values.templates[item as Status].emailEnabled === defaults.templates[item as Status].emailEnabled);
 
   return (
     <div className="space-y-6">
@@ -178,7 +145,7 @@ export function MessagesEditor({
             <SelectContent>
               {ITEMS.map((i) => (
                 <SelectItem key={i.key} value={i.key}>
-                  {fullLabelOf(i.key)}
+                  {i.label}
                   {changed(i.key) ? " •" : ""}
                 </SelectItem>
               ))}
@@ -188,12 +155,10 @@ export function MessagesEditor({
         <nav aria-label="Messaggi" className="hidden lg:block">
           <ul className="space-y-0.5">
             {ITEMS.map((i) => {
-              const s = statusKey(i.key);
-              const off = !!s && !values.templates[s].emailEnabled;
+              const off = i.key !== "quote" && !values.templates[i.key].emailEnabled;
               return (
                 <li key={i.key}>
-                  {(i.key === "quote" || i.key === FIRST_SHIP) && <div className="my-2 border-t" aria-hidden />}
-                  {i.key === FIRST_SHIP && <p className="px-3 pb-1 text-xs font-medium text-muted-foreground">Spedizioni</p>}
+                  {i.key === "quote" && <div className="my-2 border-t" aria-hidden />}
                   <Button
                     type="button"
                     variant="ghost"
@@ -222,13 +187,11 @@ export function MessagesEditor({
               <CardContent className="space-y-5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
-                    <h2 className="text-base font-semibold">{fullLabelOf(item)}</h2>
+                    <h2 className="text-base font-semibold">{labelOf(item)}</h2>
                     <p className="text-sm text-muted-foreground">
                       {isQuote
                         ? "Inviata con «Invia preventivo»: contiene importo, descrizione e il link per approvare."
-                        : ship
-                          ? SHIP_TEXT[ship]
-                          : "Inviato al cliente quando la pratica passa a questo stato."}
+                        : "Inviato al cliente quando la pratica passa a questo stato."}
                     </p>
                   </div>
                   <Button type="button" variant="ghost" className="h-11 md:h-8" disabled={isDefault} onClick={restoreDefault}>

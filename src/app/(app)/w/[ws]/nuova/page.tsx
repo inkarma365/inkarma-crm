@@ -7,9 +7,7 @@ import { WS_DOT } from "@/components/shell/nav-items";
 import { isWorkspace, WORKSPACES, type Workspace } from "@/domain/catalog";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { getDeps } from "@/server/deps";
 import { toCustomerOption } from "@/server/intake";
-import { getSettings } from "@/server/settings";
 
 /** `/w/re/nuova?da=<rdJobId>`: customer and recovery link pre-filled ("Crea riparazione collegata"). */
 function loadPrefill(da: string | undefined): IntakePrefill | undefined {
@@ -37,10 +35,6 @@ export default async function NuovaPage({
   const workspace = ws as Workspace;
   const { da } = await searchParams;
   const prefill = workspace === "re" && typeof da === "string" ? loadPrefill(da) : undefined;
-  // "Ritiro dal cliente" (UX §3.2) only when Paccofacile is configured
-  const db = getDb();
-  const settings = getSettings(db).shipping;
-  const shipping = getDeps().shipping(db) ? { parcelPresets: settings.parcelPresets, pricing: settings.defaultPricing.ritiro } : null;
   return (
     <>
       <div className="mx-auto mb-5 max-w-3xl md:mb-6">
@@ -53,7 +47,7 @@ export default async function NuovaPage({
           </span>
         </h1>
       </div>
-      <IntakeForm workspace={workspace} userId={user.id} prefill={prefill} shipping={shipping} />
+      <IntakeForm workspace={workspace} userId={user.id} prefill={prefill} />
     </>
   );
 }

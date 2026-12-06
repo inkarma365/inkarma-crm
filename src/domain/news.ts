@@ -44,32 +44,20 @@ export const NEWS: readonly NewsRelease[] = [
   {
     n: 1,
     date: "2026-12-04",
-    title: "Spedizioni e lista «Da fare»",
+    title: "Lista «Da fare» e indirizzi",
     items: [
       {
         title: "Metti in ordine le cose da fare",
         text: "Nella pagina «Oggi» trascina le schede di «Da fare» nell'ordine che preferisci. L'ordine vale solo per te; con «Ordine automatico» torni a quello proposto dal CRM.",
       },
       {
-        title: "Attivare le spedizioni",
-        text: "Per usare le spedizioni inserisci i dati del conto Paccofacile in Impostazioni › Spedizioni. Finché non lo fai, non si spende nulla.",
+        title: "Testi delle email",
+        text: "In Impostazioni › Messaggi puoi cambiare i testi delle email e dei messaggi WhatsApp che partono verso i clienti.",
         adminOnly: true,
       },
       {
-        title: "Ritiri e spedizioni dalla pratica",
-        text: "Quando le spedizioni sono attive, puoi far ritirare un dispositivo dal cliente o rispedirlo: scegli il pacco, il corriere e il giorno, vedi il prezzo e segui il viaggio.",
-      },
-      {
-        title: "Il cliente resta informato",
-        text: "Quando serve, il cliente riceve per email l'etichetta da attaccare al pacco e può controllare la spedizione dalla sua pagina.",
-      },
-      {
-        title: "Quanto costa spedire",
-        text: "La pagina «Spedizioni» riassume la spesa del mese. Nel preventivo si può indicare quanta parte riguarda la spedizione.",
-      },
-      {
         title: "Indirizzi più ordinati",
-        text: "L'indirizzo del cliente ha caselle separate per via, civico, CAP, città e provincia. Quelli scritti prima restano: completali quando devi spedire.",
+        text: "L'indirizzo del cliente ha caselle separate per via, civico, CAP, città e provincia. Quelli scritti prima restano come sono.",
       },
     ],
   },

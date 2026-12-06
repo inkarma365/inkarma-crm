@@ -77,7 +77,7 @@ describe("buildIcs", () => {
       ev({ id: "e3", workspace: null, job: null, title: "Riunione" }),
     ]);
     const l = lines(out);
-    expect(l).toContain("UID:e1@dataflow-crm");
+    expect(l).toContain("UID:e1@inkarma-crm");
     expect(l).toContain("SUMMARY:[RD] Ritiro · RD-2026-0001");
     expect(l).toContain(`URL:${BASE}/pratiche/j1`);
     expect(l).toContain("SUMMARY:[RE] Consegna scheda");
