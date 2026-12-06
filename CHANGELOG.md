@@ -180,6 +180,12 @@ Design e contratti: [docs/domini-servizi/DESIGN.md](docs/domini-servizi/DESIGN.m
   silenzio i corpi oltre il limite, default 10 MB).
 - **Trappole:**
   - nginx di produzione: `client_max_body_size` ≥ 16 MB (pezzi da 8 MB, documenti da 15 MB), altrimenti 413;
+  - tracciamento della build: un percorso con radice dinamica e un suffisso fisso (`path.join(dataDir, "files")`,
+    `<dir>/<n>-<id>.json`) viene letto come glob sul progetto e porta sorgenti e fixture nella release (il
+    deploy si ferma con «sorgenti nella release»). Usare una sola `path.resolve(/*turbopackIgnore: true*/ …)`
+    e annotare ogni `path.join` su una radice dinamica; non annotare il `path.join` esterno (traccia tutto il
+    progetto, `data/` compresa). `next.config.ts` esclude comunque `src`, `tests` e `docs` dalle route, ma
+    non da `instrumentation` (worker);
   - Hetzner: si usa l'account principale dello Storage Box (WebDAV attivo), confinato nella cartella
     `HETZNER_WEBDAV_ROOT` (obbligatoria, mai la radice: l'account vede anche i backup);
   - le sessioni di upload stanno in memoria (un solo processo pm2): un riavvio le perde, i temporanei orfani si

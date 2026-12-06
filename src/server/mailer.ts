@@ -32,7 +32,7 @@ export function outboxMailer(dir: string = outboxDir()): Mailer {
         ...(msg.html ? { html: msg.html } : {}),
         attachments: (msg.attachments ?? []).map((a) => ({ filename: a.filename, size: a.content.length })),
       };
-      const file = path.join(dir, `${now.getTime()}-${randomUUID().slice(0, 8)}.json`);
+      const file = path.join(/*turbopackIgnore: true*/ dir, `${now.getTime()}-${randomUUID().slice(0, 8)}.json`);
       writeFileSync(/*turbopackIgnore: true*/ file, JSON.stringify(record, null, 2));
     },
   };

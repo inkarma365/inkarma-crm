@@ -237,7 +237,7 @@ export function saveCustomerDocument(
   }
   const id = crypto.randomUUID();
   const rel = `customers/${customerId}/${id}.${ext}`;
-  const abs = path.join(uploadsDir(), "customers", customerId, `${id}.${ext}`);
+  const abs = path.join(/*turbopackIgnore: true*/ uploadsDir(), "customers", customerId, `${id}.${ext}`);
   mkdirSync(/*turbopackIgnore: true*/ path.dirname(abs), { recursive: true });
   writeFileSync(/*turbopackIgnore: true*/ abs, file.buffer);
   try {
@@ -299,7 +299,7 @@ export function readCustomerDocument(db: Db, id: string): { document: CustomerDo
   const document = db.select().from(customerDocument).where(eq(customerDocument.id, id)).get();
   if (!document) return null;
   const base = uploadsDir();
-  const absPath = path.join(base, ...document.path.split("/"));
+  const absPath = path.join(/*turbopackIgnore: true*/ base, ...document.path.split("/"));
   if (!absPath.startsWith(base + path.sep)) return null;
   return { document, absPath };
 }

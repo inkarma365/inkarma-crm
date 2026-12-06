@@ -46,7 +46,7 @@ export class LocalDriver implements StorageDriver {
   private async resolve(p: string, noFollowLeaf = false): Promise<string> {
     const norm = normalizeDrivePath(p);
     const root = await this.rootDir();
-    const abs = norm ? path.join(root, ...norm.split("/")) : root;
+    const abs = norm ? path.join(/*turbopackIgnore: true*/ root, ...norm.split("/")) : root;
     if (!isInside(root, abs)) throw new UserError("Percorso non valido");
     let cur = abs;
     for (;;) {
@@ -168,7 +168,7 @@ export class LocalDriver implements StorageDriver {
       throw new UserError("La cartella di destinazione non esiste");
     }
     // write beside the target and rename: a reader never sees half a file, a failure leaves nothing
-    const tmp = path.join(path.dirname(abs), `${TMP_PREFIX}${randomBytes(8).toString("hex")}`);
+    const tmp = path.join(/*turbopackIgnore: true*/ path.dirname(abs), `${TMP_PREFIX}${randomBytes(8).toString("hex")}`);
     let written = 0;
     body.on("data", (c: Buffer) => {
       written += c.length;

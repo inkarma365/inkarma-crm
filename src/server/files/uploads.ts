@@ -70,7 +70,7 @@ export function maxUploadBytes(): number {
 }
 
 export function uploadsTmpDir(): string {
-  return path.join(path.resolve(/*turbopackIgnore: true*/ process.env.DATA_DIR ?? "./data"), "tmp", "uploads");
+  return path.resolve(/*turbopackIgnore: true*/ process.env.DATA_DIR ?? "./data", "tmp", "uploads");
 }
 
 function pieceSize(s: Session, index: number): number {
@@ -122,7 +122,7 @@ export async function createUpload(
   if (fs.bavail * fs.bsize < needed) throw new UserError("Spazio insufficiente sul disco del server per questo file");
 
   const id = randomUUID();
-  const file = path.join(tmpDir, id);
+  const file = path.join(/*turbopackIgnore: true*/ tmpDir, id);
   await writeFile(/*turbopackIgnore: true*/ file, "", { flag: "wx" });
   const totalChunks = Math.ceil(size / UPLOAD_CHUNK_SIZE);
   sessions().set(id, {
@@ -274,7 +274,7 @@ export async function cleanupTempUploads(now: Date = new Date()): Promise<number
   const owned = new Set([...sessions().values()].map((s) => s.id));
   for (const name of names) {
     if (owned.has(name)) continue;
-    const file = path.join(tmpDir, name);
+    const file = path.join(/*turbopackIgnore: true*/ tmpDir, name);
     const st = await stat(/*turbopackIgnore: true*/ file).catch(() => null);
     if (st && st.mtimeMs < limit) {
       await rm(/*turbopackIgnore: true*/ file, { recursive: true, force: true });

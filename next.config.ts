@@ -2,6 +2,12 @@ import type { NextConfig } from "next";
 
 /** sharp and its platform binaries (@img/sharp-<os>-<arch>): never loaded, never shipped. */
 const NATIVE_IMAGE_LIBS = ["**/node_modules/sharp/**/*", "**/node_modules/@img/**/*"];
+/**
+ * Sources, tests and docs are never read at runtime. A dynamic fs path the tracer cannot resolve
+ * (`path.join(dataDir, "files")`, `<dir>/<n>-<id>.json`) is matched against the project as a glob and
+ * pulled them in; scripts/deploy.sh fails if release/src exists.
+ */
+const NEVER_AT_RUNTIME = ["./src/**/*", "./tests/**/*", "./docs/**/*"];
 
 const nextConfig: NextConfig = {
   output: "standalone",
@@ -21,7 +27,7 @@ const nextConfig: NextConfig = {
   // for every route that renders a PDF (receipt/labels routes, and the job page's email action).
   outputFileTracingIncludes: {
     "/api/jobs/**": ["./assets/fonts/**/*"],
-    "/pratiche/**": ["./assets/fonts/**/*"],
+    "/progetti/**": ["./assets/fonts/**/*"],
     "/impostazioni/**": ["./assets/fonts/**/*"], // conditions PDF preview
   },
   // No native binaries in the release (built on Windows, run on Linux): Next traces sharp (and its
@@ -29,8 +35,8 @@ const nextConfig: NextConfig = {
   // images.unoptimized never uses. The production server trace only honours the "next-server" key;
   // "/*" covers the route traces. scripts/deploy.sh fails if any *.node file is still in the release.
   outputFileTracingExcludes: {
-    "next-server": NATIVE_IMAGE_LIBS,
-    "/*": NATIVE_IMAGE_LIBS,
+    "next-server": [...NATIVE_IMAGE_LIBS, ...NEVER_AT_RUNTIME],
+    "/*": [...NATIVE_IMAGE_LIBS, ...NEVER_AT_RUNTIME],
   },
   async headers() {
     return [

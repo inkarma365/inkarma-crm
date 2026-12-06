@@ -24,7 +24,7 @@ function hetznerConfig(): HetznerConfig | null {
 export function localRoot(): string {
   const custom = process.env.FILES_LOCAL_ROOT?.trim();
   if (custom) return path.resolve(/*turbopackIgnore: true*/ custom);
-  return path.join(path.resolve(/*turbopackIgnore: true*/ process.env.DATA_DIR ?? "./data"), "files");
+  return path.resolve(/*turbopackIgnore: true*/ process.env.DATA_DIR ?? "./data", "files");
 }
 
 /** Storages with their configuration state (Hetzner needs the HETZNER_WEBDAV_* variables). */
