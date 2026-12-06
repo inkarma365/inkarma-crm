@@ -6,7 +6,7 @@ import type { Mailer } from "./deps";
 
 /** `${DATA_DIR}/outbox`: the test "SMTP" (one JSON file per message). */
 export function outboxDir(): string {
-  return path.join(path.resolve(/*turbopackIgnore: true*/ process.env.DATA_DIR ?? "./data"), "outbox");
+  return path.resolve(/*turbopackIgnore: true*/ process.env.DATA_DIR ?? "./data", "outbox");
 }
 
 function mailFrom(): string {

@@ -28,7 +28,7 @@ export class AttachmentError extends UserError {
 
 /** `${DATA_DIR}/uploads` (never under public/). */
 export function uploadsDir(): string {
-  return path.join(path.resolve(/*turbopackIgnore: true*/ process.env.DATA_DIR ?? "./data"), "uploads");
+  return path.resolve(/*turbopackIgnore: true*/ process.env.DATA_DIR ?? "./data", "uploads");
 }
 
 const startsWith = (b: Buffer, bytes: number[], offset = 0) => bytes.every((x, i) => b[offset + i] === x);
@@ -81,11 +81,11 @@ export function saveAttachment(
   }
   const id = crypto.randomUUID();
   const rel = `${input.jobId}/${id}.${ATTACHMENT_MIMES[mime]}`;
-  const abs = path.join(uploadsDir(), input.jobId, `${id}.${ATTACHMENT_MIMES[mime]}`);
+  const abs = path.join(/*turbopackIgnore: true*/ uploadsDir(), input.jobId, `${id}.${ATTACHMENT_MIMES[mime]}`);
   mkdirSync(/*turbopackIgnore: true*/ path.dirname(abs), { recursive: true });
   writeFileSync(/*turbopackIgnore: true*/ abs, buffer);
   const t = input.thumb;
-  const thumbAbs = path.join(uploadsDir(), ...thumbPath(rel).split("/"));
+  const thumbAbs = path.join(/*turbopackIgnore: true*/ uploadsDir(), ...thumbPath(rel).split("/"));
   const withThumb =
     !!t && input.kind === "foto" && t.mime === mime && t.buffer.length > 0 && t.buffer.length <= THUMB_MAX_BYTES && matchesMagic(t.buffer, mime);
   if (withThumb) writeFileSync(/*turbopackIgnore: true*/ thumbAbs, t.buffer);
@@ -113,10 +113,10 @@ export function readAttachment(db: Db, id: string, opts: { thumb?: boolean } = {
   const row = db.select().from(attachment).where(eq(attachment.id, id)).get();
   if (!row) return null;
   const base = uploadsDir();
-  const absPath = path.join(base, ...row.path.split("/"));
+  const absPath = path.join(/*turbopackIgnore: true*/ base, ...row.path.split("/"));
   if (!absPath.startsWith(base + path.sep)) return null;
   if (opts.thumb && row.kind === "foto") {
-    const small = path.join(base, ...thumbPath(row.path).split("/"));
+    const small = path.join(/*turbopackIgnore: true*/ base, ...thumbPath(row.path).split("/"));
     if (existsSync(/*turbopackIgnore: true*/ small)) return { attachment: row, absPath: small };
   }
   return { attachment: row, absPath };

@@ -79,10 +79,8 @@ if (email && password) {
 
   await check("PDF (anteprima condizioni: react-pdf, fontkit, font Inter)", async () => {
     const form = new FormData();
-    form.set("workspace", "rd");
+    form.set("workspace", "web");
     form.set("text", "Condizioni di prova: àèìòù €.");
-    form.set("custodyDays", "90");
-    form.set("workCopyDays", "30");
     const res = await fetch(`${base}/impostazioni/condizioni/anteprima`, {
       method: "POST",
       headers: { Cookie: cookie, Origin: origin },
