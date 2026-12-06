@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDown, ArrowUp, CircleAlert, CircleCheck, Plus, Trash2 } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { probeHealthTargetAction, saveHealthAction } from "@/app/(app)/impostazioni/stato-server/actions";
 import { Button } from "@/components/ui/button";
@@ -97,6 +97,11 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
   const [probeFor, setProbeFor] = useState<string | null>(null);
   const [results, setResults] = useState<Record<string, CheckResult[]>>({});
   const dirty = comparable(draft) !== comparable(saved);
+  // the latest draft, readable from an async probe answer that closed over an older render
+  const draftRef = useRef(draft);
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   /** A probe result describes the values it ran with: editing the server drops it. */
   const dropResult = (index: number) => {
@@ -164,12 +169,20 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
       toast.error(`${target.label.trim() || `Server ${index + 1}`}: ${parsed.error.issues[0]?.message ?? "controlla i dati"}`);
       return;
     }
+    const probed = JSON.stringify(parsed.data);
     setProbeFor(target.id);
     probe(async () => {
       const result = await probeHealthTargetAction(parsed.data);
       setProbeFor(null);
       if (!result.ok) {
         toast.error(result.error);
+        return;
+      }
+      // the admin may have edited the server while the probe ran: the answer is about the old values
+      const current = draftRef.current.targets.find((t) => t.id === target.id);
+      const now = current ? healthTargetSchema.safeParse(targetFromDraft(current)) : null;
+      if (!now?.success || JSON.stringify(now.data) !== probed) {
+        toast.info("Il server è cambiato durante la prova: premi di nuovo «Prova ora»");
         return;
       }
       setResults((r) => ({ ...r, [target.id]: result.results }));

@@ -13,6 +13,36 @@ Regole:
 
 ## Non ancora pubblicato
 
+### Stato dei server: correzioni e nuova grafica
+
+Prompt: [docs/stato-server/prompts/F-redesign.md](docs/stato-server/prompts/F-redesign.md).
+
+- **Trappola Turbopack (CSS Module senza stile):** in produzione `/health` usciva senza stile, con `class="undefined undefined"`.
+  La regola `turbopack.rules["*.css"]` di `next.config.ts` (loader `@tailwindcss/turbopack`, `as: "*.css"`) prendeva
+  anche `health.module.css` e lo trattava come foglio globale: un CSS Module non esportava più nulla. La chiave ora è
+  `"globals.css"` (solo il foglio Tailwind). **Regola per il futuro:** non allargare mai quella chiave a `*.css`; un
+  nuovo CSS Module deve restare fuori. Verificato su build di produzione: nessun `undefined` nelle classi, `/login`
+  identico a prima (screenshot confrontati), chunk CSS maggiore invariato (169509 byte). Guardia: test e2e in
+  `health.spec.ts` (nessun `class*="undefined"`, sfondo della radice `rgb(9, 9, 11)` scuro, `rgb(240, 240, 246)` chiaro).
+- **Nuova grafica** (`page.tsx`, `verdict.ts`, `health.module.css`): colonna unica, tema scuro di default come l'area admin
+  di LeadSpark (token solo su `.root`, mai su `:root`). Frase d'esito grande, un riquadro «Ultime 24 ore» con le linee
+  del tempo di tutti i server impilate sullo stesso asse (un disservizio si vede come striscia verticale; l'ultima
+  cella ha un contorno), un riquadro «Server» con una riga per server separata da filetti, legenda dei colori. Unico
+  movimento: le celle compaiono da sinistra una volta sola (assente con `prefers-reduced-motion`); chiavi per posizione,
+  il refresh automatico non lo ripete. Stato mai solo a colori: parole accanto a ogni colore, testo nascosto «non funziona»
+  sui controlli falliti, elenco nascosto dei periodi non operativi (`nonUpRuns` in `src/domain/health.ts`) dopo ogni striscia.
+- **Frase d'esito** (`verdictOf`): nessun server; controlli fermi (nessuno ha uno stato e qualcuno è `stale`); in attesa
+  dei primi controlli; disservizio; problemi; **«Alcuni servizi non hanno dati recenti»** quando tutti i server con uno
+  stato sono operativi ma qualcuno non ha dati (prima dava «Tutti i servizi funzionano»); tutto operativo.
+  `PublicHealth.counts` `{ up, degraded, down, unknown }` calcolato lato server (anche nel JSON); `overall` invariato.
+- **R1, stato calcolato su giri troppo recenti:** `getPublicHealth` carica anche i `downAfterFailures - 1` giri precedenti
+  la finestra di 7 giorni per inizializzare il contatore dei fallimenti consecutivi (poi li scarta): un server giù da più
+  di 7 giorni non compare più «con problemi» all'inizio della finestra.
+- **R2, «Prova ora» su dati modificati:** `health-editor.tsx` confronta la risposta con la bozza attuale del server
+  (via ref); se è cambiata la scarta con un avviso. Test e2e dedicato (la risposta dell'azione è tenuta in sospeso con
+  `page.route`).
+- Respinto, invariato: il confronto dei giorni al certificato (`Math.floor(x) < 14` equivale a `x < 14`).
+
 ### Stato dei server: pagina pubblica `/health`
 
 Prompt: [docs/stato-server/prompts/E-health.md](docs/stato-server/prompts/E-health.md).

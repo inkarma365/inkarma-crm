@@ -278,6 +278,33 @@ describe("runHealthRound, alerts and public data", () => {
     expect(data.targets[1].host).toBeNull(); // IP literals are not published
   });
 
+  it("counts the servers by state, with no-data and stale servers as unknown", async () => {
+    const { db, deps, advance } = fixture([target("a", [https]), target("b", [https], "b.example.com"), target("c", [https], "c.example.com")], { downAfterFailures: 1 });
+    const httpsGet = vi.fn(async (url: URL) => ({ status: url.hostname === "b.example.com" ? 500 : 200, location: null, certExpiresAt: null }));
+    await runHealthRound(db, deps, { net: fakeNet({ httpsGet }) });
+    expect(getPublicHealth(db, deps.now()).counts).toEqual({ up: 2, degraded: 0, down: 1, unknown: 0 });
+    // before the first round: no data
+    const fresh = fixture([target("n", [https], "n.example.com")]);
+    expect(getPublicHealth(fresh.db, fresh.deps.now()).counts).toEqual({ up: 0, degraded: 0, down: 0, unknown: 1 });
+    advance(60);
+    // stale: the checks stopped
+    expect(getPublicHealth(db, deps.now()).counts).toEqual({ up: 0, degraded: 0, down: 0, unknown: 3 });
+  });
+
+  it("seeds the failure counter with the rounds before the 7-day window", () => {
+    const { db, deps } = fixture([target("a", [https])], { downAfterFailures: 3 });
+    const now = deps.now().getTime();
+    // failing every 2 minutes from 8 days ago until now
+    for (let at = now - 8 * DAY; at <= now; at += 2 * 60_000) {
+      db.insert(healthCheck).values({ id: `r${at}`, targetId: "a", checkKey: "web", at: new Date(at), ok: false, latencyMs: null, detail: null, certDaysLeft: null }).run();
+    }
+    const a = getPublicHealth(db, deps.now()).targets[0];
+    expect(a.state).toBe("down");
+    expect(a.incidents).toHaveLength(1);
+    expect(a.incidents[0].state).toBe("down");
+    expect(a.uptime7d).toBe(0); // the first rounds of the window are down, not degraded
+  });
+
   it("never exposes `detail` or addresses in the serialized public data, only to the admin view", async () => {
     const { db, deps } = fixture([target("a", [https, dns, smtp])]);
     const net = fakeNet({

@@ -27,6 +27,15 @@ export type NewsRelease = {
 /** Newest first. */
 export const NEWS: readonly NewsRelease[] = [
   {
+    n: 6,
+    date: "2026-12-06",
+    title: "Pagina dello stato dei servizi più chiara",
+    items: [
+      { title: "Nuova grafica", text: "La pagina pubblica /health ha un aspetto nuovo: in alto una frase dice subito se tutto funziona, poi si vede in un solo riquadro come sono andati tutti i servizi nelle ultime 24 ore, e sotto i dettagli di ogni servizio." },
+      { title: "Dati non recenti", text: "Se per un servizio i controlli sono fermi, la pagina non dice più che va tutto bene: segnala che alcuni servizi non hanno dati recenti." },
+    ],
+  },
+  {
     n: 5,
     date: "2026-12-06",
     title: "Stato dei servizi inKarma",

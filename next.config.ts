@@ -54,7 +54,9 @@ const nextConfig: NextConfig = {
   },
   turbopack: {
     rules: {
-      "*.css": {
+      // Only globals.css (Tailwind): "*.css" would also swallow CSS Modules (health.module.css) and,
+      // with `as: "*.css"`, turn them into global styles whose class-name exports are undefined.
+      "globals.css": {
         loaders: ["@tailwindcss/turbopack"],
         as: "*.css",
       },

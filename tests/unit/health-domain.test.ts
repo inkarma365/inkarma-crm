@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  incidents, roundStates, timelineBuckets, uptimePercent, formatMinutes, TIMELINE_BUCKET_MS, type Round,
+  incidents, nonUpRuns, roundStates, timelineBuckets, uptimePercent, formatMinutes, TIMELINE_BUCKET_MS, type Round,
 } from "@/domain/health";
 import { DEFAULT_SETTINGS } from "@/domain/defaults";
 import { healthSettingsSchema, isHealthHost } from "@/domain/settings-validation";
@@ -131,5 +131,31 @@ describe("health settings validation", () => {
     expect(getSettings(db).health.targets).toEqual([]);
     expect(() => updateSettings(db, { health: { alertUserIds: ["nobody"] } })).toThrow("destinatari");
     expect(() => updateSettings(db, { health: { targets: [target({ host: "x y" })] } as never })).toThrow();
+  });
+});
+
+describe("nonUpRuns", () => {
+  const B = TIMELINE_BUCKET_MS;
+  const buckets = (...states: (string | null)[]) =>
+    states.map((state, i) => ({ start: t0 + i * B, state: state as "up" | "degraded" | "down" | null }));
+
+  it("is empty without buckets and when everything is up", () => {
+    expect(nonUpRuns([])).toEqual([]);
+    expect(nonUpRuns(buckets("up", "up", "up"))).toEqual([]);
+  });
+
+  it("merges a run at the start and one at the end", () => {
+    expect(nonUpRuns(buckets("degraded", "degraded", "up", "up", "down"))).toEqual([
+      { state: "degraded", start: t0, end: t0 + 2 * B },
+      { state: "down", start: t0 + 4 * B, end: t0 + 5 * B },
+    ]);
+  });
+
+  it("keeps two different adjacent states as separate runs, and null means no data", () => {
+    expect(nonUpRuns(buckets(null, null, "down", "degraded"))).toEqual([
+      { state: "none", start: t0, end: t0 + 2 * B },
+      { state: "down", start: t0 + 2 * B, end: t0 + 3 * B },
+      { state: "degraded", start: t0 + 3 * B, end: t0 + 4 * B },
+    ]);
   });
 });

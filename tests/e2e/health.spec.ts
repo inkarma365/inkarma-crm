@@ -65,7 +65,7 @@ test("an admin adds a server, tries it with «Prova ora» and sees it on /health
   const anonContext = await browser.newContext({ baseURL: test.info().project.use.baseURL });
   const anon = await anonContext.newPage();
   await anon.goto("/health");
-  await expect(anon.getByRole("heading", { level: 2, name: "Server di prova" })).toBeVisible();
+  await expect(anon.getByRole("heading", { level: 3, name: "Server di prova" })).toBeVisible();
   await expect(anon.getByText("Nessun dato").first()).toBeVisible();
 
   // two stored rounds (the worker is off): one ok, one failed, with a secret-looking detail
@@ -112,4 +112,44 @@ test("an admin adds a server, tries it with «Prova ora» and sees it on /health
   await page.getByRole("button", { name: "Elimina Server di prova" }).click();
   await save.click();
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Impostazioni salvate" }).first()).toBeVisible();
+});
+
+test("/health is styled: no undefined classes, and the page root has the dark and light backgrounds", async ({ page }) => {
+  await page.goto("/health");
+  await expect(page.getByRole("heading", { level: 1, name: "Stato dei servizi inKarma" })).toBeVisible();
+  // a CSS Module that went through the global-CSS rule exports nothing: class="undefined"
+  await expect(page.locator('[class*="undefined"]')).toHaveCount(0);
+  const root = page.getByTestId("health-root");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(root).toHaveCSS("background-color", "rgb(9, 9, 11)");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root).toHaveCSS("background-color", "rgb(240, 240, 246)");
+});
+
+test("«Prova ora» discards its answer when the server was edited while the probe ran", async ({ page }) => {
+  test.setTimeout(120_000);
+  await login(page, ADMIN);
+  await page.goto("/impostazioni/stato-server");
+  await hydrated(page);
+  await page.getByRole("button", { name: "Aggiungi server" }).click();
+  await page.getByLabel("Nome pubblico").fill("Server mutevole");
+  const section = page.getByRole("region", { name: "Server mutevole" });
+  await section.getByLabel("Indirizzo del server").fill("127.0.0.1");
+  await section.getByLabel("Tipo").selectOption("tcp");
+  await section.getByLabel("Nome del controllo").fill("App");
+  await section.getByLabel("Porta", { exact: true }).fill(PORT);
+  await section.getByLabel(/Connessione cifrata/).uncheck();
+
+  // hold the server action's answer back so the edit happens while the probe is in flight
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/impostazioni/stato-server", async (route) => {
+    if (route.request().method() === "POST" && route.request().headers()["next-action"]) await gate;
+    await route.continue();
+  });
+  await section.getByRole("button", { name: "Prova ora" }).click();
+  await section.getByLabel("Porta", { exact: true }).fill("1");
+  release();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Il server è cambiato durante la prova" })).toBeVisible();
+  await expect(page.getByTestId(/^health-result-/)).toHaveCount(0);
 });

@@ -131,3 +131,28 @@ export function formatMinutes(minutes: number): string {
   if (hours < 24) return `${hours} h ${String(minutes % 60).padStart(2, "0")} min`;
   return `${Math.floor(hours / 24)} g ${hours % 24} h`;
 }
+
+export type StateRun = {
+  /** `none` = no data. */
+  state: "degraded" | "down" | "none";
+  /** Start of the first bucket of the run, ms since the epoch. */
+  start: number;
+  /** End of the last bucket of the run (start of the next bucket), ms. */
+  end: number;
+};
+
+/**
+ * Runs of consecutive timeline buckets that were not «up» (same state merged; `up` runs skipped).
+ * Used to give screen readers a short list instead of 96 cells.
+ */
+export function nonUpRuns(buckets: readonly TimelineBucket[]): StateRun[] {
+  const out: StateRun[] = [];
+  for (const b of buckets) {
+    if (b.state === "up") continue;
+    const state = b.state ?? "none";
+    const last = out.at(-1);
+    if (last && last.state === state && last.end === b.start) last.end = b.start + TIMELINE_BUCKET_MS;
+    else out.push({ state, start: b.start, end: b.start + TIMELINE_BUCKET_MS });
+  }
+  return out;
+}

@@ -1,12 +1,16 @@
-import { CircleAlert, CircleCheck, CircleDot, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Check, X } from "lucide-react";
 import type { Metadata } from "next";
+import type { CSSProperties } from "react";
 import { getDb } from "@/db/client";
-import { CERT_WARN_DAYS, formatMinutes, type HealthState } from "@/domain/health";
+import { CERT_WARN_DAYS, formatMinutes, nonUpRuns, type HealthState, type StateRun } from "@/domain/health";
 import { CUSTOMER_PAGE_METADATA } from "@/lib/customer-page-metadata";
 import { formatDateTime, formatTime } from "@/lib/format";
 import { getSessionUser } from "@/lib/session";
-import { getAdminDetails, getPublicHealthCached, type AdminCheckDetail, type PublicTarget } from "@/server/health";
+import {
+  getAdminDetails, getPublicHealthCached, type AdminCheckDetail, type PublicHealth, type PublicTarget,
+} from "@/server/health";
 import { AutoRefresh } from "./auto-refresh";
+import { verdictOf } from "./verdict";
 import css from "./health.module.css";
 
 export const dynamic = "force-dynamic";
@@ -20,31 +24,33 @@ export const metadata: Metadata = {
 
 type Tone = HealthState | "unknown";
 
-const ICON: Record<Tone, LucideIcon> = { up: CircleCheck, degraded: TriangleAlert, down: CircleAlert, unknown: CircleDot };
 const STATE_LABEL: Record<Tone, string> = {
   up: "Operativo",
   degraded: "Con problemi",
   down: "Non raggiungibile",
   unknown: "Nessun dato",
 };
-const BANNER: Record<Tone, string> = {
-  up: "Tutti i servizi funzionano",
-  degraded: "Alcuni servizi hanno problemi",
-  down: "Disservizio in corso",
-  unknown: "In attesa dei primi controlli",
-};
+const RUN_LABEL: Record<StateRun["state"], string> = { degraded: "con problemi", down: "non raggiungibile", none: "nessun dato" };
 
 const percent = (value: number | null) => (value === null ? "—" : `${value.toLocaleString("it-IT", { maximumFractionDigits: 2 })}%`);
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
-function Badge({ tone, children }: { tone: Tone; children: string }) {
-  const Icon = ICON[tone];
+// ── Verdict ───────────────────────────────────────────────────────────────────────────────────
+
+function VerdictBlock({ data }: { data: PublicHealth }) {
+  const v = verdictOf(data);
   return (
-    <span className={css.badge}>
-      <Icon aria-hidden="true" className={`${css.icon} ${css[tone]}`} />
-      {children}
-    </span>
+    <div className={css.verdict}>
+      {v.tone && <span aria-hidden="true" className={`${css.dot} ${css[v.tone]}`} />}
+      <div>
+        <p role="status" className={css.verdictText}>{v.sentence}</p>
+        {v.sub && <p className={css.verdictSub}>{v.sub}</p>}
+      </div>
+    </div>
   );
 }
+
+// ── Matrix of the last 24 hours ───────────────────────────────────────────────────────────────
 
 /** "Ultime 24 ore di Posta: 2 con problemi, 1 non raggiungibile, su 90 periodi di 15 minuti". */
 function timelineSummary(target: PublicTarget): string {
@@ -58,22 +64,68 @@ function timelineSummary(target: PublicTarget): string {
   return `${head}: ${parts}, su ${known} periodi di 15 minuti`;
 }
 
-function Timeline({ target }: { target: PublicTarget }) {
+function MatrixRow({ target }: { target: PublicTarget }) {
+  const runs = nonUpRuns(target.timeline.map((b) => ({ start: Date.parse(b.start), state: b.state })));
+  const last = target.timeline.length - 1;
   return (
-    <div>
-      {/* one summary for screen readers instead of 96 bars; the bars keep a hover tooltip */}
-      <div role="img" aria-label={timelineSummary(target)} className={css.timeline}>
-        {target.timeline.map((bucket) => {
-          const tone: Tone = bucket.state ?? "unknown";
-          const text = `${formatDateTime(bucket.start)}: ${bucket.state ? STATE_LABEL[tone] : "Nessun dato"}`;
-          return <span key={bucket.start} aria-hidden="true" title={text} className={`${css.bar} ${bucket.state ? css[tone] : ""}`} />;
-        })}
-      </div>
-      <div className={css.axis} aria-hidden="true">
-        <span>24 ore fa</span>
-        <span>ora</span>
+    <div className={css.row}>
+      <span className={css.label} title={target.label}>{target.label}</span>
+      <span className={css.uptime}>{percent(target.uptime24h)}</span>
+      <div className={css.stripCell}>
+        {/* one summary for screen readers instead of 96 cells; the cells keep a hover tooltip */}
+        <div role="img" aria-label={timelineSummary(target)} className={css.strip}>
+          {target.timeline.map((bucket, i) => {
+            const tone: Tone = bucket.state ?? "unknown";
+            const text = `${formatDateTime(bucket.start)}: ${STATE_LABEL[tone]}`;
+            // key by position: a refresh updates the cells in place and never replays the entrance
+            return (
+              <span
+                key={i}
+                aria-hidden="true"
+                title={text}
+                style={{ "--i": i } as CSSProperties}
+                className={`${css.cell} ${bucket.state ? css[tone] : ""} ${i === last ? css.live : ""}`}
+              />
+            );
+          })}
+        </div>
+        {runs.length > 0 && (
+          <ul className={css.sr}>
+            {runs.map((r) => (
+              <li key={r.start}>{`Dalle ${formatTime(new Date(r.start))} alle ${formatTime(new Date(r.end))}: ${RUN_LABEL[r.state]}`}</li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
+  );
+}
+
+function Matrix({ targets }: { targets: PublicTarget[] }) {
+  return (
+    <section className={css.section} aria-labelledby="health-matrix">
+      <h2 id="health-matrix" className={css.heading}>Ultime 24 ore</h2>
+      <div className={`${css.panel} ${css.matrix}`}>
+        {targets.map((t) => <MatrixRow key={t.id} target={t} />)}
+        <div className={css.axis} aria-hidden="true">
+          <div className={css.axisLabels}>
+            <span>24 ore fa</span>
+            <span className={css.axisMid}>12 ore fa</span>
+            <span>ora</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ── Servers ───────────────────────────────────────────────────────────────────────────────────
+
+function Pill({ tone, children }: { tone: Tone; children: string }) {
+  return (
+    <span className={`${css.pill} ${css[tone]}`}>
+      {children}
+    </span>
   );
 }
 
@@ -90,115 +142,124 @@ function Details({ rows }: { rows: AdminCheckDetail[] }) {
   );
 }
 
-function TargetCard({ target, details }: { target: PublicTarget; details?: AdminCheckDetail[] }) {
+function CertText({ days }: { days: number }) {
+  if (days < 0) return <span className={css.badText}>Certificato scaduto</span>;
+  if (days < CERT_WARN_DAYS) {
+    return <span className={css.warnText}>{days === 0 ? "Il certificato scade oggi" : `Certificato in scadenza tra ${days} ${plural(days, "giorno", "giorni")}`}</span>;
+  }
+  return <span>Certificato valido ancora {days} giorni</span>;
+}
+
+function ServerRow({ target, details }: { target: PublicTarget; details?: AdminCheckDetail[] }) {
   const tone: Tone = target.state ?? "unknown";
   const titleId = `target-${target.id}`;
-  const certLow = target.certDaysLeft !== null && target.certDaysLeft < CERT_WARN_DAYS;
   return (
-    <section aria-labelledby={titleId} className={css.card}>
-      <div className={css.cardHead}>
-        <div style={{ minWidth: 0 }}>
-          <h2 id={titleId} className={css.cardTitle}>{target.label}</h2>
-          {target.host && <p className={css.host}>{target.host}</p>}
-        </div>
-        <Badge tone={tone}>{target.stale ? "Dati non aggiornati" : STATE_LABEL[tone]}</Badge>
+    <section aria-labelledby={titleId} className={css.server}>
+      <div className={css.serverHead}>
+        <h3 id={titleId} className={css.name}>{target.label}</h3>
+        <Pill tone={tone}>{target.stale ? "Dati non aggiornati" : STATE_LABEL[tone]}</Pill>
       </div>
+      {target.host && <p className={`${css.host} ${css.small}`}>{target.host}</p>}
 
       {target.checks.length > 0 && (
         <ul className={css.checks}>
           {target.checks.map((c) => (
             <li key={c.key} className={css.check}>
-              <span className={css.checkName}>
-                {c.ok ? <CircleCheck aria-hidden="true" className={`${css.icon} ${css.up}`} /> : <CircleAlert aria-hidden="true" className={`${css.icon} ${css.down}`} />}
+              {c.ok
+                ? <Check aria-hidden="true" className={`${css.checkIcon} ${css.up}`} />
+                : <X aria-hidden="true" className={`${css.checkIcon} ${css.down}`} />}
+              <span>
                 {c.label}
+                {!c.ok && <span className={css.sr}> non funziona</span>}
               </span>
-              <span className={css.muted}>{c.ok ? `Ok${c.latencyMs === null ? "" : ` · ${c.latencyMs} ms`}` : "Non risponde"}</span>
+              <span className={`${css.small} ${css.latency}`}>{c.ok ? (c.latencyMs === null ? "" : `${c.latencyMs} ms`) : "non risponde"}</span>
             </li>
           ))}
         </ul>
       )}
 
-      <dl className={css.stats}>
-        <div className={css.stat}>
-          <dt>Disponibilità 24 ore</dt>
-          <dd>{percent(target.uptime24h)}</dd>
-        </div>
-        <div className={css.stat}>
-          <dt>Disponibilità 7 giorni</dt>
-          <dd>{percent(target.uptime7d)}</dd>
-        </div>
-        <div className={css.stat}>
-          <dt>Certificato</dt>
-          <dd>
-            {target.certDaysLeft === null ? "—" : target.certDaysLeft < 0 ? "Scaduto" : `${target.certDaysLeft} giorni`}
-            {certLow && <span className={css.muted} style={{ fontSize: "0.75rem", fontWeight: 400 }}> (in scadenza)</span>}
-          </dd>
-        </div>
-      </dl>
+      {(target.uptime7d !== null || target.certDaysLeft !== null) && (
+        <p className={css.meta}>
+          {target.uptime7d !== null && <span>Disponibilità 7 giorni {percent(target.uptime7d)}</span>}
+          {target.certDaysLeft !== null && <CertText days={target.certDaysLeft} />}
+        </p>
+      )}
 
-      <Timeline target={target} />
-
-      <div>
-        <h3 className={css.sectionTitle}>Incidenti degli ultimi 7 giorni</h3>
-        {target.incidents.length === 0 ? (
-          <p className={css.muted} style={{ margin: 0 }}>Nessun incidente.</p>
-        ) : (
-          <ul className={css.incidents}>
-            {target.incidents.map((i) => (
-              <li key={i.start} className={css.incident}>
-                <Badge tone={i.state}>{i.state === "down" ? "Non raggiungibile" : "Con problemi"}</Badge>
-                <span>
-                  {i.end ? `Dal ${formatDateTime(i.start)} al ${formatDateTime(i.end)}` : `In corso dal ${formatDateTime(i.start)}`}
-                </span>
-                <span className={css.muted}>{formatMinutes(i.minutes)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      <h4 className={css.incidentsTitle}>Incidenti degli ultimi 7 giorni</h4>
+      {target.incidents.length === 0 ? (
+        <p className={css.none}>Nessun incidente.</p>
+      ) : (
+        <ul className={css.incidents}>
+          {target.incidents.map((i) => (
+            <li key={i.start} className={css.incident}>
+              <Pill tone={i.state}>{STATE_LABEL[i.state]}</Pill>
+              <span>{i.end ? `Dal ${formatDateTime(i.start)} al ${formatDateTime(i.end)}` : `In corso dal ${formatDateTime(i.start)}`}</span>
+              <span className={css.small}>{formatMinutes(i.minutes)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {details && details.length > 0 && <Details rows={details} />}
     </section>
   );
 }
 
+function Servers({ targets, details }: { targets: PublicTarget[]; details: Record<string, AdminCheckDetail[]> }) {
+  return (
+    <section className={css.section} aria-labelledby="health-servers">
+      <h2 id="health-servers" className={css.heading}>Server</h2>
+      <div className={css.panel}>
+        {targets.map((t) => <ServerRow key={t.id} target={t} details={details[t.id]} />)}
+      </div>
+    </section>
+  );
+}
+
+// ── Page ──────────────────────────────────────────────────────────────────────────────────────
+
+const LEGEND: Tone[] = ["up", "degraded", "down", "unknown"];
+
 export default async function HealthPage() {
   const db = getDb();
   const data = getPublicHealthCached(db, new Date());
   const admin = (await getSessionUser())?.role === "admin";
   const details = admin ? getAdminDetails(db) : {};
-  const tone: Tone = data.overall ?? "unknown";
-  const Icon = ICON[tone];
 
   return (
-    <div className={css.root}>
+    <div className={css.root} data-testid="health-root">
       <AutoRefresh />
       <main className={css.page}>
-        <header>
+        <header className={css.topbar}>
           <p className={css.brand}>inKarma</p>
+          <p className={css.checked}>
+            {data.lastCheckAt ? `Ultimo controllo alle ${formatTime(data.lastCheckAt)}` : "Nessun controllo eseguito"}
+          </p>
           <h1 className={css.title}>Stato dei servizi inKarma</h1>
-          <p className={css.sub}>Server di posta, cloud e hosting, controllati di continuo.</p>
         </header>
 
-        <section aria-label="Stato complessivo" className={`${css.card} ${css.banner}`}>
-          <Icon aria-hidden="true" className={`${css.bannerIcon} ${css[tone]}`} />
-          <p role="status" className={css.bannerText}>
-            {data.targets.length === 0
-              ? "Nessun servizio monitorato"
-              : tone === "unknown" && data.targets.some((t) => t.stale)
-                ? "Dati non aggiornati: i controlli sono fermi"
-                : BANNER[tone]}
-          </p>
-        </section>
+        <VerdictBlock data={data} />
 
-        {data.targets.map((t) => (
-          <TargetCard key={t.id} target={t} details={details[t.id]} />
-        ))}
+        {data.targets.length > 0 && (
+          <>
+            <Matrix targets={data.targets} />
+            <Servers targets={data.targets} details={details} />
+          </>
+        )}
 
-        <p className={css.legend}>Verde operativo, giallo con problemi, rosso non raggiungibile, grigio nessun dato.</p>
-        <p className={css.footer}>
-          {data.lastCheckAt ? `Ultimo controllo alle ${formatTime(data.lastCheckAt)}` : "Nessun controllo eseguito"} · si aggiorna da solo ogni minuto
-        </p>
+        <footer className={`${css.footer} ${css.small}`}>
+          {data.targets.length > 0 && (
+            <ul className={css.legend}>
+              {LEGEND.map((tone) => (
+                <li key={tone}>
+                  <span aria-hidden="true" className={`${css.swatch} ${css[tone]}`} />
+                  {STATE_LABEL[tone]}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p>La pagina si aggiorna da sola ogni minuto.</p>
+        </footer>
       </main>
     </div>
   );

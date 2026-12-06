@@ -346,6 +346,14 @@ function loadRounds(db: Db, targetId: string, since: number): Round[] {
     .groupBy(healthCheck.at).orderBy(healthCheck.at).all().map(toRound);
 }
 
+/** The `count` rounds of one target just before `before`, ascending (seed for the consecutive-failure counter). */
+function loadRoundsBefore(db: Db, targetId: string, before: number, count: number): Round[] {
+  if (count <= 0) return [];
+  return db.select(roundColumns).from(healthCheck)
+    .where(and(eq(healthCheck.targetId, targetId), lt(healthCheck.at, new Date(before))))
+    .groupBy(healthCheck.at).orderBy(desc(healthCheck.at)).limit(count).all().map(toRound).reverse();
+}
+
 /** The last `count` rounds of one target, ascending. */
 function loadLastRounds(db: Db, targetId: string, count: number): Round[] {
   return db.select(roundColumns).from(healthCheck).where(eq(healthCheck.targetId, targetId))
@@ -394,6 +402,8 @@ export type PublicTarget = {
 export type PublicHealth = {
   generatedAt: string;
   overall: HealthState | null;
+  /** Servers per current state; `unknown` = no state (no data yet, or stale). */
+  counts: { up: number; degraded: number; down: number; unknown: number };
   lastCheckAt: string | null;
   targets: PublicTarget[];
 };
@@ -406,8 +416,11 @@ export function getPublicHealth(db: Db, now: Date, settings: HealthSettings = ge
   const nowMs = now.getTime();
   const since7d = nowMs - INCIDENT_DAYS * DAY_MS;
   const targets = settings.targets.map((t): PublicTarget => {
+    // The rounds just before the window seed the consecutive-failure counter: without them a server
+    // failing for more than 7 days would show its first rounds in the window as «degraded», not «down».
+    const seed = loadRoundsBefore(db, t.id, since7d, settings.downAfterFailures - 1);
     const rounds = loadRounds(db, t.id, since7d);
-    const states = roundStates(rounds, settings.downAfterFailures);
+    const states = roundStates([...seed, ...rounds], settings.downAfterFailures).slice(seed.length);
     const last = rounds.at(-1);
     const latest = last
       ? db.select({ checkKey: healthCheck.checkKey, ok: healthCheck.ok, latencyMs: healthCheck.latencyMs })
@@ -439,9 +452,12 @@ export function getPublicHealth(db: Db, now: Date, settings: HealthSettings = ge
     };
   });
   const lastTimes = targets.flatMap((t) => (t.lastCheckAt ? [t.lastCheckAt] : [])).sort();
+  const counts = { up: 0, degraded: 0, down: 0, unknown: 0 };
+  for (const t of targets) counts[t.state ?? "unknown"]++;
   return {
     generatedAt: now.toISOString(),
     overall: overallState(targets.map((t) => t.state)),
+    counts,
     lastCheckAt: lastTimes.at(-1) ?? null,
     targets,
   };
