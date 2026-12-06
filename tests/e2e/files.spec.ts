@@ -13,6 +13,10 @@ async function zipEntries(download: Download): Promise<string[]> {
 }
 
 async function upload(page: Page, names: string[]) {
+  // files set before hydration have no onChange yet and are silently dropped (flaky under CI load):
+  // wait for the interactive shell and for the first listing to finish loading
+  await expect(page.locator("[data-hydrated=true]").first()).toBeAttached({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Aggiorna l'elenco" })).toBeEnabled({ timeout: 30_000 });
   await page.locator('input[type="file"]').first().setInputFiles(names.map((name) => ({ name, mimeType: "text/plain", buffer: Buffer.from(`contenuto ${name}`) })));
   for (const name of names) await expect(page.getByRole("checkbox", { name: `Seleziona ${name}` })).toBeVisible({ timeout: 20_000 });
 }
