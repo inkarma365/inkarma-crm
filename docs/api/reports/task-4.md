@@ -66,3 +66,11 @@ Fine riga: i file esistenti CRLF sono stati modificati preservando CRLF; i file 
 - e2e non eseguito (sopra): va lanciato in un ambiente con le librerie del browser.
 - La scadenza imminente è già notificata dal worker (Task 2); qui non cambia nulla.
 - Le notifiche di anomalia 401/403/429 raggruppate (spec §3/§10) restano da fare: nessun task assegnato finora, da decidere dal controller.
+
+## Fix round 1
+
+Problema (review): nell'e2e `plaintext.split("_")[2]` è sbagliato, perché il segreto base64url di 43 caratteri può contenere `_`: se inizia con `_` il pezzo è vuoto e `not.toContainText("")` fallisce sempre, e un pezzo di 1-2 caratteri potrebbe combaciare per caso col testo della riga.
+
+Modifica in `tests/e2e/api-keys.spec.ts`: la chiave si scompone con la stessa regex stretta del server, `/^inkcrm_([a-z2-7]{12})_([A-Za-z0-9_-]{43})$/`, e si asserisce che `keyId` sia nella riga e che l'intero segreto di 43 caratteri (`secretPart`) non ci sia.
+
+Verifiche: `npx tsc --noEmit -p .` esito 0, nessun output; `npx eslint tests/e2e/api-keys.spec.ts` esito 0, nessun output. L'e2e resta non eseguibile qui (libnspr4 mancante).

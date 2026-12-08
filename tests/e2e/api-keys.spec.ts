@@ -44,14 +44,16 @@ test("admin creates a service account and a key, the key works on /api/v1/me, re
   const secret = dialog.getByTestId("new-api-key");
   await expect(secret).toBeVisible();
   const plaintext = await secret.inputValue();
-  expect(plaintext).toMatch(/^inkcrm_[a-z2-7]{12}_[A-Za-z0-9_-]{43}$/);
+  const parts = /^inkcrm_([a-z2-7]{12})_([A-Za-z0-9_-]{43})$/.exec(plaintext);
+  expect(parts, "key format").not.toBeNull();
+  const [, keyId, secretPart] = parts!;
   await dialog.getByRole("button", { name: "Ho copiato la chiave" }).click();
   await expect(dialog).toBeHidden();
 
   const row = page.getByTestId("api-key").filter({ hasText: "Chiave e2e" });
   await expect(row).toContainText("Sola lettura");
-  await expect(row).toContainText(plaintext.split("_")[1]); // keyId only, never the secret
-  await expect(row).not.toContainText(plaintext.split("_")[2]);
+  await expect(row).toContainText(keyId); // keyId only, never the secret
+  await expect(row).not.toContainText(secretPart);
 
   // the key works (no cookie: a clean request context)
   const me = await request.get("/api/v1/me", { headers: { Authorization: `Bearer ${plaintext}` } });
