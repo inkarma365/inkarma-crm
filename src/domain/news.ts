@@ -27,6 +27,16 @@ export type NewsRelease = {
 /** Newest first. */
 export const NEWS: readonly NewsRelease[] = [
   {
+    n: 13,
+    date: "2026-12-08",
+    title: "Agenti AI esterni: un agente può lavorare nel CRM con una chiave tutta sua",
+    items: [
+      { title: "Chiavi e account di servizio", text: "Nella nuova voce di Impostazioni dedicata agli agenti esterni crei un account di servizio (l'identità dell'agente, senza password) e generi una chiave per lui. La chiave si vede una sola volta: copiala subito. Ogni chiave ha una scadenza e puoi limitarla a certi indirizzi IP.", adminOnly: true },
+      { title: "Permessi stretti e riducibili", text: "Scegli «Sola lettura», «Operativo» o i singoli permessi: quelli più delicati (contatto con i clienti, chiusura dei progetti, posta) si scelgono solo a mano e sono evidenziati. Dopo la creazione i permessi e i limiti giornalieri si possono solo ridurre; per allargarli serve una chiave nuova.", adminOnly: true },
+      { title: "Registro, interruttore e revoca", text: "Il registro mostra ogni richiesta dell'agente, con filtri ed esportazione in CSV. Puoi revocare una chiave all'istante o spegnere tutto l'accesso esterno con un interruttore. Tutti gli amministratori ricevono un avviso quando una chiave viene creata, revocata o ridotta, e per modificarle serve aver fatto l'accesso da meno di 15 minuti.", adminOnly: true },
+    ],
+  },
+  {
     n: 12,
     date: "2026-12-08",
     title: "Assistenza: i clienti aprono richieste da una pagina dedicata e tu le gestisci in un posto solo",
