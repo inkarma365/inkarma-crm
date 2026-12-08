@@ -1,9 +1,9 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { apiAction, customer, fileShare, fileShareRecipient, job, note, statusEvent, user } from "@/db/schema";
+import { apiAction, customer, fileShare, fileShareRecipient, job, mailMessage, note, statusEvent, user } from "@/db/schema";
 import { describeActions } from "@/server/api/approvals-view";
 import { ACTION_ALREADY_DECIDED, ACTION_NOT_ALLOWED, approveAction, isKnownAddress, listActionsFor, pendingCountFor, rejectAction } from "@/server/api/approvals";
 import { cleanupApi } from "@/server/api/audit";
@@ -378,6 +378,61 @@ describe("shares", () => {
     expect(row((await share({ recipients: ["mario@rossi.it"] })).body.action.id).contactChangedWarning).toBe(true);
   });
 
+  it("an agent-created customer is flagged (7 days) and a share to its email shows the warning, not a hidden bypass", async () => {
+    const { api, db, share, row } = fixture({ scopes: [...SCOPES, "customers:write", "customers:contact"] });
+    const created = await api.call("/customers", { method: "POST", body: { name: "Finto Cliente", email: "evil@attacker.example" } });
+    expect(created.status).toBe(201);
+    const stored = db.select().from(customer).where(eq(customer.id, created.body.id)).get()!;
+    expect(stored.contactChangedByServiceAt?.getTime()).toBe(API_NOW.getTime());
+    const r = await share({ recipients: ["evil@attacker.example"] });
+    expect(r.status).toBe(202);
+    const a = row(r.body.action.id);
+    expect(a.contactChangedWarning).toBe(true);
+    const [v] = describeActions(db, [a], API_NOW);
+    expect(v.contactWarning).toBe(true);
+    expect(v.recipientInfo).toEqual([{ address: "evil@attacker.example", source: "customer", customerName: "Finto Cliente", changed: true }]);
+    expect(v.senderWarning).toBe(false);
+    // 8 days later the flag has expired
+    expect(describeActions(db, [a], days(8))[0].recipientInfo[0].changed).toBe(false);
+    // a person creating a customer never sets the flag
+    expect(createCustomer(db, { name: "Persona", email: "p@x.it" }, API_NOW).contactChangedByServiceAt).toBeNull();
+  });
+
+  it("a recipient known only as the sender of a received email is shown with its provenance and a warning, stored at proposal and recomputed live", async () => {
+    const { api, db, c, share, row } = fixture();
+    db.run(sql`PRAGMA foreign_keys=OFF`);
+    db.insert(mailMessage)
+      .values({
+        id: "m1", accountId: "acc", folderId: "fld", uid: 1, uidValidity: 1, threadId: "t1", messageId: "<m1@x>", subject: "Ciao",
+        fromName: "Qualcuno", fromAddress: "planted@attacker.example", to: [{ name: "", address: "info@example.com" }],
+        date: API_NOW, receivedAt: API_NOW, bodyText: "x", bodyState: "testo", createdAt: API_NOW,
+      })
+      .run();
+    const r = await share({ recipients: ["mario@rossi.it", "planted@attacker.example"] });
+    expect(r.status).toBe(202);
+    expect(row(r.body.action.id).payload).toMatchObject({ recipientSources: { "mario@rossi.it": "customer", "planted@attacker.example": "sender" } });
+    const dto = (await api.call(`/actions/${r.body.action.id}`)).body.action;
+    expect(dto.senderOnlyWarning).toBe(true);
+    expect(dto.recipientSources).toEqual([
+      { address: "mario@rossi.it", source: "customer" },
+      { address: "planted@attacker.example", source: "sender" },
+    ]);
+    expectNoDenylisted(dto);
+    const [v] = describeActions(db, [row(r.body.action.id)], API_NOW);
+    expect(v.senderWarning).toBe(true);
+    expect(v.recipientInfo).toEqual([
+      { address: "mario@rossi.it", source: "customer", customerName: "Mario Rossi", changed: false },
+      { address: "planted@attacker.example", source: "sender", customerName: null, changed: false },
+    ]);
+    // only customers: no sender warning
+    const only = await share({ recipients: ["mario@rossi.it"] });
+    expect((await api.call(`/actions/${only.body.action.id}`)).body.action.senderOnlyWarning).toBe(false);
+    expect(describeActions(db, [row(only.body.action.id)], API_NOW)[0].senderWarning).toBe(false);
+    // the planted address becomes the email of a customer: live provenance follows
+    db.update(customer).set({ email: "planted@attacker.example" }).where(eq(customer.id, c.id)).run();
+    expect(describeActions(db, [row(r.body.action.id)], API_NOW)[0].recipientInfo[1].source).toBe("customer");
+  });
+
   it("knows the senders of the synced mailboxes as well as the customers' emails", () => {
     const { db, message } = mailSetup();
     createCustomer(db, { name: "Mario", email: "Mario@Rossi.it", phone: "3331112222" }, API_NOW);
@@ -487,8 +542,10 @@ describe("GET /actions", () => {
     const everything = await api.call("/actions");
     expectNoDenylisted(everything.body);
     expect(denylistViolations(everything.body)).toEqual([]);
-    const keys = Object.keys(everything.body.items[0]).sort();
-    expect(keys).toEqual(["contactChangedWarning", "createdAt", "decidedAt", "error", "id", "kind", "recipientCount", "recipients", "result", "status", "targetId", "targetType"]);
+    const keysOf = (kind: string) => Object.keys(everything.body.items.find((x: { kind: string }) => x.kind === kind)).sort(); // same createdAt: the order is not fixed
+    const common = ["contactChangedWarning", "createdAt", "decidedAt", "error", "id", "kind", "recipientCount", "recipients", "result", "senderOnlyWarning", "status", "targetId", "targetType"];
+    expect(keysOf("receipt.send")).toEqual(common);
+    expect(keysOf("share.create")).toEqual([...common, "recipientSources"].sort());
   });
 });
 

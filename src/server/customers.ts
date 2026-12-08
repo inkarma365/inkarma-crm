@@ -93,15 +93,26 @@ function toRow(i: ParsedCustomerInput, prevParts: AddressParts | null = null) {
   };
 }
 
-export function createCustomer(db: Db, input: CustomerInput, now: Date = new Date()): Customer {
+export type CreateCustomerOptions = {
+  /**
+   * The customer comes from a service account (external API): when it has an email or a phone,
+   * `contactChangedByServiceAt` is set to `now` like for a changed contact, so the approvals page
+   * warns for 7 days (an agent can plant a contact that then looks like a known customer).
+   */
+  byServiceAccount?: boolean;
+};
+
+export function createCustomer(db: Db, input: CustomerInput, now: Date = new Date(), opts: CreateCustomerOptions = {}): Customer {
   const i = customerInput.parse(input);
+  const row = toRow(i);
   return db
     .insert(customer)
     .values({
       id: crypto.randomUUID(),
-      ...toRow(i),
+      ...row,
       privacyAcceptedAt: i.privacyAccepted ? now : null,
       createdAt: now,
+      ...(opts.byServiceAccount && (row.email || row.phone) ? { contactChangedByServiceAt: now } : {}),
     })
     .returning()
     .get();

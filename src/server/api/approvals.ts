@@ -72,7 +72,12 @@ export type SharePayload = {
   /** ISO 8601 instant. */
   expiresAt: string;
   customerId: string | null;
+  /** How each recipient was known when the agent asked (see `recipientSource`). */
+  recipientSources: Record<string, RecipientSource>;
 };
+
+/** Why an address is "known": it is a customer's email, or only the sender of a received email (anyone can plant that). */
+export type RecipientSource = "customer" | "sender";
 
 // ── people ───────────────────────────────────────────────────────────────────────────────────
 
@@ -151,11 +156,26 @@ function contactRecentlyChanged(db: Db, now: Date, ids: string[], emails: string
     .get();
 }
 
+/**
+ * Provenance of an address: a customer's email (with the customer), the sender of a message in a
+ * synced mailbox only, or unknown. A sender can be planted by anyone who writes to us, so the
+ * approval page flags it.
+ */
+export function recipientSource(db: Db, email: string): { source: RecipientSource; customerId: string | null; customerName: string | null } | null {
+  const e = email.trim().toLowerCase();
+  const c = db
+    .select({ id: customer.id, name: customer.name, companyName: customer.companyName, kind: customer.kind })
+    .from(customer)
+    .where(sql`lower(${customer.email}) = ${e}`)
+    .get();
+  if (c) return { source: "customer", customerId: c.id, customerName: c.kind === "azienda" && c.companyName ? c.companyName : c.name };
+  if (db.select({ id: mailMessage.id }).from(mailMessage).where(eq(mailMessage.fromAddress, e)).limit(1).get()) return { source: "sender", customerId: null, customerName: null };
+  return null;
+}
+
 /** An address already known to the CRM: a customer's email or the sender of a message in a synced mailbox. */
 export function isKnownAddress(db: Db, email: string): boolean {
-  const e = email.trim().toLowerCase();
-  if (db.select({ id: customer.id }).from(customer).where(sql`lower(${customer.email}) = ${e}`).get()) return true;
-  return !!db.select({ id: mailMessage.id }).from(mailMessage).where(eq(mailMessage.fromAddress, e)).limit(1).get();
+  return recipientSource(db, email) !== null;
 }
 
 type Draft = { payload: Record<string, unknown>; recipients: string[]; targetType: string; targetId: string; customerIds: string[]; emails: string[] };
@@ -211,8 +231,11 @@ async function proposeShare(db: Db, input: ProposalInputs["share.create"], now: 
   } catch (e) {
     throw invalid("recipients", e instanceof UserError ? "Invalid address or more than 5 recipients" : "Invalid recipients");
   }
+  const recipientSources: Record<string, RecipientSource> = {};
   for (const r of recipients) {
-    if (!isKnownAddress(db, r)) throw invalid("recipients", "Only addresses already known to the CRM (a customer's email or a sender in the mailboxes) are allowed");
+    const known = recipientSource(db, r);
+    if (known) recipientSources[r] = known.source;
+    if (!known) throw invalid("recipients", "Only addresses already known to the CRM (a customer's email or a sender in the mailboxes) are allowed");
   }
 
   let paths: string[];
@@ -235,7 +258,7 @@ async function proposeShare(db: Db, input: ProposalInputs["share.create"], now: 
   const customerId = input.customerId || null;
   if (customerId && !db.select({ id: customer.id }).from(customer).where(eq(customer.id, customerId)).get()) throw invalid("customerId", "Customer not found");
 
-  const payload: SharePayload = { storage: input.storage, paths, title, message, expiresAt: expires.toISOString(), customerId };
+  const payload: SharePayload = { storage: input.storage, paths, title, message, expiresAt: expires.toISOString(), customerId, recipientSources };
   return { payload, recipients, targetType: "files", targetId: input.storage, customerIds: customerId ? [customerId] : [], emails: recipients };
 }
 

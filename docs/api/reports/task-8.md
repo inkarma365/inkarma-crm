@@ -65,3 +65,20 @@ Server action UI: `approveActionAction`, `rejectActionAction` (`requireUser`, po
 ## Risposta al controller
 
 Vedi la risposta finale della sessione.
+
+## Fix round 1 (review di Task 8)
+
+Problema: `POST /customers` permetteva a un agente di creare un cliente con un'email scelta da lui, che poi passava `isKnownAddress` (bypass della lista dei destinatari delle share) e non dava nessun avviso, perché solo `updateCustomer` impostava `contactChangedByServiceAt`. Stessa radice: un mittente di una email ricevuta (casella sincronizzata) risultava "noto" e può essere piantato da chiunque ci scriva.
+
+Modifiche:
+- `src/server/customers.ts`: `createCustomer(db, input, now, { byServiceAccount })`; con `byServiceAccount` e un'email o un telefono imposta `contactChangedByServiceAt = now`. `src/server/api/ops/customers.ts` lo passa sempre. Una persona non lo imposta mai.
+- `src/server/api/approvals.ts`: `recipientSource(db, email)` restituisce `customer` (con nome del cliente), `sender` (solo mittente di una email ricevuta) o null; `isKnownAddress` lo usa. Alla proposta lo stato di ogni destinatario di una share è salvato in `payload.recipientSources` (nessuna migrazione: il payload è JSON).
+- `src/server/api/approvals-view.ts`: `recipientInfo` (provenienza ricalcolata al momento, più `changed` se il cliente è stato creato/cambiato da un agente negli ultimi 7 giorni) e `senderWarning`.
+- `src/components/approvals/action-card.tsx`: ogni destinatario mostra «email del cliente <nome>» o «mittente di un'email ricevuta»; nuovo avviso visibile `approval-sender-warning`; l'avviso sul contatto ora dice «creato o cambiato».
+- `src/server/api/dto/actions.ts`: `recipientSources` (solo per le share) e `senderOnlyWarning`, dalla provenienza salvata alla proposta.
+- Test: `tests/unit/api-approvals.test.ts` (2 nuovi: cliente creato dall'agente poi share al suo indirizzo con avviso e scadenza dopo 8 giorni; destinatario solo mittente con provenienza nel DTO e nella vista, ricalcolo live), `tests/unit/api-ops-customers.test.ts` (l'asserzione "un nuovo cliente non è una modifica" ora attesta il contrario). Reso deterministico il test delle chiavi del DTO (due richieste con lo stesso `createdAt` non hanno ordine fisso: era instabile).
+
+Comandi e risultati (node 22):
+- `npx vitest run tests/unit/api-approvals.test.ts tests/unit/api-ops-customers.test.ts tests/unit/api-customers-service.test.ts`: 69 passati (ripetuto 4 volte su api-approvals: 29/29).
+- `npx vitest run` completo: 3683 passati, 4 saltati; `npx tsc --noEmit` pulito; eslint 0 errori.
+- Resta noto: all'approvazione `isKnownAddress` ricontrolla ancora solo che l'indirizzo sia noto; la provenienza live è mostrata alla persona che decide.

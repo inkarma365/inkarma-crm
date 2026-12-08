@@ -4,7 +4,7 @@ import { apiKey, customer, job } from "@/db/schema";
 import { STATUS_LABELS } from "@/domain/status";
 import { formatDateTime, formatEuro } from "@/lib/format";
 import { STORAGE_LABELS } from "@/server/files/types";
-import { ACTION_EXPIRY_MS, CONTACT_WARNING_MS, KIND_LABELS, type ActionRow, type QuotePayload, type SharePayload, type StatusPayload } from "./approvals";
+import { ACTION_EXPIRY_MS, CONTACT_WARNING_MS, KIND_LABELS, recipientSource, type ActionRow, type RecipientSource, type QuotePayload, type SharePayload, type StatusPayload } from "./approvals";
 
 /*
  * What /approvazioni shows for a request: the content the agent asked for, who would receive it,
@@ -27,6 +27,14 @@ export type ActionView = {
   customer: { id: string; name: string; email: string | null; phone: string | null } | null;
   /** Where the content goes, as resolved when the agent asked. */
   recipients: string[];
+  /**
+   * Provenance of each recipient, recomputed now: `customer` (the email of that customer), `sender`
+   * (only the sender of a received email: anyone can plant it) or `unknown` (no longer known).
+   * `changed`: that customer's contact was created or changed by an agent in the last 7 days.
+   */
+  recipientInfo: { address: string; source: RecipientSource | "unknown"; customerName: string | null; changed: boolean }[];
+  /** Some recipient is known only as the sender of a received email. */
+  senderWarning: boolean;
   /** The customer's email or phone was changed by an agent in the last 7 days. */
   contactWarning: boolean;
   /** What would be sent, as label/value rows. */
@@ -104,6 +112,21 @@ export function describeActions(db: Db, rows: ActionRow[], now: Date): ActionVie
       .map((c) => c.email!.toLowerCase()),
   );
 
+  const infoCache = new Map<string, ActionView["recipientInfo"]>();
+  const info = (a: ActionRow): ActionView["recipientInfo"] => {
+    let v = infoCache.get(a.id);
+    if (!v) {
+      v = a.kind !== "share.create"
+        ? []
+        : a.recipients.map((address) => {
+            const s = recipientSource(db, address);
+            return { address, source: s?.source ?? "unknown", customerName: s?.customerName ?? null, changed: changedOwners.has(address) };
+          });
+      infoCache.set(a.id, v);
+    }
+    return v;
+  };
+
   return rows.map((a) => {
     const j = a.targetType === "job" ? jobs.get(a.targetId) : undefined;
     const cid = j?.customerId ?? (a.kind === "share.create" ? (a.payload as SharePayload).customerId : null);
@@ -121,6 +144,8 @@ export function describeActions(db: Db, rows: ActionRow[], now: Date): ActionVie
       job: j ? { id: j.id, code: j.code, title: j.title } : null,
       customer: c ? { id: c.id, name: c.kind === "azienda" && c.companyName ? c.companyName : c.name, email: c.email, phone: c.phone } : null,
       recipients: a.recipients,
+      recipientInfo: info(a),
+      senderWarning: info(a).some((r) => r.source !== "customer"),
       // what the agent saw when it asked, or what the customer's contact is right now
       contactWarning:
         a.contactChangedWarning || (!!c?.changedAt && c.changedAt.getTime() > since) || (a.kind === "share.create" && a.recipients.some((r) => changedOwners.has(r))),

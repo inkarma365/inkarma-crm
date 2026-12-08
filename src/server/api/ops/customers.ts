@@ -212,7 +212,7 @@ const create = defineOperation({
     "Needs customers:write; a body with email, phone, addressParts or privacyAccepted also needs customers:contact. A customer needs at least a phone or an email, so in practice creating one needs both scopes. The contact fields are echoed only to a key with customers:read.",
   sample: { body: { name: "Mario Rossi", email: "mario@example.com" } },
   async handler(ctx, input) {
-    const row = createCustomer(ctx.db, toCreateInput(input.body), ctx.now);
+    const row = createCustomer(ctx.db, toCreateInput(input.body), ctx.now, { byServiceAccount: true });
     ctx.revalidate("/clienti");
     return { status: 201, body: toCustomerDto(row, { contacts: hasScope(ctx, "customers:read") }), headers: etagHeader(row) };
   },

@@ -51,7 +51,15 @@ export function ActionCard({ view, canDecide }: { view: ActionView; canDecide: b
         <p role="alert" className="mt-3 flex items-start gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-amber-900 dark:text-amber-200">
           <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>
-            <strong>Contatto modificato via API negli ultimi 7 giorni.</strong> L&apos;email o il telefono del cliente è stato cambiato da un agente: controlla che sia corretto prima di approvare.
+            <strong>Contatto modificato via API negli ultimi 7 giorni.</strong> L&apos;email o il telefono del cliente è stato creato o cambiato da un agente: controlla che sia corretto prima di approvare.
+          </span>
+        </p>
+      )}
+      {view.senderWarning && (
+        <p role="alert" data-testid="approval-sender-warning" className="mt-3 flex items-start gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-amber-900 dark:text-amber-200">
+          <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span>
+            <strong>Destinatario noto solo come mittente di un&apos;email ricevuta.</strong> Chiunque ci scriva può comparire tra i mittenti: verifica che l&apos;indirizzo sia davvero quello della persona giusta prima di condividere i file.
           </span>
         </p>
       )}
@@ -79,7 +87,25 @@ export function ActionCard({ view, canDecide }: { view: ActionView; canDecide: b
         )}
         <dt className="text-muted-foreground">Destinatari</dt>
         <dd data-testid="approval-recipients">
-          {view.recipients.length > 0 ? view.recipients.join(", ") : view.kind === "share.create" ? "Nessuno: solo il link pubblico" : "Nessun indirizzo email"}
+          {view.recipientInfo.length > 0 ? (
+            <ul className="grid gap-0.5" data-testid="approval-recipient-list">
+              {view.recipientInfo.map((r) => (
+                <li key={r.address} data-testid="approval-recipient" data-source={r.source}>
+                  {r.address}
+                  <span className="text-muted-foreground">
+                    {" · "}
+                    {r.source === "customer" ? `email del cliente ${r.customerName}` : r.source === "sender" ? "mittente di un'email ricevuta" : "indirizzo non più noto"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : view.recipients.length > 0 ? (
+            view.recipients.join(", ")
+          ) : view.kind === "share.create" ? (
+            "Nessuno: solo il link pubblico"
+          ) : (
+            "Nessun indirizzo email"
+          )}
           {view.kind === "status.notify" && view.customer?.phone && <span className="block text-muted-foreground">Telefono: {view.customer.phone}</span>}
         </dd>
         {view.preview.map((p) => (

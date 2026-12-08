@@ -298,7 +298,7 @@ describe("customers.create", () => {
     expect(r.body).not.toHaveProperty("email");
     const stored = db.select().from(customer).where(eq(customer.id, r.body.id)).get()!;
     expect(stored.email).toBe("luisa@x.it");
-    expect(stored.contactChangedByServiceAt).toBeNull(); // a new customer is not a change
+    expect(stored.contactChangedByServiceAt?.getTime()).toBe(API_NOW.getTime()); // an agent-created customer is flagged like a changed contact
 
     const reader = api.addKey(["customers:write", "customers:contact", "customers:read"]);
     const r2 = await api.call("/customers", { method: "POST", body: { ...body, name: "Altra Persona" }, key: reader.plaintext });
