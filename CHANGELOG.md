@@ -13,6 +13,20 @@ Regole:
 
 ## Non ancora pubblicato
 
+### Unione dei rami (servizi aggiuntivi, croato, API esterna, assistenza)
+
+- **Migrazioni**: `20261208232829_unione_rami` non cambia il database (`SELECT 1`): il suo `snapshot.json` riunisce i rami, così
+  `npm run db:generate` non propone di ricostruire tabelle già corrette. Le migrazioni dei rami restano com'erano, anche quelle
+  con data precedente a `20261208153405_assistenza_correzioni`: il migratore sceglie quelle mancanti per **nome**, non per data,
+  quindi un database già aggiornato fino ad `assistenza_correzioni` le riceve tutte. Provato su database vuoto e con quel
+  passaggio: stesso schema. La nota «Merge» di Servizi aggiuntivi sotto è superata: non va rigenerata.
+- **Novità**: 14 = servizi aggiuntivi, 15 = API esterna.
+- **Registro email**: il logo incorporato (`cid`) non conta come allegato; «Reinvia» allega quello corrente.
+- **API e servizi aggiuntivi**: la modifica via API conserva principale, metodo di pagamento e preavvisi, che l'API non espone.
+  Il rinnovo via API non registra il pagamento (non compare in «Da incassare»); l'annullamento via API lascia attivi gli aggiuntivi.
+- **Solleciti**: la sospensione per modifiche dell'agente o contatti cambiati vale anche per loro.
+- **Da tradurre**: i testi nuovi di servizi aggiuntivi e API esterna sono ancora solo in italiano.
+
 ### API esterna per agenti AI
 
 Un agente AI gestisce il CRM via REST (`/api/v1`) e via MCP (`/api/mcp`) con chiavi create dall'area admin. Tutto ciò che arriva a
