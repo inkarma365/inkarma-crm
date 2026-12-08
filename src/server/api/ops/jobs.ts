@@ -10,7 +10,9 @@ import { IntakeFieldError } from "@/server/errors";
 import { addAssignee, ASSIGNEE_INACTIVE, ASSIGNEE_LAST, editJob, JOB_CLOSED, removeAssignee } from "@/server/job-edit";
 import { createJob } from "@/server/jobs";
 import { addNote } from "@/server/notes";
-import { changeStatusManually, QUOTE_ANSWER_VIA_DIALOG, QUOTE_VIA_DIALOG } from "@/server/quote";
+import { changeStatusManually, QUOTE_ANSWER_VIA_DIALOG, QUOTE_DESCRIPTION_MAX, QUOTE_MAX_CENTS, QUOTE_VIA_DIALOG } from "@/server/quote";
+import { actionRefSchema } from "../dto/actions";
+import { proposeAction } from "../approvals";
 import { attachmentSchema, jobDetailSchema, jobSummarySchema, noteSchema, toAttachmentDto, toNoteDto, jobEtagCore } from "../dto/jobs";
 import { ApiError, conflict, mapServiceError, notFound, payloadTooLarge, unprocessable } from "../errors";
 import { getJobRow, JOB_STATUS_FILTERS, jobEtag, listJobsPage, loadJobDetail, type JobViewScopes } from "../job-read";
@@ -23,8 +25,8 @@ import type { ApiScope } from "../scopes";
  * change never sends an email or builds a WhatsApp link, and the public token of a new project is
  * created by the service but is in no answer and no idempotency record.
  *
- * TASK 8 SEAM: `POST /jobs/{id}/notify-requests` (jobs:notify, 202 api_action) is added in this
- * file. Reuse `jobIdParams`, `requireJob` and `viewScopes`, and append the operation to `jobOps`.
+ * `POST /jobs/{id}/notify-requests` (jobs:notify) only asks for a person's approval (202 api_action):
+ * see ../approvals.ts. Nothing is sent from here.
  */
 
 export const jobIdParams = z.strictObject({ id: z.string().min(1).max(100) });
@@ -423,7 +425,53 @@ const uploadPhoto = defineOperation({
   },
 });
 
-/** Task 8 appends `POST /jobs/{id}/notify-requests` here. */
-const jobOps: ApiOperation[] = [list, get, create, update, addNoteOp, changeStatusOp, addAssigneeOp, removeAssigneeOp, uploadPhoto];
+const notifyBody = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("quote"),
+    amountCents: z.number().int().min(1).max(QUOTE_MAX_CENTS),
+    description: z.string().trim().min(1).max(QUOTE_DESCRIPTION_MAX),
+    attachPdf: z.boolean().optional(),
+  }),
+  z.strictObject({ kind: z.literal("receipt") }),
+  z.strictObject({ kind: z.literal("status"), status: z.enum(statusKeys) }),
+]);
+
+const notifyRequest = defineOperation({
+  id: "jobs.notifyRequests.create",
+  method: "POST",
+  path: "/jobs/{id}/notify-requests",
+  scopes: ["jobs:notify"],
+  rateClass: "write",
+  input: { params: jobIdParams, body: notifyBody },
+  output: actionRefSchema,
+  mutation: true,
+  ifMatch: false,
+  successStatus: 202,
+  audit: { resourceType: "job", resourceId: (i) => i.params.id },
+  sample: { params: { id: "x" }, body: { kind: "receipt" } },
+  summary: "Ask for approval to notify the customer of a project",
+  description:
+    "Nothing is sent now: the request waits in the approval queue (/approvazioni) until a person (an assignee of the project or an admin) approves it, and is dropped after 7 days. `kind` is `quote` (send or revise the quote: `amountCents`, `description`, optional `attachPdf`), `receipt` (email the project sheet to the customer) or `status` (move the project to `status` and notify the customer; proposta_inviata is reached only through `quote`). Answers 202 with the request: poll `GET /actions/{id}` for the outcome. Counts against the daily `approvals` quota. The customer needs an email address (a phone number is enough for `status`).",
+  async handler(ctx, input) {
+    const body = input.body;
+    const jobId = requireJob(ctx.db, input.params.id).id;
+    const deps = { now: () => ctx.now, notify: ctx.deps.notify };
+    try {
+      const action =
+        body.kind === "quote"
+          ? await proposeAction(ctx.db, ctx.principal, "quote.send", { jobId, amountCents: body.amountCents, description: body.description, attachPdf: body.attachPdf }, deps)
+          : body.kind === "receipt"
+            ? await proposeAction(ctx.db, ctx.principal, "receipt.send", { jobId }, deps)
+            : await proposeAction(ctx.db, ctx.principal, "status.notify", { jobId, status: body.status }, deps);
+      ctx.revalidate("/approvazioni");
+      ctx.revalidate("/");
+      return { status: 202, body: { action: { id: action.id, kind: action.kind, status: action.status } } };
+    } catch (e) {
+      throw toJobError(e);
+    }
+  },
+});
+
+const jobOps: ApiOperation[] = [list, get, create, update, addNoteOp, changeStatusOp, addAssigneeOp, removeAssigneeOp, uploadPhoto, notifyRequest];
 
 export const ops: ApiOperation[] = [...jobOps];
