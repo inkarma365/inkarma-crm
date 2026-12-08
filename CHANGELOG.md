@@ -42,6 +42,18 @@ Specifica in [docs/api/DESIGN.md](docs/api/DESIGN.md), piano in [docs/api/PLAN.m
   Operazioni `GET /me` e `GET /openapi.json` (OpenAPI 3.1 generata dal registro, con `x-scopes`). Il proxy lascia passare
   `/api/v1` e `/api/mcp` senza cookie, impone `Content-Length` sulle mutazioni (411) e i limiti sul body (1 MB, 9 MB per gli upload,
   413 in JSON). Test di sicurezza generati dal registro (`tests/unit/api-security.test.ts`) e helper `tests/helpers/api.ts`.
+- **Area admin `/impostazioni/api`** (voce «API esterna» in `settings-nav`): interruttore con stato di `API_DISABLED`, account di
+  servizio (crea, rinomina, disattiva; caselle di posta con una checkbox per casella che chiama `setAccountAccess`: l'editor ACL di
+  Posta elenca solo persone, gli account di servizio ne sono esclusi, quindi `setServiceMailAccess` in `src/server/api/admin.ts`
+  riscrive le altre righe invariate e mette `notify=false`), elenco chiavi con quote usate e richieste/errori a 24 ore, dialog «Nuova
+  chiave» (preset, scope raggruppati con quelli ad alto rischio evidenziati, avviso di separazione con spunta, scadenza, CIDR, quote),
+  modifica solo in riduzione, revoca con conferma, registro con filtri (`chiave`, `stato`, `operazione`, `dal`, `al`) e
+  `GET /impostazioni/api/registro/export` (CSV, solo admin, celle con `= + - @` o tab/CR neutralizzate con un apice).
+  Le action (`actions.ts`) usano `requireAdmin` e poi `recentSessionProblem()` (`src/lib/recent-session.ts`: sessione completa di
+  better-auth, `session.createdAt` < 15 minuti e niente `impersonatedBy`; altrimenti messaggio italiano, nessun redirect).
+  `keys.ts` non ha dipendenze di notifica: creazione, revoca e riduzione degli scope avvisano tutti gli admin dalle action
+  (`notifyAdmins`). Test: `tests/unit/api-admin-actions.test.ts`, e2e `tests/e2e/api-keys.spec.ts`. `playwright.config.ts` passa
+  `API_KEY_PEPPER` al server e2e (in produzione senza, `getPepper` lancia).
 
 ### Assistenza: ticket di supporto collegati alla casella di supporto (`/tickets`, `/assistenza`)
 
