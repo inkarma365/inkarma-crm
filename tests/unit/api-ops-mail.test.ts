@@ -11,6 +11,7 @@ import { clearBodyCaches } from "@/server/mail/body";
 import { resetSyncMemory, syncAccount } from "@/server/mail/sync";
 import { createCustomer } from "@/server/customers";
 import { quotaDay, quotaUsage } from "@/server/api/quota";
+import { acquireGenerationSlot } from "@/server/ai/draft-generate";
 import { registry } from "@/server/api/registry";
 import { API_NOW, setupApi } from "../helpers/api";
 import { expectNoDenylisted } from "../helpers/api-denylist";
@@ -129,6 +130,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   await closeImapPool();
 });
 
@@ -140,6 +142,18 @@ async function newDraft(over: Record<string, unknown> = {}, key?: string) {
     body: { accountId: f.info.id, kind: "nuova", to: [{ address: "mario@cliente.example", name: "Mario" }], subject: "Offerta", body: "Ecco l'offerta.", ...over },
   });
 }
+
+const chargeFails = vi.hoisted(() => ({ on: false }));
+vi.mock("@/server/api/quota", async (orig) => {
+  const m = await orig<typeof import("@/server/api/quota")>();
+  return {
+    ...m,
+    chargeQuota: (...a: Parameters<typeof m.chargeQuota>) => {
+      if (chargeFails.on) throw new Error("db down");
+      return m.chargeQuota(...a);
+    },
+  };
+});
 
 describe("mail.accounts.list", () => {
   it("lists only the mailboxes granted to the service account, with folders and no connection data", async () => {
@@ -363,15 +377,32 @@ describe("mail.messages.batch", () => {
     expect((await post({ ids: [id], action: "snooze" })).status).toBe(422);
   });
 
-  it("takes one rate-limit unit per id, all or nothing", async () => {
+  it("uses its own triage bucket (300 a minute), one unit per distinct id, and leaves reads alone", async () => {
     f = await fixture();
     const ids = Array.from({ length: 100 }, (_, i) => `x${i}`);
-    const first = await f.api.call("/mail/messages/batch", { method: "POST", body: { ids, action: "mark_read" } });
-    expect(first.status).toBe(200);
-    expect(first.body.failed).toHaveLength(100);
-    const second = await f.api.call("/mail/messages/batch", { method: "POST", body: { ids: ids.slice(0, 30), action: "mark_read" } });
-    expect(second.status).toBe(429);
-    expect(second.headers.get("retry-after")).toBeTruthy();
+    const batch = (b: string[] = ids) => f.api.call("/mail/messages/batch", { method: "POST", body: { ids: b, action: "mark_read" } });
+    for (let i = 0; i < 3; i++) {
+      const r = await batch();
+      expect(r.status).toBe(200);
+      expect(r.body.failed).toHaveLength(100);
+    }
+    // 300 units gone: the 4th full batch is refused whole, with Retry-After
+    const fourth = await batch();
+    expect(fourth.status).toBe(429);
+    expect(fourth.headers.get("retry-after")).toBeTruthy();
+    expect(fourth.headers.get("ratelimit-policy")).toBe("300;w=60");
+    // reads (120 a minute) and writes (30) were not touched
+    const read = await f.api.call("/mail/accounts");
+    expect(read.status).toBe(200);
+    expect(read.headers.get("ratelimit")).toContain("remaining=119");
+  });
+
+  it("charges distinct ids only: 100 copies of one id cost a single unit", async () => {
+    f = await fixture();
+    const one = Array.from({ length: 100 }, () => "dup");
+    for (let i = 0; i < 4; i++) expect((await f.api.call("/mail/messages/batch", { method: "POST", body: { ids: one, action: "mark_read" } })).status).toBe(200);
+    const r = await f.api.call("/mail/messages/batch", { method: "POST", body: { ids: ["a"], action: "mark_read" } });
+    expect(r.headers.get("ratelimit")).toContain("remaining=295");
   });
 
   it("needs mail:triage", async () => {
@@ -437,6 +468,8 @@ describe("drafts: create, read, list", () => {
     const r = await newDraft({ kind: "risposta_tutti", replyToMessageId: f.mid("Tanti destinatari"), to: undefined, subject: undefined });
     expect(r.status).toBe(422);
     expect(f.db.select().from(mailDraft).all()).toHaveLength(0);
+    // refused before the quota: no drafts unit spent
+    expect(quotaUsage(f.db, f.api.key.id, quotaDay(API_NOW)).drafts).toBe(0);
     // with explicit recipients it works
     expect((await newDraft({ kind: "risposta_tutti", replyToMessageId: f.mid("Tanti destinatari"), subject: undefined })).status).toBe(201);
   });
@@ -661,6 +694,47 @@ describe("mail.drafts.generate", () => {
     const r = await gen({ kind: "risposta", messageId: f.mid("Richiesta preventivo") });
     expect([r.status, r.body.error.code]).toEqual([409, "conflict"]);
     expect(f.db.select().from(mailDraft).all()).toHaveLength(0);
+    expect(quotaUsage(f.db, f.api.key.id, quotaDay(API_NOW)).drafts).toBe(0);
+  });
+
+  it("409 with no quota spent when the LLM is not configured", async () => {
+    f = await fixture(["mail:read", "mail:draft", "mail:ai"]);
+    vi.stubEnv("OPENROUTER_TRANSPORT", "");
+    vi.stubEnv("OPENROUTER_API_KEY", "");
+    const r = await gen({ kind: "risposta", messageId: f.mid("Richiesta preventivo") });
+    expect([r.status, r.body.error.code]).toEqual([409, "conflict"]);
+    expect(quotaUsage(f.db, f.api.key.id, quotaDay(API_NOW)).drafts).toBe(0);
+  });
+
+  it("429 with Retry-After when two generations already run, before any quota; the slot comes back", async () => {
+    f = await fixture(["mail:read", "mail:draft", "mail:ai"]);
+    const body = { kind: "risposta", messageId: f.mid("Richiesta preventivo") };
+    const slots = [acquireGenerationSlot(f.me.id)!, acquireGenerationSlot(f.me.id)!];
+    expect(slots.every(Boolean)).toBe(true);
+    const r = await gen(body);
+    expect([r.status, r.body.error.code]).toEqual([429, "rate_limited"]);
+    expect(r.headers.get("retry-after")).toBeTruthy();
+    expect(quotaUsage(f.db, f.api.key.id, quotaDay(API_NOW)).drafts).toBe(0);
+    expect(f.db.select().from(aiRun).all()).toHaveLength(0);
+    slots[0]();
+    expect((await gen(body)).status).toBe(201);
+    // the finished run gave its own slot back: one is still free
+    const again = acquireGenerationSlot(f.me.id);
+    expect(again).not.toBeNull();
+    again!();
+    slots[1]();
+  });
+
+  it("a failing ai_tokens charge does not hide the run error (504 stays 504)", async () => {
+    f = await fixture(["mail:read", "mail:draft", "mail:ai"]);
+    const real = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms: number) => (ms === 120_000 ? AbortSignal.abort() : real(ms)));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    chargeFails.on = true;
+    const r = await gen({ kind: "risposta", messageId: f.mid("Richiesta preventivo") });
+    chargeFails.on = false;
+    expect([r.status, r.body.error.code]).toEqual([504, "generation_timeout"]);
+    expect(log).toHaveBeenCalledWith("[api:mail.generate] ai_tokens charge failed");
   });
 
   it("504 after the timeout, leaving no half-written draft", async () => {

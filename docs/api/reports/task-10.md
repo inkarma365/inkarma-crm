@@ -55,3 +55,22 @@ Modificati: `src/server/api/ops/mail.ts`, `src/server/api/quota.ts`, `src/server
 6. **Addebito dei token.** Si calcola dalle righe `ai_run` dell'account di servizio create durante la chiamata (rowid successivo a quello precedente). Due chiavi dello stesso account in parallelo potrebbero addebitarsi a vicenda i token: le generazioni concorrenti dello stesso account sono comunque limitate dal rate limit `costly` per chiave.
 7. **Dimensione allegato.** La dimensione elencata è quella codificata (base64 ≈ +33%), quindi la quota `download_bytes` sovrastima leggermente; è il lato sicuro.
 8. Un allegato con `meta.size` dichiarata falsa verso il basso potrebbe superarla di al massimo 64 KB (il flusso viene comunque interrotto con errore oltre `size + 64 KB`).
+
+## Fix round 1
+
+Supersedes the concerns above on the batch rate class, the missing concurrency cap and the reply-all quota loss.
+
+Changes:
+1. Generation cap shared: `acquireGenerationSlot(userId)` exported from `src/server/ai/draft-generate.ts`, used by `generateDraft` and by `mail.drafts.generate`. Cap full: 429 `rate_limited` with Retry-After (10 s), taken before any quota. The service account counts as one user.
+2. New rate class `triage` (300/min per key, own bucket) in `rate-limit.ts`; `mail.messages.batch` uses it, cost = distinct ids. DESIGN.md §5 updated (class list and the limits list); CHANGELOG updated.
+3. Reply-all overflow: `derivedReplyRecipients` (drafts.ts) counts the derived to/cc before `consumeQuota`; 422 with no `drafts` unit spent. The create-then-raw-delete path is gone.
+4. `checkGenerateAccess(db, user, input, deps?)` also runs `assertAiAllowed` and the LLM-configured check: 409 before `consumeQuota`.
+5. `chargeQuota` in the `finally` of generate is wrapped: failure is logged (`[api:mail.generate] ai_tokens charge failed`) and never masks the run outcome.
+
+Tests (tests/unit/api-ops-mail.test.ts, 46 now): triage bucket (3 full batches pass, 4th 429 with `300;w=60`, read bucket still at 119); duplicate ids cost one unit; reply-all overflow leaves `drafts` usage 0; AI off per mailbox and LLM unconfigured both 409 with `drafts` 0; cap full gives 429 + Retry-After with no quota and no ai_run, slot returns after release; failing charge keeps 504. Added `vi.restoreAllMocks()` to afterEach (stacked AbortSignal spies leaked between tests).
+
+Commands (PATH=/home/t3code/.local/node22/bin):
+- `npx tsc --noEmit -p .`: clean.
+- `npx eslint` on touched src and test files: clean.
+- `npx vitest run tests/unit/api-ops-mail.test.ts`: 46 passed.
+- `npx vitest run` (full): Test Files 175 passed | 1 skipped (176); Tests 3982 passed | 4 skipped (3986).

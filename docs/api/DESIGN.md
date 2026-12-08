@@ -122,7 +122,7 @@ Tutte le operazioni stanno in un **registro** (`src/server/api/registry`). Ogni 
 - `id`, per esempio `customers.list`;
 - `method` e `path` template;
 - `scopes` richiesti;
-- `rateClass`: `read`, `write` o `costly`;
+- `rateClass`: `read`, `write`, `costly` o `triage`;
 - `input`: Zod strict per params, query e body;
 - `output`: Zod;
 - `handler(ctx, input)`.
@@ -141,7 +141,8 @@ Ordine nel wrapper:
 4. **Rate limit per chiave, prima degli scope.** Token bucket su `globalThis`, per minuto:
    - `read` 120;
    - `write` 30;
-   - `costly` 10.
+   - `costly` 10;
+   - `triage` 300: bucket separato per chiave, solo per i batch di triage della posta (costo = id unici, massimo 100 per richiesta; non tocca `read` né `write`).
    - Header `RateLimit-Policy`, `RateLimit` e `Retry-After`.
 5. Scope → 403 `insufficient_scope`, con l'elenco degli scope mancanti.
 6. Parsing e validazione:

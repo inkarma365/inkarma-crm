@@ -344,8 +344,12 @@ function resolve(db: Db, user: MailUser, req: ReturnType<typeof draftGenerateSch
 }
 
 /** Throws `UserError` («… non trovata») when the request points at something the user may not see. */
-export function checkGenerateAccess(db: Db, user: MailUser, input: DraftGenerateInput): void {
-  resolve(db, user, draftGenerateSchema.parse(input));
+export function checkGenerateAccess(db: Db, user: MailUser, input: DraftGenerateInput, deps?: AiDeps): void {
+  const { target, account } = resolve(db, user, draftGenerateSchema.parse(input));
+  if (!deps) return;
+  // the same refusals `writeDraft` raises, so a caller learns of them before spending any quota
+  assertAiAllowed(db, account, target);
+  if (!llmOf(deps)) throw new UserError(AI_OFF);
 }
 
 /** `aiEnabled` of the mailbox that writes and of the one the quoted email lives in. */
@@ -501,6 +505,25 @@ export async function writeDraft(
 
 const running = globalThis as { __crmAiGenerations?: Map<string, number> };
 
+/**
+ * One of the user's `MAX_GENERATIONS_PER_USER` concurrent generation slots. Returns the function that
+ * gives it back (call it in a `finally`), or null when the user already has them all running.
+ * Shared by the web UI and the external API: a service account counts as one user.
+ */
+export function acquireGenerationSlot(userId: string): (() => void) | null {
+  const counts = (running.__crmAiGenerations ??= new Map());
+  if ((counts.get(userId) ?? 0) >= MAX_GENERATIONS_PER_USER) return null;
+  counts.set(userId, (counts.get(userId) ?? 0) + 1);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    const left = (counts.get(userId) ?? 1) - 1;
+    if (left > 0) counts.set(userId, left);
+    else counts.delete(userId);
+  };
+}
+
 /** The message for the user; unexpected errors are logged without any mail content. */
 export function draftErrorMessage(e: unknown): string {
   if (e instanceof UserError) return e.message;
@@ -520,20 +543,17 @@ export async function generateDraft(
   onEvent: (event: DraftEvent) => void,
   { signal }: { signal?: AbortSignal } = {},
 ): Promise<DraftDone | null> {
-  const counts = (running.__crmAiGenerations ??= new Map());
-  if ((counts.get(user.id) ?? 0) >= MAX_GENERATIONS_PER_USER) {
+  const release = acquireGenerationSlot(user.id);
+  if (!release) {
     onEvent({ type: "error", message: "Stai già preparando due bozze: aspetta che finiscano" });
     return null;
   }
-  counts.set(user.id, (counts.get(user.id) ?? 0) + 1);
   try {
     return await writeDraft(db, user, req, deps, onEvent, { signal });
   } catch (e) {
     onEvent({ type: "error", message: draftErrorMessage(e) });
     return null;
   } finally {
-    const left = (counts.get(user.id) ?? 1) - 1;
-    if (left > 0) counts.set(user.id, left);
-    else counts.delete(user.id);
+    release();
   }
 }

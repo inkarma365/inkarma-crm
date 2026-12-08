@@ -270,6 +270,12 @@ export function unapproved(row: DraftRow): Partial<typeof mailDraft.$inferInsert
 
 type Recipients = { to: Address[]; cc: Address[] };
 
+/** The recipients `createDraft` fills in for a reply (not a forward) when the caller gives none. */
+export function derivedReplyRecipients(db: Db, original: MessageRow, all: boolean): Recipients {
+  const r = replyRecipients(db, original, all);
+  return { to: r.to.slice(0, MAIL_LIMITS.recipients), cc: r.cc.slice(0, MAIL_LIMITS.recipients) };
+}
+
 /** Recipients of a reply: Reply-To or From; for a message we sent, the people it was sent to. */
 function replyRecipients(db: Db, original: MessageRow, all: boolean): Recipients {
   const own = db.select({ email: mailAccount.email }).from(mailAccount).all().map((a) => normalizeEmail(a.email));

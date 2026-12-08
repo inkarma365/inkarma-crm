@@ -4,10 +4,10 @@
  * Every function takes the clock as `nowMs` (default `Date.now()`) so tests control time.
  */
 
-export type RateClass = "read" | "write" | "costly";
+export type RateClass = "read" | "write" | "costly" | "triage";
 
 /** Tokens per minute, per key and class. */
-export const RATE_LIMITS: Record<RateClass, number> = { read: 120, write: 30, costly: 10 };
+export const RATE_LIMITS: Record<RateClass, number> = { read: 120, write: 30, costly: 10, triage: 300 };
 
 export const AUTH_FAIL_LIMIT = 20;
 export const AUTH_FAIL_WINDOW_MS = 60_000;

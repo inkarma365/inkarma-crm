@@ -99,7 +99,7 @@ Specifica in [docs/api/DESIGN.md](docs/api/DESIGN.md), piano in [docs/api/PLAN.m
   (testo semplice, al massimo 10 messaggi per pagina, dal più recente; contesto cliente solo con `customers:read`, progetti con
   `jobs:read`, domini con `domains:read`), `GET /mail/messages/{id}/attachments/{partId}` (≤ 25 MB, in streaming, quota `download_bytes`),
   `POST /mail/messages/batch` (smistamento ≤ 100 id: letto, stella, archivia, sposta, spam, posticipa, correzione; mai cestino né
-  eliminazione; costo di un'unità per id nel rate limit), bozze `GET/POST /mail/drafts`, `GET/PATCH/DELETE /mail/drafts/{id}` (solo le
+  eliminazione; classe di rate limit `triage`, 300 unità al minuto per chiave, un'unità per id distinto), bozze `GET/POST /mail/drafts`, `GET/PATCH/DELETE /mail/drafts/{id}` (solo le
   proprie, `If-Match`, solo prima dell'approvazione, ≤ 10 destinatari, niente BCC, quota `drafts`) e `POST /mail/drafts/generate`
   (`mail:ai` + `mail:draft`, sincrona, timeout 120 s, quota `ai_tokens` controllata prima e scalata dopo con i token di `ai_run`).
   L'agente non invia, non programma e non approva mai: le bozze entrano in «Da approvare» con `origin` = `api` (nuovo valore di

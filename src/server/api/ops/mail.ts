@@ -6,20 +6,20 @@ import { aiRun, mailDraft, mailFolder } from "@/db/schema";
 import { isEmailAddress } from "@/domain/mail/addresses";
 import { CATEGORIES, DRAFT_KINDS, DRAFT_STATUSES, DRAFT_TONES, MAIL_VIEWS, PRIORITIES, type DraftStatus, type SpecialUse } from "@/domain/mail/types";
 import { MAIL_LIMITS } from "@/domain/mail/validation";
-import { AI_OFF, AI_OFF_FOR_ACCOUNT, checkGenerateAccess, writeDraft } from "@/server/ai/draft-generate";
+import { AI_OFF, AI_OFF_FOR_ACCOUNT, acquireGenerationSlot, checkGenerateAccess, writeDraft } from "@/server/ai/draft-generate";
 import { UserError } from "@/server/errors";
 import { ACCOUNT_NOT_FOUND, accessibleAccountIds, assertAccountAccess, canAccessAccount, type MailUser } from "@/server/mail/access";
 import { type ActionResult, archive, markNotSpam, markRead, markSpam, moveTo, setFlagged, setTriageOverride, snooze } from "@/server/mail/actions";
 import { openAttachment, ATTACHMENT_NOT_FOUND } from "@/server/mail/attachments";
 import { ensureBodyText } from "@/server/mail/body";
 import { getCustomerContext } from "@/server/mail/customer-context";
-import { createDraft, discardDraft, DRAFT_NOT_FOUND, findDraft, getDraft, MESSAGE_NOT_FOUND, STALE_DRAFT, toViews, updateDraft, type DraftRow } from "@/server/mail/drafts";
+import { createDraft, derivedReplyRecipients, discardDraft, DRAFT_NOT_FOUND, findDraft, getDraft, MESSAGE_NOT_FOUND, STALE_DRAFT, toViews, updateDraft, type DraftRow } from "@/server/mail/drafts";
 import { publishMailEvent } from "@/server/mail/events";
 import { listAccounts } from "@/server/mail/accounts";
 import { requireMessage, requireMessageOnServer } from "@/server/mail/message-access";
 import { getThread, listMessages } from "@/server/mail/queries";
 import { toDraftDto, draftEtagCore, draftSchema, mailAccountSchema, messageCustomerSchema, messageItemSchema, threadMessageSchema, toMailAccountDto, toMessageCustomerDto, toMessageItemDto, toThreadMessageDto } from "../dto/mail";
-import { ApiError, conflict, mapServiceError, notFound, preconditionFailed, quotaExceeded, unprocessable } from "../errors";
+import { ApiError, conflict, mapServiceError, notFound, preconditionFailed, quotaExceeded, rateLimited, unprocessable } from "../errors";
 import { cursorParam, decodeCursor, encodeCursor, limitParam, pageOf } from "../pagination";
 import { chargeQuota, quotaRemaining } from "../quota";
 import { defineOperation, type ApiOperation, type OperationContext } from "../registry/types";
@@ -62,6 +62,8 @@ export const THREAD_PAGE_MAX = 10;
 export const ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024;
 export const API_RECIPIENTS_MAX = 10;
 export const GENERATE_TIMEOUT_MS = 120_000;
+/** Retry-After when the caller already has two generations running. */
+const GENERATE_RETRY_AFTER_S = 10;
 const ATTACHMENT_SLACK = 64 * 1024;
 
 // ── Reading ──────────────────────────────────────────────────────────────────────────────────
@@ -312,17 +314,17 @@ const messagesBatch = defineOperation({
   method: "POST",
   path: "/mail/messages/batch",
   scopes: ["mail:triage"],
-  // `read` on purpose: the `write` bucket holds 30 units a minute, so a batch of up to 100 ids could never pass
-  rateClass: "read",
+  // own bucket (300 units a minute per key): a batch of 100 ids fits neither `write` (30) nor should it drain `read`
+  rateClass: "triage",
   input: { body: batchBody },
   output: batchOutput,
   mutation: true,
   ifMatch: false,
-  cost: (input) => input.body.ids.length,
+  cost: (input) => new Set(input.body.ids).size,
   audit: { resourceType: "mail_message", resourceId: () => null },
   sample: { body: { ids: ["m1"], action: "mark_read" } },
   summary: "Triage messages in bulk",
-  description: `Applies one action to up to ${MAIL_BATCH_MAX} messages: mark_read, mark_unread, star, unstar, archive, move (\`target\`: inbox, archive, junk or a folder id), spam, not_spam, snooze (\`until\`, null brings back) or set_triage (\`category\` and/or \`priority\`). Costs one rate-limit unit per id. Messages the account cannot reach are reported as \`not_found\` in \`failed\`; nothing is deleted and nothing is sent.`,
+  description: `Applies one action to up to ${MAIL_BATCH_MAX} messages: mark_read, mark_unread, star, unstar, archive, move (\`target\`: inbox, archive, junk or a folder id), spam, not_spam, snooze (\`until\`, null brings back) or set_triage (\`category\` and/or \`priority\`). Costs one unit of the \`triage\` rate limit (300 a minute) per distinct id. Messages the account cannot reach are reported as \`not_found\` in \`failed\`; nothing is deleted and nothing is sent.`,
   async handler(ctx, input) {
     const user = mailUser(ctx);
     const b = input.body;
@@ -544,7 +546,15 @@ const draftsCreate = defineOperation({
     const b = input.body;
     try {
       assertAccountAccess(ctx.db, me, b.accountId);
-      if (b.replyToMessageId) requireMessage(ctx.db, me, b.replyToMessageId);
+      if (b.replyToMessageId) {
+        const { message } = requireMessage(ctx.db, me, b.replyToMessageId);
+        // replies fill in the recipients themselves: count them now, so an overflow costs no quota
+        if ((b.kind === "risposta" || b.kind === "risposta_tutti") && (b.to === undefined || b.cc === undefined)) {
+          const derived = derivedReplyRecipients(ctx.db, message, b.kind === "risposta_tutti");
+          const total = (b.to?.length ?? derived.to.length) + (b.cc?.length ?? derived.cc.length);
+          if (total > API_RECIPIENTS_MAX) throw tooMany();
+        }
+      }
       ctx.consumeQuota("drafts", 1);
       const created = createDraft(
         ctx.db,
@@ -560,10 +570,6 @@ const draftsCreate = defineOperation({
         },
         { now: ctx.now },
       );
-      if (created.to.length + created.cc.length > API_RECIPIENTS_MAX) {
-        ctx.db.delete(mailDraft).where(eq(mailDraft.id, created.id)).run();
-        throw tooMany();
-      }
       // into the approval queue, marked as the agent's
       ctx.db.update(mailDraft).set({ status: "da_approvare", origin: "api" }).where(eq(mailDraft.id, created.id)).run();
       publishMailEvent({ type: "draft:update", accountId: created.accountId, ids: [created.id] });
@@ -701,25 +707,37 @@ const draftsGenerate = defineOperation({
       if (!AGENT_EDITABLE.includes(own.status)) throw conflict("The draft can no longer be rewritten");
     }
     try {
-      checkGenerateAccess(ctx.db, me, request);
+      checkGenerateAccess(ctx.db, me, request, ctx.deps);
     } catch (e) {
       throw mapServiceError(e, mailErrors);
     }
     const key = ctx.principal.apiKey.id;
-    if (quotaRemaining(ctx.db, key, "ai_tokens", ctx.principal.quotas.ai_tokens, ctx.now) <= 0) throw quotaExceeded("ai_tokens");
-    if (!b.draftId) ctx.consumeQuota("drafts", 1);
-
-    const before = lastRunRowid(ctx.db);
-    const signal = AbortSignal.timeout(GENERATE_TIMEOUT_MS);
+    // same two-at-a-time cap as the web UI, taken before any quota is touched
+    const release = acquireGenerationSlot(me.id);
+    if (!release) throw rateLimited(GENERATE_RETRY_AFTER_S);
     try {
-      const done = await writeDraft(ctx.db, me, request, ctx.deps, () => {}, { origin: "api", signal });
-      refresh(ctx);
-      return draftOut(ctx, done.draftId, b.draftId ? 200 : 201);
-    } catch (e) {
-      if (signal.aborted) throw new ApiError(504, "generation_timeout", "The assistant took too long: try again");
-      throw mapServiceError(e, mailErrors);
+      if (quotaRemaining(ctx.db, key, "ai_tokens", ctx.principal.quotas.ai_tokens, ctx.now) <= 0) throw quotaExceeded("ai_tokens");
+      if (!b.draftId) ctx.consumeQuota("drafts", 1);
+
+      const before = lastRunRowid(ctx.db);
+      const signal = AbortSignal.timeout(GENERATE_TIMEOUT_MS);
+      try {
+        const done = await writeDraft(ctx.db, me, request, ctx.deps, () => {}, { origin: "api", signal });
+        refresh(ctx);
+        return draftOut(ctx, done.draftId, b.draftId ? 200 : 201);
+      } catch (e) {
+        if (signal.aborted) throw new ApiError(504, "generation_timeout", "The assistant took too long: try again");
+        throw mapServiceError(e, mailErrors);
+      } finally {
+        try {
+          chargeQuota(ctx.db, key, "ai_tokens", tokensSince(ctx.db, me.id, before), ctx.now);
+        } catch {
+          // never hides the real outcome of the run
+          console.error("[api:mail.generate] ai_tokens charge failed");
+        }
+      }
     } finally {
-      chargeQuota(ctx.db, key, "ai_tokens", tokensSince(ctx.db, me.id, before), ctx.now);
+      release();
     }
   },
 });
