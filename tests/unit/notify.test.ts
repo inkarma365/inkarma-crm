@@ -1,3 +1,4 @@
+import { SENT } from "../helpers/deps";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db/client";
 import { pushSubscription, user } from "@/db/schema";
@@ -34,6 +35,7 @@ function fakeDeps(results: Record<string, PushResult | (() => never)> = {}) {
     mailer: {
       async send(m) {
         mails.push(m);
+        return SENT;
       },
     },
     baseUrl: "https://crm.example.it",

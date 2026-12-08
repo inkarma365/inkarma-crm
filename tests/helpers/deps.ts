@@ -1,6 +1,9 @@
-import type { Deps, Mailer, NotifyPayload } from "@/server/deps";
+import type { Deps, Mailer, NotifyPayload, SendResult } from "@/server/deps";
 
 type SentMail = Parameters<Mailer["send"]>[0];
+
+/** What a fake mailer answers. */
+export const SENT: SendResult = { messageId: null, accepted: [], rejected: [], transport: "outbox", logId: null };
 
 /**
  * Test dependencies. `now` is fixed at 2026-12-02T09:00:00Z; the mailer and
@@ -20,6 +23,7 @@ export function testDeps(overrides: Partial<Deps> = {}): {
     mailer: {
       async send(msg) {
         sent.push(msg);
+        return { ...SENT, accepted: [msg.to] };
       },
     },
     notify: async (p) => {

@@ -209,6 +209,7 @@ async function deliverToRecipient(
   recipient: FileShareRecipient,
   token: string,
   mail: { sender: string; company: string; brand: Brand; summary: FileSummary },
+  byUserId: string | null,
 ): Promise<FileShareRecipient> {
   try {
     const { subject, text, html } = buildShareEmail({
@@ -219,7 +220,13 @@ async function deliverToRecipient(
       hasPassword: !!share.passwordHash,
       url: shareUrl(token, deps.baseUrl),
     });
-    await deps.mailer.send({ to: recipient.email, subject, text, html });
+    await deps.mailer.send({
+      to: recipient.email,
+      subject,
+      text,
+      html,
+      meta: { kind: "condivisione_file", customerId: share.customerId, ref: `share:${share.id}`, byUserId },
+    });
     db.update(fileShareRecipient)
       .set({ emailStatus: "inviata", emailError: null, sentAt: deps.now() })
       .where(eq(fileShareRecipient.id, recipient.id))
@@ -347,7 +354,7 @@ export async function createShare(
       summary: await summarizeFiles(driver, paths),
     };
     for (const r of rows) {
-      sent.push(await deliverToRecipient(db, deps, share, r.row as FileShareRecipient, r.token, mail));
+      sent.push(await deliverToRecipient(db, deps, share, r.row as FileShareRecipient, r.token, mail, share.createdById));
     }
   }
   return { share, url: shareUrl(token, deps.baseUrl), recipients: sent };
@@ -534,7 +541,12 @@ export function extendShare(db: Db, id: string, expiresAt: Date | null, now: Dat
 }
 
 /** Sends a recipient's email again (same personal link). Only while the share is usable. */
-export async function resendShareEmail(db: Db, recipientId: string, deps: Deps): Promise<FileShareRecipient> {
+export async function resendShareEmail(
+  db: Db,
+  recipientId: string,
+  deps: Deps,
+  byUserId: string | null = null,
+): Promise<FileShareRecipient> {
   const recipient = db.select().from(fileShareRecipient).where(eq(fileShareRecipient.id, recipientId)).get();
   if (!recipient) throw new UserError("Destinatario non trovato");
   const share = mustGet(db, recipient.shareId);
@@ -542,11 +554,17 @@ export async function resendShareEmail(db: Db, recipientId: string, deps: Deps):
   requirePublicBaseUrl();
   const token = decryptSecret(recipient.tokenEnc, getSecretsKey(), tokenAad("recipient", recipient.id));
   db.update(fileShareRecipient).set({ emailStatus: "in_invio", emailError: null }).where(eq(fileShareRecipient.id, recipient.id)).run();
-  return deliverToRecipient(db, deps, share, recipient, token, await mailContext(db, share));
+  return deliverToRecipient(db, deps, share, recipient, token, await mailContext(db, share), byUserId);
 }
 
 /** Adds recipients (emails already in the list are skipped) and emails them. */
-export async function addRecipients(db: Db, shareId: string, emails: string[], deps: Deps): Promise<FileShareRecipient[]> {
+export async function addRecipients(
+  db: Db,
+  shareId: string,
+  emails: string[],
+  deps: Deps,
+  byUserId: string | null = null,
+): Promise<FileShareRecipient[]> {
   const share = mustGet(db, shareId);
   assertUsable(share, deps.now());
   const existing = db.select().from(fileShareRecipient).where(eq(fileShareRecipient.shareId, shareId)).all();
@@ -562,7 +580,7 @@ export async function addRecipients(db: Db, shareId: string, emails: string[], d
   });
   const mail = await mailContext(db, share);
   const out: FileShareRecipient[] = [];
-  for (const r of rows) out.push(await deliverToRecipient(db, deps, share, r.row as FileShareRecipient, r.token, mail));
+  for (const r of rows) out.push(await deliverToRecipient(db, deps, share, r.row as FileShareRecipient, r.token, mail, byUserId));
   return out;
 }
 

@@ -849,8 +849,8 @@ export const emailLog = sqliteTable(
     subject: text("subject").notNull(),
     text: text("text").notNull(),
     html: text("html"),
-    /** The html was cut: the row cannot be sent again. */
-    htmlTruncated: integer("htmlTruncated", { mode: "boolean" }).notNull().default(false),
+    /** Text or html was cut to fit: the row cannot be sent again. */
+    truncated: integer("truncated", { mode: "boolean" }).notNull().default(false),
     attachments: json<{ filename: string; size: number }[]>("attachments"),
     status: text("status", { enum: EMAIL_LOG_STATUSES }).notNull(),
     transport: text("transport", { enum: EMAIL_TRANSPORTS }).notNull(),

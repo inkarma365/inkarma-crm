@@ -353,6 +353,7 @@ export async function createSignLink(
         ...signLinkEmail(vars, url, until),
         brand: brandFromSettings(getSettings(db)),
         attachments: [{ filename: receiptFilename(vars.codice), content: pdf }],
+        meta: { kind: "firma", customerId: ctx.customer.id, jobId, byUserId: opts.byUserId },
       });
       emailedTo = email;
     } catch (e) {

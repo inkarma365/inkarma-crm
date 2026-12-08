@@ -5,6 +5,7 @@ import {
   Globe,
   Megaphone,
   LayoutDashboard,
+  MailCheck,
   Settings,
   Users,
   type LucideIcon,
@@ -36,6 +37,7 @@ export const SECONDARY_NAV: NavItem[] = [
   { href: "/domini", label: "Domini", shortLabel: "Domini", icon: Globe },
   { href: "/rinnovi", label: "Rinnovi", shortLabel: "Rinnovi", icon: CalendarClock },
   { href: "/file", label: "File e trasferimenti", shortLabel: "File", icon: FolderOpen },
+  { href: "/email", label: "Email inviate", shortLabel: "Email", icon: MailCheck, adminOnly: true },
   { href: "/impostazioni", label: "Impostazioni", shortLabel: "Impostazioni", icon: Settings, adminOnly: true },
 ];
 

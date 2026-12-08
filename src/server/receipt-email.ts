@@ -37,6 +37,7 @@ export async function sendReceiptEmail(
       ...receiptEmail(vars),
       brand: brandFromSettings(getSettings(db)),
       attachments: [{ filename: receiptFilename(vars.codice), content: pdf }],
+      meta: { kind: "scheda_progetto", customerId: ctx.customer.id, jobId: input.jobId, byUserId: input.byUserId },
     });
   } catch (e) {
     console.error("[sendReceiptEmail]", e);

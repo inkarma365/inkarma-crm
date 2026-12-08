@@ -19,7 +19,7 @@ import {
 import type { RenewalItem } from "@/server/renewals";
 import { updateSettings } from "@/server/settings";
 import { createTestDb } from "../helpers/db";
-import { testDeps } from "../helpers/deps";
+import { SENT, testDeps } from "../helpers/deps";
 
 const today = "2026-12-02";
 const dueDate = "2027-01-01";
@@ -198,11 +198,11 @@ describe("runRenewalReminders", () => {
     let finish!: () => void;
     const wait = new Promise<void>((resolve) => { finish = resolve; });
     const slow = runRenewalReminders(db, {
-      ...deps, mailer: { async send(msg) { messages.push(msg); await wait; } },
+      ...deps, mailer: { async send(msg) { messages.push(msg); await wait; return SENT; } },
     });
     addService("new");
     const second = await runRenewalReminders(db, {
-      ...deps, mailer: { async send(msg) { messages.push(msg); } },
+      ...deps, mailer: { async send(msg) { messages.push(msg); return SENT; } },
     });
     finish();
     await slow;

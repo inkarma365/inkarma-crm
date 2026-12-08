@@ -76,6 +76,7 @@ export async function notify(db: Db, p: NotifyPayload, deps: NotifyDeps): Promis
       `${baseUrl}${url}`,
       `Notifica automatica del CRM inKarma. Puoi disattivare le email dal tuo profilo: ${baseUrl}/profilo`,
     );
+    const jobId = /^\/progetti\/([\w-]+)/.exec(url)?.[1] ?? null;
     await Promise.all(
       users.map(async (u) => {
         if (u.notifyPush) {
@@ -87,7 +88,12 @@ export async function notify(db: Db, p: NotifyPayload, deps: NotifyDeps): Promis
         }
         if (u.notifyEmail) {
           try {
-            await sendTeamEmail(deps, { to: u.email, ...mail, brand: brandFromSettings(getSettings(db)) });
+            await sendTeamEmail(deps, {
+              to: u.email,
+              ...mail,
+              brand: brandFromSettings(getSettings(db)),
+              meta: { kind: "notifica_team", jobId },
+            });
           } catch (e) {
             console.error(`[notify] email a ${u.id} non inviata: ${(e as Error).message}`);
           }

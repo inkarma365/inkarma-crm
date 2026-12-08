@@ -6,7 +6,7 @@ CREATE TABLE `email_log` (
 	`subject` text NOT NULL,
 	`text` text NOT NULL,
 	`html` text,
-	`htmlTruncated` integer DEFAULT false NOT NULL,
+	`truncated` integer DEFAULT false NOT NULL,
 	`attachments` text,
 	`status` text NOT NULL,
 	`transport` text NOT NULL,

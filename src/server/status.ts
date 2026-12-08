@@ -219,7 +219,18 @@ export async function changeStatus(db: Db, rawInput: ChangeStatusInput, deps: De
     let sent: EmailStatus = "errore";
     try {
       const mail = projectMessageEmail({ subject, body }, ctx.vars, statusButtonLabel(input.to));
-      await sendCustomerEmail(deps, { to: email, ...mail, brand: brandFromSettings(settings) });
+      await sendCustomerEmail(deps, {
+        to: email,
+        ...mail,
+        brand: brandFromSettings(settings),
+        meta: {
+          kind: input.to === "proposta_inviata" ? "preventivo" : "stato_progetto",
+          customerId: ctx.customer.id,
+          jobId: input.jobId,
+          ref: `status_event:${event.id}`,
+          byUserId: input.byUserId,
+        },
+      });
       sent = "inviata";
     } catch (e) {
       console.error(`[status] invio email non riuscito per ${ctx.job.code}:`, e instanceof Error ? e.message : e);

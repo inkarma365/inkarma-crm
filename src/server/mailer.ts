@@ -13,12 +13,19 @@ function mailFrom(): string {
   return process.env.MAIL_FROM || process.env.SMTP_USER || "inKarma <noreply@localhost>";
 }
 
+const addresses = (list: string) => list.split(",").map((a) => a.trim()).filter(Boolean);
+
+/** nodemailer reports recipients as strings or `{ address }` objects. */
+const addressList = (list: (string | { address: string })[] | undefined) =>
+  (list ?? []).map((a) => (typeof a === "string" ? a : a.address));
+
 /**
  * Writes each message to `<dir>/<epoch-ms>-<rand>.json` (attachments as name + size only).
  * Used in tests/e2e and whenever SMTP is not configured.
  */
 export function outboxMailer(dir: string = outboxDir()): Mailer {
   return {
+    transport: "outbox",
     async send(msg) {
       mkdirSync(/*turbopackIgnore: true*/ dir, { recursive: true });
       const now = new Date();
@@ -34,6 +41,8 @@ export function outboxMailer(dir: string = outboxDir()): Mailer {
       };
       const file = path.join(/*turbopackIgnore: true*/ dir, `${now.getTime()}-${randomUUID().slice(0, 8)}.json`);
       writeFileSync(/*turbopackIgnore: true*/ file, JSON.stringify(record, null, 2));
+      const accepted = [msg.to, msg.bcc ?? ""].flatMap(addresses);
+      return { messageId: null, accepted, rejected: [], transport: "outbox", logId: null };
     },
   };
 }
@@ -80,8 +89,9 @@ export function smtpTransportOptions(o: SmtpOptions) {
 export function smtpMailer(o: SmtpOptions): Mailer {
   const transporter = nodemailer.createTransport(smtpTransportOptions(o));
   return {
+    transport: "smtp",
     async send(msg) {
-      await transporter.sendMail({
+      const info = await transporter.sendMail({
         from: o.from,
         to: msg.to,
         bcc: msg.bcc,
@@ -90,6 +100,13 @@ export function smtpMailer(o: SmtpOptions): Mailer {
         html: msg.html,
         attachments: msg.attachments?.map((a) => ({ filename: a.filename, content: a.content })),
       });
+      return {
+        messageId: info.messageId ?? null,
+        accepted: addressList(info.accepted),
+        rejected: addressList(info.rejected),
+        transport: "smtp",
+        logId: null,
+      };
     },
   };
 }
@@ -99,6 +116,7 @@ export const SMTP_MISSING = "Email non configurata sul server (manca SMTP_HOST):
 /** Production without SMTP: every send fails, so the timeline says "errore" instead of a false "inviata". */
 function unconfiguredMailer(): Mailer {
   return {
+    transport: "smtp",
     async send() {
       throw new Error(SMTP_MISSING);
     },

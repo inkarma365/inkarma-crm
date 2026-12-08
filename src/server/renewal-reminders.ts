@@ -246,6 +246,7 @@ async function deliver(
   deps: Deps,
   { renewals, company }: Settings,
   { row, customerLabel }: { row: ReminderRow; customerLabel: string },
+  byUserId: string | null = null,
 ): Promise<{ outcome: keyof ReminderRunResult; error?: string }> {
   if (!row.to) return { outcome: "noEmail" };
 
@@ -261,6 +262,13 @@ async function deliver(
       ...renewalEmail(renewals, vars),
       brand: brandFromSettings({ company }),
       ...(bcc ? { bcc } : {}),
+      meta: {
+        kind: row.leadDays < 0 ? "sollecito" : "rinnovo",
+        customerId: row.customerId,
+        serviceId: row.items.length === 1 && row.items[0].kind === "servizio" ? row.items[0].id : null,
+        ref: `renewal_reminder:${row.id}`,
+        byUserId,
+      },
     });
   } catch (e) {
     console.error(`[renewal-reminders] ${row.id}`, e);
@@ -319,7 +327,7 @@ export async function resendReminder(db: Db, reminderId: string, deps: Deps, byU
   const claim = claimRetry(db, reminderId, deps.now(), true, settings.renewals);
   if (!claim) throw new UserError("Questo promemoria non può essere inviato di nuovo");
 
-  const result = await deliver(db, deps, settings, claim);
+  const result = await deliver(db, deps, settings, claim, byUserId);
   console.info("[renewal-reminders] manual resend", { byUserId, reminderId, outcome: result.outcome });
   if (result.error) throw new UserError(result.error);
 }

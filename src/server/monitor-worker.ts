@@ -3,6 +3,7 @@ import type { Db } from "@/db/client";
 import { domainCheck, domainName } from "@/db/schema";
 import type { Deps } from "@/server/deps";
 import { refreshDueWhois } from "@/server/domain-lookup";
+import { sweepEmailLog } from "@/server/email-log";
 import { runShareMaintenance } from "@/server/files/shares";
 import { purgeOldHealthChecks, runHealthTick } from "@/server/health";
 import { runRenewalReminders } from "@/server/renewal-reminders";
@@ -59,6 +60,7 @@ export function startMonitorWorker(getDb: () => Db, getDeps: () => Deps): () => 
       run: (db: Db, deps: Deps) => {
         purgeOldChecks(db, deps.now());
         purgeOldHealthChecks(db, deps.now());
+        sweepEmailLog(db, deps.now());
       },
     },
   ];

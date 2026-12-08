@@ -8,7 +8,7 @@ import { buildShareEmail, createShare, prepareTransferFolder, type CreateShareIn
 import { hashShareToken, verifySharePassword } from "@/server/files/shares-access";
 import { addCustomer, addUser, kit, resetKit, TEST_SECRETS_KEY, tokenOf } from "./shares-kit";
 import { createTestDb } from "../helpers/db";
-import { testDeps } from "../helpers/deps";
+import { SENT, testDeps } from "../helpers/deps";
 
 vi.mock("@/server/files/storage", async () => (await import("./shares-kit")).storageMock());
 vi.mock("@/server/files/zip", async () => (await import("./shares-kit")).zipMock());
@@ -132,6 +132,7 @@ describe("createShare", () => {
       let n = 0;
       deps.mailer.send = async () => {
         if (++n === 1) throw new Error("550 mailbox unavailable user@secret-host");
+        return SENT;
       };
       const { share, recipients } = await createShare(db, base({ recipients: ["a@example.it", "b@example.it"] }), "u1", deps);
       expect(share.id).toBeTruthy();

@@ -1,19 +1,49 @@
 import { getDb } from "@/db/client";
+import type { EmailLogKind, EmailTransport } from "@/domain/email-log";
+import { withEmailLog } from "./email-log";
 import { UserError } from "./errors";
 import { getMailer } from "./mailer";
 import { notify } from "./notify";
 import { placesClient, type PlacesClient } from "./places";
 import { sendPush } from "./push";
 
+/** What an email is about and what it is linked to, for the register (server/email-log.ts). */
+export type EmailMeta = {
+  kind: EmailLogKind;
+  customerId?: string | null;
+  jobId?: string | null;
+  serviceId?: string | null;
+  /** e.g. `renewal_reminder:<id>`, `share:<id>`, `status_event:<id>`. */
+  ref?: string | null;
+  /** null = sent automatically. */
+  byUserId?: string | null;
+  resendOfId?: string | null;
+};
+
+export type MailMessage = {
+  to: string;
+  bcc?: string;
+  subject: string;
+  text: string;
+  html?: string;
+  attachments?: { filename: string; content: Buffer }[];
+  /** Mandatory: every sender says what it sends. */
+  meta: EmailMeta;
+};
+
+export type SendResult = {
+  messageId: string | null;
+  accepted: string[];
+  rejected: string[];
+  transport: EmailTransport;
+  /** Row of the register, null when not recorded. */
+  logId: string | null;
+};
+
 export type Mailer = {
-  send(msg: {
-    to: string;
-    bcc?: string;
-    subject: string;
-    text: string;
-    html?: string;
-    attachments?: { filename: string; content: Buffer }[];
-  }): Promise<void>;
+  /** What `send` really does, recorded also when it fails. */
+  transport?: EmailTransport;
+  send(msg: MailMessage): Promise<SendResult>;
 };
 
 export type NotifyPayload = {
@@ -61,7 +91,8 @@ export function requirePublicBaseUrl(env: Record<string, string | undefined> = p
 
 /** Real dependencies. `notify` sends web-push + email to the team (never throws, see notify.ts). */
 export function getDeps(): Deps {
-  const mailer = getMailer();
+  // every transactional email of the CRM goes through the register
+  const mailer = withEmailLog(getMailer(), getDb, () => new Date());
   const baseUrl = publicBaseUrl();
   return {
     now: () => new Date(),

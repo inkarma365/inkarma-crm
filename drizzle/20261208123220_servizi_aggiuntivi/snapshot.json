@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "eea3cf74-a4a5-4afe-8b77-15eb85abcfba",
+  "id": "a80d1dab-6a51-4787-ad43-c61d89ff66b1",
   "prevIds": [
     "27a61afe-ee09-4a9f-bb77-760b68c7c539"
   ],
@@ -1142,7 +1142,7 @@
     },
     {
       "table": "email_log",
-      "name": "htmlTruncated",
+      "name": "truncated",
       "type": "integer",
       "notNull": true,
       "autoincrement": false,

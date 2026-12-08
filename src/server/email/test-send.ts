@@ -54,7 +54,13 @@ export async function sendTestEmail(
   const mail = previewEmail(db, input.key, deps.baseUrl, input.draft);
   takeTestSendSlot(input.user.id, deps.now());
   try {
-    await deps.mailer.send({ to, subject: `${TEST_PREFIX}${mail.subject}`, text: mail.text, html: mail.html });
+    await deps.mailer.send({
+      to,
+      subject: `${TEST_PREFIX}${mail.subject}`,
+      text: mail.text,
+      html: mail.html,
+      meta: { kind: "prova", byUserId: input.user.id },
+    });
   } catch (e) {
     console.error("[email-test]", e instanceof Error ? e.message : e);
     throw new UserError(e instanceof Error && e.message === SMTP_MISSING ? SMTP_MISSING : "Invio della prova non riuscito: riprova tra poco");
