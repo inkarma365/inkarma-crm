@@ -94,6 +94,17 @@ Specifica in [docs/api/DESIGN.md](docs/api/DESIGN.md), piano in [docs/api/PLAN.m
   download in streaming (quota `download_bytes`), upload raw fino a 9 MB (quota `upload_bytes` prima di scrivere), mai sovrascrittura
   (409; creazione esclusiva atomica nel driver locale con `link(2)`, `If-None-Match` su WebDAV). `DriveExistsError` tipizzato nei driver.
   `Content-Disposition` dei download con `filename*` (RFC 6266). Il driver locale non rifiuta più nomi che iniziano con `..`.
+- **Operazioni posta** (Task 10, `src/server/api/ops/mail.ts`, DTO in `src/server/api/dto/mail.ts`): `GET /mail/accounts` (solo le caselle
+  concesse all'account di servizio, con le cartelle), `GET /mail/messages` (conversazioni, cursore opaco), `GET /mail/messages/{id}`
+  (testo semplice, al massimo 10 messaggi per pagina, dal più recente; contesto cliente solo con `customers:read`, progetti con
+  `jobs:read`, domini con `domains:read`), `GET /mail/messages/{id}/attachments/{partId}` (≤ 25 MB, in streaming, quota `download_bytes`),
+  `POST /mail/messages/batch` (smistamento ≤ 100 id: letto, stella, archivia, sposta, spam, posticipa, correzione; mai cestino né
+  eliminazione; costo di un'unità per id nel rate limit), bozze `GET/POST /mail/drafts`, `GET/PATCH/DELETE /mail/drafts/{id}` (solo le
+  proprie, `If-Match`, solo prima dell'approvazione, ≤ 10 destinatari, niente BCC, quota `drafts`) e `POST /mail/drafts/generate`
+  (`mail:ai` + `mail:draft`, sincrona, timeout 120 s, quota `ai_tokens` controllata prima e scalata dopo con i token di `ai_run`).
+  L'agente non invia, non programma e non approva mai: le bozze entrano in «Da approvare» con `origin` = `api` (nuovo valore di
+  `DRAFT_ORIGINS`, nessuna migrazione: la colonna è testo senza vincolo), mostrate come «Proposta dall'agente»; `approveDraft`
+  resta solo per le persone (`assertPerson`). I contenuti di terzi stanno sotto `untrusted`. `writeDraft` accetta `origin`.
 
 ### Assistenza: ticket di supporto collegati alla casella di supporto (`/tickets`, `/assistenza`)
 
