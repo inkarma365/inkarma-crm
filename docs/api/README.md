@@ -404,6 +404,16 @@ non lo conferma.
   **riattivare** un servizio via API: spostare la data di scadenza o far rivivere un servizio cessato può far partire un'email al
   cliente senza nessuno in mezzo. **Cessare** un servizio non lo mette: ferma i promemoria da sé. I domini non hanno rinnovo o
   riattivazione via API: la data si sposta con la modifica, che mette già il segnalino.
+- **Anche i contatti del cliente contano.** Il promemoria va all'email che il cliente ha **al momento dell'invio**. Se un agente
+  con `customers:contact` crea un cliente con email o telefono, o cambia l'email o il telefono di un cliente esistente, il cliente
+  riceve il segnalino «contatti modificati dall'agente» (`contactChangedByServiceAt`). Finché c'è, **nessun promemoria parte per
+  nessun servizio o dominio di quel cliente**, anche se erano già confermati: altrimenti il giorno dopo il CRM scriverebbe
+  all'indirizzo piantato dall'agente senza approvazione. Nella scheda del cliente compare «Contatti modificati dall'agente:
+  promemoria e invii sospesi finché non confermi» con il pulsante **Conferma contatti** (solo persone, un account di servizio
+  non può). Il segnalino non scade: dopo i 7 giorni l'avviso nella pagina approvazioni sparisce, ma i promemoria restano sospesi
+  finché non confermi. Dopo la conferma anche l'avviso «contatto cambiato di recente» nelle approvazioni sparisce: è voluto.
+  Se correggi a mano l'email, il segnalino resta (la modifica di una persona non lo toglie): premi comunque «Conferma contatti».
+  Il cambio del solo nome o della ragione sociale non sospende nulla (rischio accettato).
 - Una modifica fatta da una persona nella schermata normale non lo toglie né lo mette: **toglie il segnalino solo «Conferma»**.
   È una scelta voluta: la persona che corregge un campo non ha per questo riletto tutto il resto di ciò che ha scritto l'agente.
 

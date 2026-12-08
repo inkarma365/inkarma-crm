@@ -36,8 +36,12 @@ const itemKey = ({ kind, id }: Pick<RenewalItem, "kind" | "id">) => `${kind}:${i
 const snapshotItems = (items: RenewalItem[]): ReminderRow["items"] =>
   items.map(({ kind, id, label, amountCents }) => ({ kind, id, label, amountCents }));
 
-/** A reminder is sent only when it is on and no agent-written text is waiting for a person's confirmation. */
-const reminderActive = (item: Pick<RenewalItem, "reminderEnabled" | "agentEdited">) => item.reminderEnabled && !item.agentEdited;
+/**
+ * A reminder is sent only when it is on and nothing an agent wrote is waiting for a person's confirmation:
+ * neither the item itself nor the customer's email or phone (the reminder goes to `customer.email`, read at send time).
+ */
+const reminderActive = (item: Pick<RenewalItem, "reminderEnabled" | "agentEdited" | "contactChanged">) =>
+  item.reminderEnabled && !item.agentEdited && !item.contactChanged;
 
 /** The stage (lead days) an item is in today, or null when no reminder is due for it yet / any more. */
 function currentStage(item: RenewalItem, settings: RenewalSettings, todayKey: string): number | null {

@@ -5,6 +5,8 @@ import { customer, job } from "@/db/schema";
 import { customerAddressSchema, formatAddress, isAddressEmpty, type AddressParts } from "@/domain/address";
 import { nationalDigits, phoneDigits } from "@/domain/phone";
 import { UserError } from "@/server/errors";
+import { assertPerson } from "@/server/mail/drafts";
+import type { MailUser } from "@/server/mail/access";
 
 export type Customer = typeof customer.$inferSelect;
 
@@ -150,6 +152,16 @@ export function updateCustomer(db: Db, id: string, input: CustomerInput, now: Da
     if (!row) throw new UserError("Cliente non trovato");
     return row;
   });
+}
+
+/**
+ * A person confirms the email and phone an agent set: renewal reminders and the approvals warning for this customer resume.
+ * Service accounts are refused. Editing the contact by hand does not clear the flag, only this does.
+ */
+export function confirmCustomerContact(db: Db, id: string, user: MailUser): void {
+  assertPerson(db, user);
+  if (!getCustomer(db, id)) throw new UserError("Cliente non trovato");
+  db.update(customer).set({ contactChangedByServiceAt: null }).where(eq(customer.id, id)).run();
 }
 
 /** The customer, or `null`. */

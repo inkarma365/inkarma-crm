@@ -35,6 +35,12 @@ Guida d'uso: [docs/api/README.md](docs/api/README.md). Specifica: [docs/api/DESI
   (`confirmServiceAgentEdit`, `confirmDomainAgentEdit`, solo persone). Badge nei Rinnovi, nella scheda cliente e nel dominio.
   Anche `renew` e `reactivate` dei servizi via API mettono il segnalino (`markServiceRenewed`, `reactivateService` con
   `byServiceAccount`); `cancel` no. Solo «Conferma» toglie il segnalino, non la modifica di una persona.
+- Promemoria e contatti del cliente: `RenewalItem.contactChanged` (da `customer.contactChangedByServiceAt`) sospende i promemoria
+  di tutti i servizi e domini del cliente, anche già confermati (`reminderActive` in `renewal-reminders.ts`, quindi
+  `currentStage`, `nextPlannedReminder` e `claimRetry`). Nuova azione solo-persone «Conferma contatti»
+  (`confirmCustomerContact` in `customers.ts`, `confirmCustomerContactAction`, avviso nella scheda cliente) che azzera il segnalino
+  e rivalida clienti, rinnovi e approvazioni. Il segnalino non veniva mai azzerato prima (l'avviso nelle approvazioni dura 7
+  giorni dalla data): ora lo azzera solo la conferma. Il cambio di nome o ragione sociale da parte dell'agente resta accettato.
 - Richieste `approved` rimaste in sospeso dopo un crash: oltre 15 minuti diventano `failed` con esito incerto, mai riprovate.
 - Notifica agli admin quando una chiave supera 20 rifiuti (401, 403, 429) in un'ora, al massimo una per chiave all'ora.
 - Gli header del handler non sovrascrivono quelli di sicurezza (restano solo ETag e Content-Disposition); `queryOf` ignora

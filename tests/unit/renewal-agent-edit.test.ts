@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { customer, domainName, renewalReminder, service, user } from "@/db/schema";
+import { confirmCustomerContact, updateCustomer } from "@/server/customers";
 import { createDomain, confirmDomainAgentEdit, updateDomain } from "@/server/domains";
 import { runRenewalReminders } from "@/server/renewal-reminders";
 import { cancelService, confirmServiceAgentEdit, createService, markServiceRenewed, reactivateService, updateService, type ServiceInput } from "@/server/services";
@@ -166,6 +167,54 @@ describe("agent date moves of domains", () => {
     expect(sent).toHaveLength(0);
     expect(reminders()).toHaveLength(0);
     confirmDomainAgentEdit(db, d.id, { id: "person", role: "user" });
+    expect((await run()).sent).toBe(1);
+  });
+});
+
+describe("an agent changing the customer's email suspends the reminders of confirmed items", () => {
+  const dom = { name: "esempio.it", customerId: "customer", expiresAtManual: dueDate, renewalPriceCents: 2_500 };
+  const plant = (db: ReturnType<typeof fixture>["db"]) =>
+    updateCustomer(db, "customer", { kind: "azienda", name: "Mario Rossi", companyName: "Rossi S.r.l.", email: "planted@evil.example" }, initialTime, { byServiceAccount: true });
+
+  it("a confirmed service and a confirmed domain send nothing while the contact flag is set", async () => {
+    const { db, input, run, sent, reminders } = fixture();
+    createService(db, "customer", input(), "person", initialTime);
+    createDomain(db, dom, "person", initialTime);
+    plant(db);
+    expect(db.select().from(customer).get()!.contactChangedByServiceAt).toEqual(initialTime);
+    expect(await run()).toEqual({ sent: 0, failed: 0, noEmail: 0 });
+    expect(sent).toHaveLength(0);
+    expect(reminders()).toHaveLength(0);
+  });
+
+  it("a person's confirm of the contacts resumes the reminders, to the confirmed address", async () => {
+    const { db, input, run, sent } = fixture();
+    createService(db, "customer", input(), "person", initialTime);
+    plant(db);
+    confirmCustomerContact(db, "customer", { id: "person", role: "user" });
+    expect(db.select().from(customer).get()!.contactChangedByServiceAt).toBeNull();
+    expect((await run()).sent).toBe(1);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("a service account cannot confirm the contacts", () => {
+    const { db } = fixture();
+    plant(db);
+    expect(() => confirmCustomerContact(db, "customer", { id: "bot", role: "user" })).toThrow();
+    expect(db.select().from(customer).get()!.contactChangedByServiceAt).not.toBeNull();
+  });
+
+  it("a person's own contact edit neither sets nor clears the flag", () => {
+    const { db } = fixture();
+    plant(db);
+    updateCustomer(db, "customer", { kind: "azienda", name: "Mario Rossi", companyName: "Rossi S.r.l.", email: "giusta@rossi.it" }, new Date("2026-12-03T08:00:00Z"));
+    expect(db.select().from(customer).get()!.contactChangedByServiceAt).toEqual(initialTime);
+  });
+
+  it("an agent changing only the name leaves the reminders alone (accepted)", async () => {
+    const { db, input, run } = fixture();
+    createService(db, "customer", input(), "person", initialTime);
+    updateCustomer(db, "customer", { kind: "azienda", name: "Altro Nome", companyName: "Rossi S.r.l.", email: "cliente@example.com" }, initialTime, { byServiceAccount: true });
     expect((await run()).sent).toBe(1);
   });
 });

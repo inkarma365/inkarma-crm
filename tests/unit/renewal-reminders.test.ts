@@ -39,6 +39,7 @@ function item(overrides: Partial<RenewalItem> = {}): RenewalItem {
     serviceKind: "hosting",
     reminderEnabled: true,
     agentEdited: false,
+    contactChanged: false,
     autoRenew: true,
     ...overrides,
   };

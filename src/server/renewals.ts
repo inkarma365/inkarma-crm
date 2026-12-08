@@ -28,6 +28,8 @@ export type RenewalItem = {
   reminderEnabled: boolean;
   /** An agent (external API) wrote it and no person has confirmed it yet: no reminder email goes out. */
   agentEdited: boolean;
+  /** An agent changed the customer's email or phone and no person has confirmed it: the reminder would go to an unchecked address. */
+  contactChanged: boolean;
   autoRenew: boolean;
 };
 
@@ -68,6 +70,7 @@ export function listRenewals(db: Db, f: RenewalFilter = {}): RenewalItem[] {
       serviceKind: null,
       reminderEnabled: d.reminderEnabled,
       agentEdited: d.agentEditedAt !== null,
+      contactChanged: c.contactChangedByServiceAt !== null,
       autoRenew: true,
     });
   }
@@ -94,6 +97,7 @@ export function listRenewals(db: Db, f: RenewalFilter = {}): RenewalItem[] {
       serviceKind: s.kind,
       reminderEnabled: s.reminderEnabled,
       agentEdited: s.agentEditedAt !== null,
+      contactChanged: c.contactChangedByServiceAt !== null,
       autoRenew: s.autoRenew,
     });
   }
