@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gt, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, like, lt, lte, or, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { API_AUDIT_AGG_KINDS, apiAction, apiAudit, apiAuditAgg, apiIdempotency, apiKey, user } from "@/db/schema";
 import type { NotifyPayload } from "@/server/deps";
@@ -57,15 +57,19 @@ export type AggKind = (typeof API_AUDIT_AGG_KINDS)[number];
 /** `key:<apiKeyId>` or `ip:<address>`. */
 export type AggSubject = `key:${string}` | `ip:${string}`;
 
-type AggState = { counts: Map<string, { minute: number; kind: AggKind; subject: string; count: number }> };
+type AggState = {
+  counts: Map<string, { minute: number; kind: AggKind; subject: string; count: number }>;
+  /** `apiKey.id` → when its last anomaly notification went out (one per key per hour; single process, so memory is enough). */
+  anomalyNotified: Map<string, number>;
+};
 const g = globalThis as { __apiAudit?: AggState };
 function agg(): AggState {
-  return (g.__apiAudit ??= { counts: new Map() });
+  return (g.__apiAudit ??= { counts: new Map(), anomalyNotified: new Map() });
 }
 
-/** Drops pending aggregates without writing them (tests). */
+/** Drops pending aggregates and the anomaly memory without writing them (tests). */
 export function resetAuditAggregates(): void {
-  g.__apiAudit = { counts: new Map() };
+  g.__apiAudit = { counts: new Map(), anomalyNotified: new Map() };
 }
 
 /** Counts one failure in memory; `flushAggregates` writes the minute's totals. */
@@ -101,7 +105,97 @@ export function flushAggregates(db: Db): number {
 
 // ── retention ───────────────────────────────────────────────────────────────────────────────
 
-export type CleanupResult = { audit: number; agg: number; idempotency: number; actionsExpired: number; keyWarnings: number };
+export type CleanupResult = {
+  audit: number;
+  agg: number;
+  idempotency: number;
+  actionsExpired: number;
+  actionsInterrupted: number;
+  keyWarnings: number;
+};
+
+/** An approved request still not finished after this long lost its process (crash, restart) mid-way. */
+export const INTERRUPTED_ACTION_AFTER_MS = 15 * MINUTE_MS;
+export const INTERRUPTED_ACTION_ERROR =
+  "Esecuzione interrotta: l'esito è incerto. Controlla se il messaggio è partito prima di riprovare";
+
+/**
+ * `approved` is the short state between the person's click and the end of the send. A row stuck in
+ * it for 15 minutes was cut by a crash or restart: it becomes `failed` with a fixed message, and is
+ * never retried automatically (the email may or may not have left; a person checks).
+ */
+export function failInterruptedActions(db: Db, now: Date): number {
+  return Number(
+    db
+      .update(apiAction)
+      .set({ status: "failed", error: INTERRUPTED_ACTION_ERROR })
+      .where(and(eq(apiAction.status, "approved"), lt(apiAction.decidedAt, new Date(now.getTime() - INTERRUPTED_ACTION_AFTER_MS))))
+      .run().changes,
+  );
+}
+
+// ── grouped anomaly notifications (spec §3) ─────────────────────────────────────────────────
+
+/** More than this many 401 + 403 + 429 on one key in the last hour is an anomaly worth telling the admins. The spec gives no number. */
+export const ANOMALY_THRESHOLD = 20;
+export const ANOMALY_WINDOW_MS = 60 * MINUTE_MS;
+
+const adminIds = (db: Db): string[] =>
+  db
+    .select({ id: user.id })
+    .from(user)
+    .where(and(eq(user.role, "admin"), eq(user.isService, false), or(isNull(user.banned), eq(user.banned, false))))
+    .all()
+    .map((a) => a.id);
+
+/**
+ * Sums the failures (auth_fail, forbidden, rate_limited) of each `key:<id>` over the last hour from
+ * the written aggregates; above `ANOMALY_THRESHOLD` the admins (never service accounts) get one
+ * notification, at most one per key per hour. Fixed wording: nothing from a request ends up in it.
+ */
+export async function notifyAnomalies(db: Db, now: Date, deps: { notify: (p: NotifyPayload) => Promise<void> }): Promise<number> {
+  const since = new Date(now.getTime() - ANOMALY_WINDOW_MS);
+  const total = sql<number>`sum(${apiAuditAgg.count})`;
+  const hot = db
+    .select({ subject: apiAuditAgg.subject, total })
+    .from(apiAuditAgg)
+    .where(and(like(apiAuditAgg.subject, "key:%"), inArray(apiAuditAgg.kind, [...API_AUDIT_AGG_KINDS]), gt(apiAuditAgg.bucketMinute, since)))
+    .groupBy(apiAuditAgg.subject)
+    .having(sql`${total} > ${ANOMALY_THRESHOLD}`)
+    .all();
+  const memory = agg().anomalyNotified;
+  let sent = 0;
+  for (const { subject } of hot) {
+    const keyId = subject.slice("key:".length);
+    const last = memory.get(keyId);
+    if (last !== undefined && now.getTime() - last < ANOMALY_WINDOW_MS) continue;
+    const k = db.select({ name: apiKey.name }).from(apiKey).where(eq(apiKey.id, keyId)).get();
+    if (!k) continue;
+    const userIds = adminIds(db);
+    if (userIds.length === 0) continue;
+    memory.set(keyId, now.getTime());
+    sent++;
+    try {
+      await deps.notify({
+        userIds,
+        title: "Molti errori sulla chiave API",
+        body: `La chiave «${k.name}» ha avuto più di ${ANOMALY_THRESHOLD} richieste rifiutate nell'ultima ora (401, 403 o 429): controlla il registro.`,
+        url: "/impostazioni/api",
+        tag: `api-anomaly-${keyId}`,
+      });
+    } catch (e) {
+      console.error("[api] anomaly notification not sent", e instanceof Error ? e.message : e);
+    }
+  }
+  return sent;
+}
+
+/** The minute step of the worker: write the aggregates, close interrupted approvals, report bursts of failures. */
+export async function minuteTick(db: Db, now: Date, deps: { notify: (p: NotifyPayload) => Promise<void> }): Promise<void> {
+  flushAggregates(db);
+  failInterruptedActions(db, now);
+  await notifyAnomalies(db, now, deps);
+}
 
 /**
  * Daily housekeeping (docs/api/DESIGN.md §10): retention of `api_audit` (90 days), `api_audit_agg`
@@ -121,8 +215,9 @@ export async function cleanupApi(db: Db, now: Date, deps?: { notify: (p: NotifyP
       .where(and(eq(apiAction.status, "pending"), lt(apiAction.createdAt, ago(ACTION_EXPIRY_DAYS))))
       .run().changes,
   );
+  const actionsInterrupted = failInterruptedActions(db, now);
   const keyWarnings = deps ? await warnExpiringKeys(db, now, deps) : 0;
-  return { audit, agg: aggN, idempotency: idem, actionsExpired, keyWarnings };
+  return { audit, agg: aggN, idempotency: idem, actionsExpired, actionsInterrupted, keyWarnings };
 }
 
 async function warnExpiringKeys(db: Db, now: Date, deps: { notify: (p: NotifyPayload) => Promise<void> }): Promise<number> {
@@ -133,12 +228,7 @@ async function warnExpiringKeys(db: Db, now: Date, deps: { notify: (p: NotifyPay
     .where(and(isNull(apiKey.revokedAt), isNull(apiKey.expiryWarnedAt), gt(apiKey.expiresAt, now), lte(apiKey.expiresAt, soon)))
     .all();
   if (due.length === 0) return 0;
-  const admins = db
-    .select({ id: user.id })
-    .from(user)
-    .where(and(eq(user.role, "admin"), eq(user.isService, false), or(isNull(user.banned), eq(user.banned, false))))
-    .all()
-    .map((a) => a.id);
+  const admins = adminIds(db);
   let warned = 0;
   for (const k of due) {
     // taken first, atomically: two processes never warn twice

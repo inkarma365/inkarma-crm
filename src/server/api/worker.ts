@@ -1,14 +1,16 @@
 /**
  * Background work of the external API (docs/api/DESIGN.md §10), started once per process from
  * `src/instrumentation.ts` (`API_WORKER=off` starts nothing):
- * - every minute: writes the in-memory failure aggregates (401/429/403) to `api_audit_agg`;
+ * - every minute: writes the in-memory failure aggregates (401/429/403) to `api_audit_agg`, closes
+ *   approvals stuck in `approved` for over 15 minutes as `failed`, and tells the admins about a key
+ *   with a burst of failures (at most one notification per key per hour);
  * - every day (first run a minute after start): retention of the audit tables, expiry of stale
  *   approval requests, warning to the admins about keys that expire within 7 days.
  * Errors are logged without request data. SERVER ONLY.
  */
 import type { Db } from "@/db/client";
 import type { Deps } from "@/server/deps";
-import { cleanupApi, flushAggregates } from "./audit";
+import { cleanupApi, minuteTick } from "./audit";
 
 export const API_FLUSH_MS = 60_000;
 export const API_CLEANUP_MS = 24 * 60 * 60_000;
@@ -26,11 +28,17 @@ export function startApiWorker(getDb: () => Db, getDeps: () => Deps): () => void
   const g = globalThis as ApiWorkerGlobal;
   if (g.__crmApiWorker) return g.__crmApiWorker.stop;
 
-  const flush = () => {
+  let flushing = false;
+  const flush = async () => {
+    if (flushing) return;
+    flushing = true;
     try {
-      flushAggregates(getDb());
+      const deps = getDeps();
+      await minuteTick(getDb(), deps.now(), deps);
     } catch (e) {
       logFailure("aggregati", e);
+    } finally {
+      flushing = false;
     }
   };
   let cleaning = false;
@@ -47,7 +55,7 @@ export function startApiWorker(getDb: () => Db, getDeps: () => Deps): () => void
     }
   };
 
-  const flushTimer = setInterval(flush, API_FLUSH_MS).unref();
+  const flushTimer = setInterval(() => void flush(), API_FLUSH_MS).unref();
   let cleanupTimer: ReturnType<typeof setInterval> | undefined;
   const warmup = setTimeout(() => {
     cleanupTimer = setInterval(() => void cleanup(), API_CLEANUP_MS).unref();
