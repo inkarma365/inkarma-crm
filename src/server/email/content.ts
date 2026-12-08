@@ -120,12 +120,17 @@ export function shareEmail(i: ShareEmailParts): EmailParts {
 }
 
 /** Renewal reminder: no button, the agency contacts are in the footer. */
-export function renewalEmail(tpl: Pick<RenewalSettings, "subject" | "body">, vars: Record<string, string>): EmailParts {
+export function renewalEmail(
+  tpl: Pick<RenewalSettings, "subject" | "body">,
+  vars: Record<string, string>,
+  { overdue = false } = {},
+): EmailParts {
   return {
     subject: oneLine(renderTemplate(tpl.subject, vars)),
     content: {
-      preheader: `Servizi in scadenza il ${vars.scadenza}`,
-      body: renderTemplate(tpl.body, vars),
+      preheader: overdue ? `Servizi scaduti il ${vars.scadenza}` : `Servizi in scadenza il ${vars.scadenza}`,
+      // an empty {{pagamento}} must not leave a hole in the text
+      body: renderTemplate(tpl.body, vars).replace(/\n{3,}/g, "\n\n"),
     },
   };
 }

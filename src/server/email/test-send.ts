@@ -74,7 +74,7 @@ export async function sendTestEmail(
   const attachments = logoAttachments(brandWithLogo(db, getSettings(db)));
   takeTestSendSlot(input.user.id, deps.now());
   try {
-    await deps.mailer.send({ to, subject: `${tFor(notifyEmail, locale)("testPrefix")}${mail.subject}`, text: mail.text, html: mail.html, ...(attachments.length ? { attachments } : {}) });
+    await deps.mailer.send({ to, subject: `${tFor(notifyEmail, locale)("testPrefix")}${mail.subject}`, text: mail.text, html: mail.html, meta: { kind: "prova", byUserId: input.user.id }, ...(attachments.length ? { attachments } : {}) });
   } catch (e) {
     console.error("[email-test]", e instanceof Error ? e.message : e);
     throw userError(notifyErrors, e instanceof Error && e.message === SMTP_MISSING ? "email.smtpMissing" : "email.testFailed");

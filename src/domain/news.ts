@@ -27,6 +27,19 @@ export type NewsRelease = {
 /** Newest first. */
 export const NEWS: readonly NewsRelease[] = [
   {
+    n: 14,
+    date: "2026-12-08",
+    title: "Servizi aggiuntivi, pagamenti e solleciti",
+    items: [
+      { title: "Servizi aggiuntivi", text: "Nella scheda del cliente, dal menu di un servizio scegli «Aggiungi servizio aggiuntivo»: per esempio lo spazio in più di un hosting. Compare sotto il servizio principale, e con «Allinea alla scadenza del principale» scadono lo stesso giorno." },
+      { title: "Registra rinnovo", text: "Il pulsante «Rinnovato» ora si chiama «Registra rinnovo»: indichi importo, metodo di pagamento e se è già stato pagato. Quello che resta da pagare è nella pagina «Rinnovi», alla voce «Da incassare», con il pulsante «Segna pagato»." },
+      { title: "Stato di ogni servizio", text: "Accanto a ogni servizio vedi subito se è attivo, in scadenza, scaduto o da incassare, e come paga il cliente." },
+      { title: "Avvisi su misura e solleciti", text: "Per ogni servizio puoi scegliere quanti giorni prima avvisare il cliente. Si possono anche accendere i solleciti: se un servizio scade e non viene registrato il rinnovo, il cliente riceve da solo un promemoria di pagamento." },
+      { title: "I solleciti vanno accesi", text: "All'inizio sono spenti. Li accendi in Impostazioni, alla voce «Rinnovi e avvisi»: riguardano solo i servizi che scadono da quel giorno in poi. Nella stessa pagina scegli quando inviarli, ne scrivi il testo e inserisci le istruzioni di pagamento (per esempio l'IBAN) che compaiono nelle email.", adminOnly: true },
+      { title: "Email inviate", text: "La nuova pagina «Email inviate» elenca le email automatiche del CRM: a chi sono andate, quando e se sono partite. Quelle non riuscite, senza allegati, si possono reinviare. Il testo di ogni email resta leggibile per 90 giorni. Le trovi anche nella scheda del cliente.", adminOnly: true },
+    ],
+  },
+  {
     n: 13,
     date: "2026-12-08",
     title: "Il CRM parla anche croato",

@@ -260,8 +260,8 @@ describe("outbox mailer", () => {
   it("writes one JSON file per message without attachment bytes", async () => {
     const dir = path.join(dataDir, "outbox-test");
     const m = outboxMailer(dir);
-    await m.send({ to: "a@b.it", subject: "S", text: "T", attachments: [{ filename: "r.pdf", content: Buffer.from("PDF") }] });
-    await m.send({ to: "c@d.it", subject: "S2", text: "T2" });
+    await m.send({ to: "a@b.it", subject: "S", text: "T", attachments: [{ filename: "r.pdf", content: Buffer.from("PDF") }], meta: { kind: "altro" } });
+    await m.send({ to: "c@d.it", subject: "S2", text: "T2", meta: { kind: "altro" } });
     const { readdirSync } = await import("node:fs");
     const files = readdirSync(dir).filter((f) => f.endsWith(".json"));
     expect(files).toHaveLength(2);
@@ -272,7 +272,7 @@ describe("outbox mailer", () => {
 });
 
 describe("mailer configuration", () => {
-  const msg = { to: "a@b.it", subject: "S", text: "T" };
+  const msg = { to: "a@b.it", subject: "S", text: "T", meta: { kind: "altro" as const } };
 
   it("production without SMTP_HOST fails every send (→ emailStatus errore), with a warning", async () => {
     const m = mailerFromEnv({ NODE_ENV: "production" });

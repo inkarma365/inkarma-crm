@@ -8,6 +8,7 @@ import { AddressSummary } from "@/components/address/address-summary";
 import { CustomerDocumentsCard } from "@/components/customer/documents-card";
 import { CustomerDomainsCard } from "@/components/customer/domains-card";
 import { CustomerEditDialog } from "@/components/customer/customer-edit-dialog";
+import { CustomerEmailsCard } from "@/components/customer/emails-card";
 import { CustomerRemindersCard } from "@/components/customer/reminders-card";
 import { CustomerServicesCard } from "@/components/customer/services-card";
 import { CustomerTicketsCard } from "@/components/customer/tickets-card";
@@ -39,7 +40,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 /** Customer card: contact data and every project in both work lines. */
 export default async function ClientePage({ params }: { params: Promise<{ id: string }> }) {
-  await requireUser();
+  const user = await requireUser();
   const t = await getT(customersPages);
   const tAddress = await getT(customersAddress);
   const fmt = await getFormat();
@@ -110,6 +111,7 @@ export default async function ClientePage({ params }: { params: Promise<{ id: st
       <CustomerDomainsCard customerId={c.id} />
       <CustomerServicesCard customerId={c.id} />
       <CustomerRemindersCard customerId={c.id} />
+      {user.role === "admin" && <CustomerEmailsCard customerId={c.id} />}
       <CustomerDocumentsCard customerId={c.id} />
       <CustomerTicketsCard customerId={c.id} />
 

@@ -250,6 +250,13 @@ export async function changeStatus(db: Db, rawInput: ChangeStatusInput, deps: De
         to: email,
         ...mail,
         brand: brandWithLogo(db, settings),
+        meta: {
+          kind: input.to === "proposta_inviata" ? "preventivo" : "stato_progetto",
+          customerId: ctx.customer.id,
+          jobId: input.jobId,
+          ref: `status_event:${event.id}`,
+          byUserId: input.byUserId,
+        },
         ...(attachments.length ? { attachments } : {}),
       });
       sent = "inviata";

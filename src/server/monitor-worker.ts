@@ -3,6 +3,7 @@ import type { Db } from "@/db/client";
 import { domainCheck, domainName } from "@/db/schema";
 import type { Deps } from "@/server/deps";
 import { refreshDueWhois } from "@/server/domain-lookup";
+import { sweepEmailLog } from "@/server/email-log";
 import { runShareMaintenance } from "@/server/files/shares";
 import { runGoogleCalendarSync } from "@/server/google-calendar/sync";
 import { purgeOldHealthChecks, runHealthTick } from "@/server/health";
@@ -68,6 +69,7 @@ export function startMonitorWorker(getDb: () => Db, getDeps: () => Deps): () => 
         purgeOldChecks(db, deps.now());
         purgeOldHealthChecks(db, deps.now());
         purgeOldQuoteViews(db, deps.now()); // raw quote-link visits, 12 months
+        sweepEmailLog(db, deps.now());
       },
     },
   ];

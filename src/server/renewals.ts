@@ -1,4 +1,5 @@
 import { and, eq, isNull } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import type { Db } from "@/db/client";
 import { customer, domainName, service, type BillingPeriod, type RenewalItemKind, type ServiceKind } from "@/db/schema";
 import { effectiveExpiryKey } from "@/domain/domain-expiry";
@@ -6,6 +7,7 @@ import { displayDomainName } from "@/domain/domain-name";
 import storedMessages from "@/i18n/messages/server-stored";
 import type { Locale } from "@/i18n/locales";
 import { tFor } from "@/i18n/translate";
+import type { PaymentMethod } from "@/domain/payment";
 
 /**
  * Something a customer must pay to renew: a managed domain (expiry from WHOIS / manual date) or an
@@ -30,6 +32,12 @@ export type RenewalItem = {
   serviceKind: ServiceKind | null;
   reminderEnabled: boolean;
   autoRenew: boolean;
+  /** Services only: own notice days (null = the global settings). */
+  reminderDays: number[] | null;
+  paymentMethod: PaymentMethod | null;
+  /** Add-on services: the main service. */
+  parentServiceId: string | null;
+  parentDescription: string | null;
 };
 
 export type RenewalFilter = {
@@ -71,17 +79,23 @@ export function listRenewals(db: Db, f: RenewalFilter = {}): RenewalItem[] {
       serviceKind: null,
       reminderEnabled: d.reminderEnabled,
       autoRenew: true,
+      reminderDays: null,
+      paymentMethod: null,
+      parentServiceId: null,
+      parentDescription: null,
     });
   }
 
+  const parent = alias(service, "parent");
   const services = db
-    .select({ s: service, c: customer, domain: domainName.name })
+    .select({ s: service, c: customer, domain: domainName.name, parent: parent.description })
     .from(service)
     .innerJoin(customer, eq(customer.id, service.customerId))
     .leftJoin(domainName, eq(domainName.id, service.domainId))
+    .leftJoin(parent, eq(parent.id, service.parentServiceId))
     .where(and(isNull(service.cancelledAt), f.customerId ? eq(service.customerId, f.customerId) : undefined))
     .all();
-  for (const { s, c, domain } of services) {
+  for (const { s, c, domain, parent: parentDescription } of services) {
     if (!inRange(s.nextRenewalAt)) continue;
     out.push({
       kind: "servizio",
@@ -96,6 +110,10 @@ export function listRenewals(db: Db, f: RenewalFilter = {}): RenewalItem[] {
       serviceKind: s.kind,
       reminderEnabled: s.reminderEnabled,
       autoRenew: s.autoRenew,
+      reminderDays: s.reminderDays,
+      paymentMethod: s.paymentMethod,
+      parentServiceId: s.parentServiceId,
+      parentDescription,
     });
   }
 

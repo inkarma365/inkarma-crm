@@ -13,6 +13,57 @@ Regole:
 
 ## Non ancora pubblicato
 
+### Servizi aggiuntivi, pagamenti, solleciti e registro email
+
+Progetto: [docs/servizi-aggiuntivi/design.md](docs/servizi-aggiuntivi/design.md).
+Commit: `938fe82` schema, `9fd2ed5` registro email, `228b27a` aggiuntivi e pagamenti, `4287884` avvisi e solleciti, `596dff1` correzioni dopo la revisione.
+Migrazione: `drizzle/20261208130859_servizi_aggiuntivi` (nuova tabella `email_log`; `service` + `parentServiceId`,
+`paymentMethod`, `reminderDays`, `renewalAnchorDay`; `renewal_log` + `paymentStatus`, `paymentMethod`, `paidAt`, `paidById`, `paymentNote`).
+
+**Cosa e dove**
+
+- Un servizio aggiuntivo è un `service` con `parentServiceId` (un solo livello, stesso cliente: `checkParent` in
+  `src/server/services.ts`). Stato mostrato: `serviceState` (`src/domain/service-state.ts`).
+- «Rinnovato» è diventato «Registra rinnovo» (importo, metodo, pagato / da incassare), anche per i domini gestiti.
+  `/rinnovi` ha la sezione «Da incassare» con «Segna pagato».
+- Preavvisi per singolo servizio; solleciti dopo la scadenza per i soli servizi (`renewal_reminder.leadDays` negativo;
+  `currentStage` in `src/server/renewal-reminders.ts`); `{{pagamento}}` con le istruzioni di `settings.payments`.
+- Registro delle email automatiche: `withEmailLog` (`src/server/email-log.ts`) avvolge il mailer in `getDeps()`;
+  pagina `/email` e riquadro «Ultime email» nella scheda cliente, solo amministratori; il monitor worker cancella le
+  righe oltre 365 giorni, ne svuota testo e html oltre 90 e marca «sconosciuta» quelle ferme «in invio» da più
+  di un'ora (se l'invio poi finisce, l'esito vero la sovrascrive). La Posta non c'entra.
+- Un destinatario `to` rifiutato dal server è un errore (`recipientRefused`), anche se la copia nascosta è partita:
+  vale per il registro e per il promemoria, che resta riprovabile.
+
+**Trappole**
+
+- **I solleciti sono spenti finché un amministratore non li accende** (Impostazioni › Rinnovi e avvisi). Riguardano
+  solo i servizi che scadono dal giorno dell'accensione (`settings.renewals.overdueFrom`, scritto da
+  `saveRenewalsForm`, mai dal client); spegnendo e riaccendendo la data riparte da quel giorno, quindi chi era scaduto
+  prima non ne riceve più. Con `overdueFrom` vuoto non parte nulla, anche se `overdueEnabled` è vero.
+- Un testo di promemoria già personalizzato e salvato non acquista da solo `{{pagamento}}`: va inserito a mano (l'editor ora lo segnala e ha il pulsante per inserirlo).
+- `mailer.send` ora richiede `meta` (tipo e collegamenti): una chiamata nuova senza `meta` non compila, di proposito.
+  Il registro non blocca mai un invio.
+- Il registro conserva per 90 giorni il testo delle email, compresi i link personali (file, firma, stato progetto).
+  Chi accede al database o ai backup li legge. Dopo restano solo oggetto, destinatari ed esito, e non si reinvia.
+- Ogni riga si reinvia una volta sola (`email_log.resentAt`, presa in modo atomico): se anche il nuovo tentativo
+  fallisce, si reinvia quello.
+- I timeout SMTP (`SMTP_TIMEOUTS`) sono di inattività, non un tetto sull'intero invio: restano molto sotto l'ora
+  dopo la quale il registro considera interrotto un invio.
+- Un promemoria con il cliente rifiutato viene riprovato fino a 3 volte: la copia nascosta aziendale arriva ogni volta.
+- Reinviare dal registro non aggiorna l'esito mostrato sul progetto o sulla condivisione di file.
+- «Registra rinnovo» su un dominio scrive la scadenza manuale (+1 anno): usarlo solo se il rinnovo presso il registrar
+  è già fatto, altrimenti il CRM smette di segnalare quella scadenza.
+- `service.renewalAnchorDay` è il giorno del mese che i rinnovi mantengono (31 gen → 28 feb → 31 mar), scritto dal
+  server quando la scadenza viene scelta a mano; un aggiuntivo allineato prende quello del principale. È vuoto sulle
+  righe esistenti: lì `nextRenewalKey` usa la data di inizio solo se la scadenza corrente segue ancora quella serie.
+  Rispetto alla versione pubblicata, una scadenza corretta a mano non torna più al giorno di inizio.
+- La cartella della migrazione è stata rigenerata sul ramo: un database locale che aveva applicato la precedente va
+  ricreato.
+- **Merge:** se nel frattempo entrano altre migrazioni, dopo il rebase eliminare la cartella di questa migrazione e
+  rigenerarla con `npm run db:generate -- --name servizi_aggiuntivi` (non fondere gli snapshot a mano), poi `tsc`.
+
+
 ### Croato come seconda lingua
 
 Ogni account vede il CRM in italiano o in croato (Novità n. 13). Piano in [docs/i18n/PIANO.md](docs/i18n/PIANO.md),
@@ -412,7 +463,6 @@ Parte backend:
     sovrascritta dal CRM;
   - una disconnessione durante una sincronizzazione in corso può lasciare righe orfane in `google_event_link` (raro e
     innocuo).
-
 ### Logo e favicon ufficiali inKarma
 
 - Logo e favicon ora sono il marchio ufficiale inKarma (`assets/brand/mark.svg`, copia UI in `public/icons/mark.svg`, pubblica): sidebar, barra mobile, `/login`, `/health`, favicon SVG + `favicon.ico`, icone PWA, badge e splash rigenerati da `scripts/render-icons.mjs`. Colori, font e testi invariati.

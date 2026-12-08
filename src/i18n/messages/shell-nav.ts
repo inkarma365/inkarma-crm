@@ -15,6 +15,8 @@ export default defineMessages(
       renewals: "Rinnovi",
       files: "File e trasferimenti",
       filesShort: "File",
+      emailLog: "Email inviate",
+      emailLogShort: "Email",
       settings: "Impostazioni",
     },
     aria: {
@@ -76,6 +78,8 @@ export default defineMessages(
       renewals: "Obnove",
       files: "Datoteke i prijenosi",
       filesShort: "Datoteke",
+      emailLog: "Poslane e-poruke",
+      emailLogShort: "E-pošta",
       settings: "Postavke",
     },
     aria: {

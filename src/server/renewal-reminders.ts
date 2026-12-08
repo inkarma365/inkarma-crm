@@ -1,14 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, gte, lt, lte, sql } from "drizzle-orm";
+import { and, eq, gte, lt, lte, or, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { renewalReminder } from "@/db/schema";
-import { daysUntil, effectiveLeadDays } from "@/domain/billing-period";
+import { daysUntil } from "@/domain/billing-period";
 import type { RenewalSettings, Settings } from "@/domain/defaults";
+import { paymentInstructionsText, type PaymentMethod } from "@/domain/payment";
+import { REMINDER_DAYS_LIMITS } from "@/domain/reminder-days";
 import { addDaysKey, romeDateKey, romeParts } from "@/domain/rome-time";
+import { serviceLeadDays } from "@/domain/service-state";
 import { formatEuro } from "@/lib/format";
 import type { Deps } from "@/server/deps";
 import { brandWithLogo } from "@/server/email/brand";
 import { renewalEmail } from "@/server/email/content";
+import { recipientRefused } from "@/server/email-log";
 import { sendCustomerEmail } from "@/server/email/send";
 import { userError } from "@/server/errors";
 import fileMessages from "@/i18n/messages/server-files";
@@ -26,22 +30,43 @@ const MAX_ATTEMPTS = 3;
 const HOUR_MS = 60 * 60 * 1000;
 const INTERRUPTED = "Invio interrotto: verifica se l'email è partita prima di reinviarla";
 const SEND_FAILED = "Invio del promemoria non riuscito";
+const REFUSED = "Il server ha rifiutato l'indirizzo del cliente";
 
 const groupKey = ({ customerId, dueDate, leadDays }: ReminderGroupKey) =>
   JSON.stringify([customerId, dueDate, leadDays]);
 
 const itemKey = ({ kind, id }: Pick<RenewalItem, "kind" | "id">) => `${kind}:${id}`;
 
-const snapshotItems = (items: RenewalItem[]): ReminderRow["items"] =>
-  items.map(({ kind, id, label, amountCents }) => ({ kind, id, label, amountCents }));
+/** The line of an item in the email and in the reminder history: add-ons name their main service. */
+const emailLabel = ({ label, parentDescription }: Pick<RenewalItem, "label" | "parentDescription">) =>
+  parentDescription ? `${label} (aggiuntivo di: ${parentDescription})` : label;
 
-/** The stage (lead days) an item is in today, or null when no reminder is due for it yet / any more. */
-function currentStage(item: RenewalItem, settings: RenewalSettings, todayKey: string): number | null {
+const snapshotItems = (items: RenewalItem[]): ReminderRow["items"] =>
+  items.map((item) => ({ kind: item.kind, id: item.id, label: emailLabel(item), amountCents: item.amountCents }));
+
+/** After the last sollecito stage plus this many days, an expired service gets nothing more. */
+const OVERDUE_GRACE_DAYS = 30;
+
+/** How many days past its due date a service can still receive a sollecito (0 when turned off). */
+export function overdueWindowDays(settings: Pick<RenewalSettings, "overdueEnabled" | "overdueDays">): number {
+  return settings.overdueEnabled && settings.overdueDays.length ? Math.max(...settings.overdueDays) + OVERDUE_GRACE_DAYS : 0;
+}
+
+/**
+ * The stage an item is in today, or null when nothing is due for it yet / any more. Positive or 0:
+ * days of notice before the due date. Negative (services only): sollecito, days after it.
+ */
+export function currentStage(item: RenewalItem, settings: RenewalSettings, todayKey: string): number | null {
   const days = daysUntil(todayKey, item.dueDate);
-  if (!item.reminderEnabled || days < 0) return null;
-  const stages = item.kind === "dominio"
-    ? settings.leadDays
-    : settings.leadDays.map((stage) => effectiveLeadDays(stage, item.period, settings.shortPeriodLeadDays));
+  if (!item.reminderEnabled) return null;
+  if (days < 0) {
+    if (item.kind !== "servizio" || -days > overdueWindowDays(settings)) return null;
+    // only expiries from the day the solleciti were switched on
+    if (!settings.overdueFrom || item.dueDate < settings.overdueFrom) return null;
+    const passed = settings.overdueDays.filter((stage) => stage <= -days);
+    return passed.length ? -Math.max(...passed) : null;
+  }
+  const stages = item.kind === "dominio" ? settings.leadDays : serviceLeadDays(item, settings);
   const leadDays = Math.min(...stages.filter((stage) => stage >= days));
   return Number.isFinite(leadDays) ? leadDays : null;
 }
@@ -97,7 +122,7 @@ export function nextPlannedReminder(
 
     const retryAt = (row.sentAt ?? row.createdAt).getTime() + HOUR_MS;
     const date = romeDateKey(new Date(Math.max(now.getTime(), retryAt)));
-    if (date > row.dueDate) continue;
+    if (row.leadDays >= 0 && date > row.dueDate) continue;
     const active = matchingItems(items, row).filter((item) => item.reminderEnabled);
     if (active.length) retryByDay.set(date, [...(retryByDay.get(date) ?? []), ...active]);
   }
@@ -117,23 +142,45 @@ type TemplateItem = Pick<RenewalItem, "label" | "amountCents">;
 
 export function reminderTemplateVars(
   items: readonly TemplateItem[],
-  context: { customerLabel: string; company: string; todayKey: string; dueDate: string },
+  context: {
+    customerLabel: string;
+    company: string;
+    todayKey: string;
+    dueDate: string;
+    /** Sollecito: {{giorni}} counts the days since the due date. */
+    overdue?: boolean;
+    /** Text of {{pagamento}} (see paymentInstructionsText). */
+    payment?: string;
+  },
 ): Record<string, string> {
   const amounts = items.flatMap((item) => item.amountCents === null ? [] : [item.amountCents]);
+  const days = daysUntil(context.todayKey, context.dueDate);
   return {
     cliente: context.customerLabel,
     azienda: context.company,
     scadenza: context.dueDate.split("-").reverse().join("/"),
-    giorni: String(Math.max(0, daysUntil(context.todayKey, context.dueDate))),
+    giorni: String(Math.max(0, context.overdue ? -days : days)),
     elenco: items.map(({ label, amountCents }) => `• ${label}${amountCents === null ? "" : `: ${formatEuro(amountCents)}`}`).join("\n"),
     totale: amounts.length ? formatEuro(amounts.reduce((sum, amount) => sum + amount, 0)) : "da definire",
+    pagamento: context.payment ?? "",
   };
 }
 
-export function exampleReminderVars(company: string) {
+/** Sample data of the previews and test sends; `overdue` for the sollecito. */
+export function exampleReminderVars(company: string, { overdue = false, instructions = {} as Partial<Record<PaymentMethod, string>> } = {}) {
   return reminderTemplateVars(
-    [{ label: "Dominio esempio.it", amountCents: 2_500 }, { label: "Hosting — Piano Pro (esempio.it)", amountCents: 12_000 }],
-    { customerLabel: "Rossi S.r.l.", company, todayKey: "2026-12-02", dueDate: "2027-01-01" },
+    [
+      { label: "Dominio esempio.it", amountCents: 2_500 },
+      { label: "Hosting — Piano Pro (esempio.it)", amountCents: 12_000 },
+    ].slice(overdue ? 1 : 0),
+    {
+      customerLabel: "Rossi S.r.l.",
+      company,
+      todayKey: overdue ? "2027-01-04" : "2026-12-02",
+      dueDate: "2027-01-01",
+      overdue,
+      payment: paymentInstructionsText(["bonifico"], instructions),
+    },
   );
 }
 
@@ -179,7 +226,7 @@ function claimNew(db: Db, candidate: ReminderGroup, settings: RenewalSettings, n
       attempts: to ? 1 : 0,
     }).onConflictDoNothing().returning().get();
 
-    return row ? { row, customerLabel: items[0].customerLabel } : null;
+    return row ? { row, customerLabel: items[0].customerLabel, methods: items.map((i) => i.paymentMethod) } : null;
   }, { behavior: "immediate" });
 }
 
@@ -208,7 +255,8 @@ function claimRetry(db: Db, id: string, now: Date, manual: boolean, settings: Re
     }
 
     const { customerId, dueDate } = row;
-    if (!manual && dueDate < romeDateKey(now)) return null;
+    // an advance notice is pointless after the due date; a sollecito is checked by its stage below
+    if (!manual && row.leadDays >= 0 && dueDate < romeDateKey(now)) return null;
 
     const current = listRenewals(t, { customerId, fromKey: dueDate, toKey: dueDate });
     const today = romeDateKey(now);
@@ -236,31 +284,47 @@ function claimRetry(db: Db, id: string, now: Date, manual: boolean, settings: Re
       error: null,
     }).where(and(where, eq(renewalReminder.attempts, row.attempts))).returning().get();
 
-    return claimed ? { row: claimed, customerLabel: items[0].customerLabel } : null;
+    return claimed ? { row: claimed, customerLabel: items[0].customerLabel, methods: items.map((i) => i.paymentMethod) } : null;
   }, { behavior: "immediate" });
 }
 
 async function deliver(
   db: Db,
   deps: Deps,
-  { renewals, company }: Settings,
-  { row, customerLabel }: { row: ReminderRow; customerLabel: string },
+  { renewals, company, payments }: Settings,
+  { row, customerLabel, methods }: { row: ReminderRow; customerLabel: string; methods: (PaymentMethod | null)[] },
+  byUserId: string | null = null,
 ): Promise<{ outcome: keyof ReminderRunResult; error?: string }> {
   if (!row.to) return { outcome: "noEmail" };
 
+  const overdue = row.leadDays < 0;
   const vars = reminderTemplateVars(row.items, {
-    customerLabel, company: company.name, todayKey: romeDateKey(deps.now()), dueDate: row.dueDate,
+    customerLabel, company: company.name, todayKey: romeDateKey(deps.now()), dueDate: row.dueDate, overdue,
+    payment: paymentInstructionsText(methods, payments.instructions),
   });
   const copy = company.email.trim();
   const bcc = renewals.bccCompany && copy && copy.toLowerCase() !== row.to.toLowerCase() ? copy : undefined;
   let error: string | null = null;
   try {
-    await sendCustomerEmail(deps, {
+    const result = await sendCustomerEmail(deps, {
       to: row.to,
-      ...renewalEmail(renewals, vars),
+      ...renewalEmail(
+        overdue ? { subject: renewals.overdueSubject, body: renewals.overdueBody } : renewals,
+        vars,
+        { overdue },
+      ),
       brand: brandWithLogo(db, { company }),
       ...(bcc ? { bcc } : {}),
+      meta: {
+        kind: overdue ? "sollecito" : "rinnovo",
+        customerId: row.customerId,
+        serviceId: row.items.length === 1 && row.items[0].kind === "servizio" ? row.items[0].id : null,
+        ref: `renewal_reminder:${row.id}`,
+        byUserId,
+      },
     });
+    // the hidden copy can be accepted while the customer is not
+    if (recipientRefused(row.to, result)) error = REFUSED;
   } catch (e) {
     console.error(`[renewal-reminders] ${row.id}`, e);
     error = e instanceof Error && e.message === SMTP_MISSING ? SMTP_MISSING : SEND_FAILED;
@@ -285,8 +349,10 @@ export async function runRenewalReminders(db: Db, deps: Deps): Promise<ReminderR
   if (!renewals.enabled || romeParts(now).hour < renewals.sendHour) return result;
 
   const cutoff = now.getTime() - HOUR_MS;
-  const fromKey = romeDateKey(now);
-  const toKey = addDaysKey(fromKey, Math.max(...renewals.leadDays));
+  const today = romeDateKey(now);
+  // services past their due date still get solleciti; a service's own notice can be a year long
+  const overdueFrom = addDaysKey(today, -overdueWindowDays(renewals));
+  const toKey = addDaysKey(today, Math.max(...renewals.leadDays, REMINDER_DAYS_LIMITS.max));
   result.failed += Number(db.update(renewalReminder)
     .set({ status: "errore", attempts: MAX_ATTEMPTS, error: INTERRUPTED })
     .where(and(eq(renewalReminder.status, "in_invio"), lt(lastAttempt, cutoff))).run().changes);
@@ -295,7 +361,7 @@ export async function runRenewalReminders(db: Db, deps: Deps): Promise<ReminderR
     eq(renewalReminder.status, "errore"),
     lt(renewalReminder.attempts, MAX_ATTEMPTS),
     lte(lastAttempt, cutoff),
-    gte(renewalReminder.dueDate, fromKey),
+    or(gte(renewalReminder.dueDate, today), and(lt(renewalReminder.leadDays, 0), gte(renewalReminder.dueDate, overdueFrom))),
   )).all();
   for (const { id } of retries) {
     const claim = claimRetry(db, id, deps.now(), false, renewals);
@@ -303,8 +369,8 @@ export async function runRenewalReminders(db: Db, deps: Deps): Promise<ReminderR
   }
 
   const rows = db.select().from(renewalReminder)
-    .where(and(gte(renewalReminder.dueDate, fromKey), lte(renewalReminder.dueDate, toKey))).all();
-  const groups = planReminders(listRenewals(db, { fromKey, toKey }), rows, renewals, fromKey);
+    .where(and(gte(renewalReminder.dueDate, overdueFrom), lte(renewalReminder.dueDate, toKey))).all();
+  const groups = planReminders(listRenewals(db, { fromKey: overdueFrom, toKey }), rows, renewals, today);
   for (const group of groups) {
     if (!unclaimedItems(group, rows).length) continue;
     const claim = claimNew(db, group, renewals, deps.now());
@@ -318,7 +384,7 @@ export async function resendReminder(db: Db, reminderId: string, deps: Deps, byU
   const claim = claimRetry(db, reminderId, deps.now(), true, settings.renewals);
   if (!claim) throw userError(fileMessages, "reminderRetry");
 
-  const result = await deliver(db, deps, settings, claim);
+  const result = await deliver(db, deps, settings, claim, byUserId);
   console.info("[renewal-reminders] manual resend", { byUserId, reminderId, outcome: result.outcome });
   if (result.error) throw userError(fileMessages, result.error === SMTP_MISSING ? "smtpMissing" : "reminderFailed");
 }

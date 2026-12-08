@@ -253,9 +253,9 @@ export async function extendShareAction(shareId: string, expiry: unknown): Promi
 }
 
 export async function resendShareEmailAction(shareId: string, recipientId: string): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   return run("resendShareEmail", async () => {
-    await resendShareEmail(getDb(), idSchema.parse(recipientId), getDeps());
+    await resendShareEmail(getDb(), idSchema.parse(recipientId), getDeps(), user.id);
     touch(idSchema.parse(shareId));
     return {};
   });
@@ -263,13 +263,13 @@ export async function resendShareEmailAction(shareId: string, recipientId: strin
 
 /** `emails`: what the user typed (comma, space or line separated). */
 export async function addRecipientsAction(shareId: string, emails: string): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   const t = await getT(filesActions);
   return run("addRecipients", async () => {
     const id = idSchema.parse(shareId);
     const list = parseEmails(z.string().max(5000).parse(emails).split(/[\s,;]+/), t);
     if (list.length === 0) throw new UserError(t("recipients.empty"));
-    await addRecipients(getDb(), id, list, getDeps());
+    await addRecipients(getDb(), id, list, getDeps(), user.id);
     touch(id);
     return {};
   });

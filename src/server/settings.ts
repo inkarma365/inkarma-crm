@@ -1,4 +1,5 @@
 import { eq, inArray } from "drizzle-orm";
+import { isDateKey, romeDateKey } from "@/domain/rome-time";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import { mailAccount, setting, user } from "@/db/schema";
@@ -17,6 +18,7 @@ import {
   quoteSettingsSchema,
   MESSAGE_KEYS,
   monitoringSettingsSchema,
+  paymentSettingsSchema,
   renewalSettingsSchema,
   SUBJECT_MAX,
   templateText,
@@ -47,7 +49,9 @@ const patchSchema = z
       .strict(),
     quoteTemplate: z.object({ subject, body }).partial().strict(),
     staleDays: daysField("staleDays"),
-    renewals: renewalSettingsSchema.partial(),
+    // overdueFrom is not part of the form: only the server writes it (saveRenewalsForm)
+    renewals: renewalSettingsSchema.partial().extend({ overdueFrom: z.string().refine(isDateKey, "Data non valida").nullable().optional() }),
+    payments: paymentSettingsSchema.partial(),
     monitoring: monitoringSettingsSchema.partial(),
     health: healthSettingsSchema.partial(),
     ai: aiSettingsSchema.partial(),
@@ -162,4 +166,19 @@ function prepareTicketsPatch(t: Db, patch: NonNullable<z.infer<typeof patchSchem
     out.intakeSince = accountId && emailIntake ? now.toISOString() : null;
   }
   return out;
+}
+
+/**
+ * Save of the «Rinnovi e avvisi» form. Switching the solleciti from off to on records today (Rome)
+ * as `overdueFrom`; switching them off keeps it. The client cannot set the date.
+ */
+export function saveRenewalsForm(
+  db: Db,
+  form: DeepPartial<Pick<Settings, "renewals" | "payments" | "monitoring">>,
+  now: Date,
+): Settings {
+  const renewals = { ...form.renewals };
+  delete renewals.overdueFrom;
+  const turnedOn = renewals.overdueEnabled === true && !getSettings(db).renewals.overdueEnabled;
+  return updateSettings(db, { ...form, renewals: { ...renewals, ...(turnedOn ? { overdueFrom: romeDateKey(now) } : {}) } });
 }

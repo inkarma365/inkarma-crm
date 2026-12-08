@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   LifeBuoy,
   Mail,
+  MailCheck,
   Settings,
   Users,
   type LucideIcon,
@@ -24,6 +25,8 @@ export type NavLabelKey =
   | "nav.renewals"
   | "nav.files"
   | "nav.filesShort"
+  | "nav.emailLog"
+  | "nav.emailLogShort"
   | "nav.settings";
 
 export type NavItem = {
@@ -54,6 +57,7 @@ export const SECONDARY_NAV: NavItem[] = [
   { href: "/domini", labelKey: "nav.domains", shortLabelKey: "nav.domains", icon: Globe },
   { href: "/rinnovi", labelKey: "nav.renewals", shortLabelKey: "nav.renewals", icon: CalendarClock },
   { href: "/file", labelKey: "nav.files", shortLabelKey: "nav.filesShort", icon: FolderOpen },
+  { href: "/email", labelKey: "nav.emailLog", shortLabelKey: "nav.emailLogShort", icon: MailCheck, adminOnly: true },
   { href: "/impostazioni", labelKey: "nav.settings", shortLabelKey: "nav.settings", icon: Settings, adminOnly: true },
 ];
 

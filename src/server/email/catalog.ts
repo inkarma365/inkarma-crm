@@ -27,7 +27,7 @@ import { composeEmail, type ComposedEmail } from "./send";
  * Rinnovi. Each kind builds the same content the real sender builds, from sample data.
  */
 
-export type EmailKindKey = Status | "quote" | "receipt" | "sign" | "share" | "team" | "renewal";
+export type EmailKindKey = Status | "quote" | "receipt" | "sign" | "share" | "team" | "renewal" | "overdue";
 
 /** The uploaded logo in a preview: shown from its public URL (a preview has no inline attachment). */
 export type LogoPreview = { image: BrandLogoImage; url: string };
@@ -188,7 +188,21 @@ export const EMAIL_KINDS: readonly EmailKind[] = [
     description: notifyEmail.it.kind.renewal.description,
     build(settings, { draft, logo }) {
       const tpl = { subject: draft?.subject ?? settings.renewals.subject, body: draft?.body ?? settings.renewals.body };
-      return compose(settings, renewalEmail(tpl, exampleReminderVars(settings.company.name)), logo);
+      const vars = exampleReminderVars(settings.company.name, { instructions: settings.payments.instructions });
+      return compose(settings, renewalEmail(tpl, vars), logo);
+    },
+  },
+  {
+    key: "overdue",
+    label: "Sollecito di pagamento",
+    audience: "cliente",
+    editable: true,
+    description: "Servizi scaduti e non ancora rinnovati.",
+    build(settings, { draft, logo }) {
+      const { overdueSubject, overdueBody } = settings.renewals;
+      const tpl = { subject: draft?.subject ?? overdueSubject, body: draft?.body ?? overdueBody };
+      const vars = exampleReminderVars(settings.company.name, { overdue: true, instructions: settings.payments.instructions });
+      return compose(settings, renewalEmail(tpl, vars, { overdue: true }), logo);
     },
   },
 ];
@@ -207,6 +221,7 @@ export function emailKindsFor(locale: Locale = "it"): readonly EmailKind[] {
     if (k.key === "quote" || k.key === "receipt" || k.key === "sign" || k.key === "share" || k.key === "team" || k.key === "renewal") {
       return { ...k, label: t(`kind.${k.key}.label`), description: t(`kind.${k.key}.description`) };
     }
+    if (k.key === "overdue") return k; // Italian until translated
     return { ...k, label: tl(`status.${k.key}`), description: t("kind.statusDescription") };
   });
 }

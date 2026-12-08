@@ -102,6 +102,7 @@ export async function notify(db: Db, p: NotifyPayload, deps: NotifyDeps): Promis
       return entry;
     };
 
+    const jobId = /^\/progetti\/([\w-]+)/.exec(url)?.[1] ?? null;
     await Promise.all(
       users.map(async (u) => {
         const { message, mail } = renderFor(isLocale(u.locale) ? u.locale : "it");
@@ -114,7 +115,12 @@ export async function notify(db: Db, p: NotifyPayload, deps: NotifyDeps): Promis
         }
         if (u.notifyEmail && p.channels?.email !== false) {
           try {
-            await sendTeamEmail(deps, { to: u.email, ...mail, brand: brandWithLogo(db, getSettings(db)) });
+            await sendTeamEmail(deps, {
+              to: u.email,
+              ...mail,
+              brand: brandWithLogo(db, getSettings(db)),
+              meta: { kind: "notifica_team", jobId },
+            });
           } catch (e) {
             console.error(`[notify] email a ${u.id} non inviata: ${(e as Error).message}`);
           }

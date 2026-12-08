@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { makeFormat } from "@/i18n/format";
 import { createTestDb } from "../helpers/db";
-import { testDeps } from "../helpers/deps";
+import { SENT, testDeps } from "../helpers/deps";
 import { customer as customerTable, domainName, pushSubscription, user } from "@/db/schema";
 import { toGooglePayload } from "@/domain/google-event";
 import { projectInput } from "../helpers/project";
@@ -62,6 +62,7 @@ function fixture() {
     mailer: {
       async send(m) {
         mails.push({ to: m.to as string, subject: m.subject, text: m.text ?? "" });
+        return { ...SENT, accepted: [m.to] };
       },
     },
     baseUrl: "https://crm.example.it",

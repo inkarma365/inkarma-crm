@@ -15,6 +15,35 @@ export type NewsTranslation = { title: string; items: { title: string; text: str
 
 /** Croatian text of each release, by release number `n`; items in the same order as `NEWS`. */
 export const NEWS_HR: Readonly<Record<number, NewsTranslation>> = {
+  14: {
+    title: "Dodatne usluge, plaćanja i opomene",
+    items: [
+      {
+        title: "Dodatne usluge",
+        text: "U kartici klijenta, u izborniku usluge odaberi „Aggiungi servizio aggiuntivo“: na primjer dodatni prostor za hosting. Prikazuje se ispod glavne usluge, a uz „Allinea alla scadenza del principale“ obje istječu isti dan.",
+      },
+      {
+        title: "Zabilježi obnovu",
+        text: "Gumb „Rinnovato“ sada se zove „Registra rinnovo“: upišeš iznos, način plaćanja i je li već plaćeno. Ono što još treba naplatiti nalazi se na stranici „Obnove“, pod „Da incassare“, uz gumb „Segna pagato“.",
+      },
+      {
+        title: "Stanje svake usluge",
+        text: "Uz svaku uslugu odmah vidiš je li aktivna, pred istekom, istekla ili za naplatu te kako klijent plaća.",
+      },
+      {
+        title: "Obavijesti po mjeri i opomene",
+        text: "Za svaku uslugu možeš odabrati koliko dana ranije obavijestiti klijenta. Mogu se uključiti i opomene: ako usluga istekne, a obnova nije zabilježena, klijent sam dobiva podsjetnik za plaćanje.",
+      },
+      {
+        title: "Opomene treba uključiti",
+        text: "Na početku su isključene. Uključuješ ih u Postavkama, pod „Obnove i upozorenja“: odnose se samo na usluge koje istječu od tog dana nadalje. Na istoj stranici biraš kada se šalju, pišeš njihov tekst i upisuješ upute za plaćanje (na primjer IBAN) koje se prikazuju u e-porukama.",
+      },
+      {
+        title: "Poslane e-poruke",
+        text: "Nova stranica „Poslane e-poruke“ navodi automatske e-poruke CRM-a: kome su poslane, kada i jesu li otišle. One koje nisu uspjele, a nemaju privitke, mogu se ponovno poslati. Tekst svake e-poruke ostaje čitljiv 90 dana. Nalaze se i u kartici klijenta.",
+      },
+    ],
+  },
   13: {
     title: "CRM sada govori i hrvatski",
     items: [

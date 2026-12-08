@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Plus } from "lucide-react";
+import { CalendarSync, Loader2, Plus } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createServiceAction, updateServiceAction } from "@/components/service/actions";
@@ -10,14 +10,18 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { centsToInput, parseEuro } from "@/domain/money";
 import { useT } from "@/i18n/client";
 import calendarService from "@/i18n/messages/calendar-service";
 import common from "@/i18n/messages/common";
+import { PAYMENT_METHOD_OPTIONS, type PaymentMethod } from "@/domain/payment";
+import { parseReminderDays, REMINDER_DAYS_ERROR } from "@/domain/reminder-days";
 
-const NO_DOMAIN = "none";
+/** Value of the "nothing chosen" option of the optional selects (Radix forbids an empty value). */
+const NONE = "none";
 
 /** Same rule as the server's addMonthsClamped, kept local so this client file pulls in no db code. */
 function addMonths(key: string, months: number): string {
@@ -57,6 +61,36 @@ export function AddServiceButton({ customerId, options }: { customerId: string; 
   );
 }
 
+/** Controlled dialog for a new add-on of `parent` (opened from its row menu). */
+export function AddonServiceDialog({
+  open,
+  onOpenChange,
+  customerId,
+  options,
+  parent,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  customerId: string;
+  options: ServiceFormOptions;
+  parent: { id: string; paymentMethod: PaymentMethod | null };
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+        {open && (
+          <ServiceForm
+            customerId={customerId}
+            options={options}
+            preset={{ parentServiceId: parent.id, kind: "spazio_aggiuntivo", paymentMethod: parent.paymentMethod }}
+            onDone={() => onOpenChange(false)}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 /** Controlled dialog to edit an existing service (opened from the row menu). */
 export function EditServiceDialog({
   open,
@@ -80,17 +114,20 @@ export function EditServiceDialog({
   );
 }
 
-type Field = "description" | "priceCents" | "costCents" | "nextRenewalAt" | "startedAt" | null;
+type Field = "description" | "priceCents" | "costCents" | "nextRenewalAt" | "startedAt" | "reminderDays" | null;
 
 function ServiceForm({
   customerId,
   options,
   service,
+  preset,
   onDone,
 }: {
   customerId: string;
   options: ServiceFormOptions;
   service?: ServiceFormData;
+  /** Starting values of a new service. */
+  preset?: Partial<Pick<ServiceFormData, "parentServiceId" | "kind" | "paymentMethod">>;
   onDone: () => void;
 }) {
   const uid = useId();
@@ -98,9 +135,13 @@ function ServiceForm({
   const t = useT(calendarService);
   const tc = useT(common);
   const monthsOf = (p: string) => options.periods.find((x) => x.value === p)?.months ?? 12;
-  const [kind, setKind] = useState(service?.kind ?? "hosting");
+  const [kind, setKind] = useState(service?.kind ?? preset?.kind ?? "hosting");
   const [description, setDescription] = useState(service?.description ?? "");
-  const [domainId, setDomainId] = useState(service?.domainId ?? NO_DOMAIN);
+  const [domainId, setDomainId] = useState(service?.domainId ?? NONE);
+  const [parentId, setParentId] = useState(service?.parentServiceId ?? preset?.parentServiceId ?? NONE);
+  const [paymentMethod, setPaymentMethod] = useState<string>((service ? service.paymentMethod : preset?.paymentMethod) ?? NONE);
+  const [customDays, setCustomDays] = useState(!!service?.reminderDays);
+  const [reminderDays, setReminderDays] = useState(service?.reminderDays?.join(", ") ?? "");
   const [provider, setProvider] = useState(service?.provider ?? "");
   const [price, setPrice] = useState(service ? centsToInput(service.priceCents) : "");
   const [cost, setCost] = useState(service?.costCents != null ? centsToInput(service.costCents) : "");
@@ -118,6 +159,13 @@ function ServiceForm({
   const propose = (start: string, p: string) => {
     if (!renewalTouched && start) setNextRenewalAt(addMonths(start, monthsOf(p)));
   };
+  // active main services, plus the current one even if ended; never the service itself
+  const parents = options.parents.filter((x) => x.id !== service?.id && (!x.cancelled || x.id === service?.parentServiceId));
+  const parent = parents.find((x) => x.id === parentId);
+  const hasChildren = (service?.childCount ?? 0) > 0;
+  const canAlign = !!parent && (!startedAt || parent.nextRenewalAt > startedAt);
+  const [aligned, setAligned] = useState(false);
+  const leadDays = options.defaultLeadDays[period] ?? [];
   const fail = (field: Field, message: string) => {
     setError({ field, message });
     if (field) document.getElementById(id(field))?.focus();
@@ -132,10 +180,15 @@ function ServiceForm({
     const costCents = cost.trim() ? parseEuro(cost.trim()) : null;
     if (cost.trim() && costCents === null) return fail("costCents", t("validation.cost"));
     if (!nextRenewalAt) return fail("nextRenewalAt", t("validation.nextRenewal"));
+    const days = customDays ? parseReminderDays(reminderDays) : null;
+    if (customDays && !days) return fail("reminderDays", REMINDER_DAYS_ERROR);
     const payload = {
       kind,
       description,
-      domainId: domainId === NO_DOMAIN ? null : domainId,
+      domainId: domainId === NONE ? null : domainId,
+      parentServiceId: parentId === NONE || hasChildren ? null : parentId,
+      paymentMethod: paymentMethod === NONE ? null : paymentMethod,
+      reminderDays: days,
       provider,
       priceCents,
       costCents,
@@ -166,7 +219,7 @@ function ServiceForm({
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>{service ? t("form.titleEdit") : t("form.titleNew")}</DialogTitle>
+        <DialogTitle>{service ? t("form.titleEdit") : preset?.parentServiceId ? "Nuovo servizio aggiuntivo" : t("form.titleNew")}</DialogTitle>
         <DialogDescription>{t("form.intro")}</DialogDescription>
       </DialogHeader>
 
@@ -227,6 +280,36 @@ function ServiceForm({
         {err("description")}
       </div>
 
+      {hasChildren ? (
+        <p className="text-sm text-muted-foreground">Questo è un servizio principale: ha {service!.childCount === 1 ? "un servizio aggiuntivo" : `${service!.childCount} servizi aggiuntivi`}.</p>
+      ) : (
+        parents.length > 0 && (
+          <div className="grid gap-2">
+            <Label htmlFor={id("parent")}>Servizio principale (facoltativo)</Label>
+            <Select
+              value={parentId}
+              onValueChange={(v) => {
+                setParentId(v);
+                setAligned(false);
+              }}
+              disabled={pending}
+            >
+              <SelectTrigger id={id("parent")} className="h-11! w-full md:h-9!">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>Nessuno</SelectItem>
+                {parents.map((x) => (
+                  <SelectItem key={x.id} value={x.id}>
+                    {x.description}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )
+      )}
+
       {options.domains.length > 0 && (
         <div className="grid gap-2">
           <Label htmlFor={id("domain")}>{t("form.domain")}</Label>
@@ -235,7 +318,7 @@ function ServiceForm({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={NO_DOMAIN}>{tc("none")}</SelectItem>
+              <SelectItem value={NONE}>{tc("none")}</SelectItem>
               {options.domains.map((d) => (
                 <SelectItem key={d.id} value={d.id}>
                   {d.name}
@@ -281,18 +364,36 @@ function ServiceForm({
         </div>
       </div>
 
-      <div className="grid gap-2">
-        <Label htmlFor={id("provider")}>{t("form.provider")}</Label>
-        <Input
-          id={id("provider")}
-          value={provider}
-          onChange={(e) => setProvider(e.target.value)}
-          maxLength={100}
-          placeholder="Aruba, SiteGround…"
-          className="h-11 md:h-9"
-          disabled={pending}
-          autoComplete="off"
-        />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid gap-2">
+          <Label htmlFor={id("provider")}>{t("form.provider")}</Label>
+          <Input
+            id={id("provider")}
+            value={provider}
+            onChange={(e) => setProvider(e.target.value)}
+            maxLength={100}
+            placeholder="Aruba, SiteGround…"
+            className="h-11 md:h-9"
+            disabled={pending}
+            autoComplete="off"
+          />
+        </div>
+        <div className="grid content-start gap-2">
+          <Label htmlFor={id("paymentMethod")}>Metodo di pagamento</Label>
+          <Select value={paymentMethod} onValueChange={setPaymentMethod} disabled={pending}>
+            <SelectTrigger id={id("paymentMethod")} className="h-11! w-full md:h-9!">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE}>Non indicato</SelectItem>
+              {PAYMENT_METHOD_OPTIONS.map((m) => (
+                <SelectItem key={m.value} value={m.value}>
+                  {m.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
@@ -329,6 +430,33 @@ function ServiceForm({
         </div>
       </div>
 
+      {parent && (
+        <div className="grid justify-items-start gap-1">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-11 md:h-8"
+            disabled={pending || !canAlign}
+            onClick={() => {
+              setNextRenewalAt(parent.nextRenewalAt);
+              setRenewalTouched(true);
+              setAligned(true);
+            }}
+          >
+            <CalendarSync aria-hidden />
+            Allinea alla scadenza del principale
+          </Button>
+          <p role="status" className="text-sm text-muted-foreground">
+            {!canAlign
+              ? "La scadenza del principale non è successiva alla data di inizio."
+              : aligned && nextRenewalAt === parent.nextRenewalAt
+                ? "Il primo periodo è più corto: adegua il prezzo se serve."
+                : ""}
+          </p>
+        </div>
+      )}
+
       <div className="grid gap-1">
         <div className="flex min-h-11 items-center gap-3 md:min-h-0">
           <Checkbox id={id("autoRenew")} checked={autoRenew} onCheckedChange={(v) => setAutoRenew(v === true)} disabled={pending} className="size-5" />
@@ -349,6 +477,41 @@ function ServiceForm({
           </Label>
         </div>
       </div>
+
+      <fieldset className="grid gap-2" disabled={pending}>
+        <legend className="mb-1 text-sm font-medium">Avvisi di scadenza</legend>
+        <RadioGroup value={customDays ? "custom" : "default"} onValueChange={(v) => setCustomDays(v === "custom")} className="gap-1">
+          <div className="flex min-h-11 items-center gap-3 md:min-h-6">
+            <RadioGroupItem value="default" id={id("days-default")} />
+            <Label htmlFor={id("days-default")} className="flex-1 cursor-pointer font-normal">
+              Come da impostazioni ({leadDays.join(", ")} {leadDays.length === 1 && leadDays[0] === 1 ? "giorno" : "giorni"} prima)
+            </Label>
+          </div>
+          <div className="flex min-h-11 items-center gap-3 md:min-h-6">
+            <RadioGroupItem value="custom" id={id("days-custom")} />
+            <Label htmlFor={id("days-custom")} className="flex-1 cursor-pointer font-normal">
+              Personalizzati
+            </Label>
+          </div>
+        </RadioGroup>
+        {customDays && (
+          <div className="grid gap-2">
+            <Label htmlFor={id("reminderDays")}>Giorni di preavviso, separati da virgola</Label>
+            <Input
+              id={id("reminderDays")}
+              value={reminderDays}
+              onChange={(e) => setReminderDays(e.target.value)}
+              inputMode="numeric"
+              placeholder="60, 30, 7"
+              aria-invalid={inv("reminderDays")}
+              aria-describedby={desc("reminderDays")}
+              className="h-11 md:h-9"
+              autoComplete="off"
+            />
+            {err("reminderDays")}
+          </div>
+        )}
+      </fieldset>
 
       <div className="grid gap-2">
         <Label htmlFor={id("notes")}>{t("form.notes")}</Label>

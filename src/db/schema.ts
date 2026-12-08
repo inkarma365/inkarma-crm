@@ -65,6 +65,7 @@ import {
   type TicketTriage,
   type TicketUpload,
 } from "../domain/tickets/types.ts";
+import { PAYMENT_METHODS, PAYMENT_STATUSES } from "../domain/payment.ts";
 import { deepStripControls } from "./sanitize.ts";
 
 export const STATUSES = [
@@ -789,6 +790,7 @@ export const BILLING_PERIODS = [
 ] as const;
 export type BillingPeriod = (typeof BILLING_PERIODS)[number];
 
+
 /**
  * A recurring service sold to a customer (hosting, email boxes, extra space…). Domain renewals
  * are NOT services: they live on `domain_name` (one source of truth for the expiry date).
@@ -814,22 +816,43 @@ export const service = sqliteTable(
     period: text("period", { enum: BILLING_PERIODS }).notNull(),
     startedAt: text("startedAt"),
     nextRenewalAt: text("nextRenewalAt").notNull(),
+    /**
+     * Day of month (1–31) the renewals stick to, set when the date is chosen by hand (see
+     * anchorDayFor); null on older rows: nextRenewalKey derives it from `startedAt`.
+     */
+    renewalAnchorDay: integer("renewalAnchorDay"),
     autoRenew: integer("autoRenew", { mode: "boolean" }).notNull().default(true),
     reminderEnabled: integer("reminderEnabled", { mode: "boolean" }).notNull().default(true),
     /** Set when the service is ended: no reminders, not in totals. */
     cancelledAt: ts("cancelledAt"),
+    /**
+     * Add-on service: the main service it belongs to (same customer, one level only, checked in
+     * server/services.ts). Deleting the main service leaves the add-on on its own.
+     */
+    parentServiceId: text("parentServiceId").references((): AnySQLiteColumn => service.id, { onDelete: "set null" }),
+    /** null = not stated. */
+    paymentMethod: text("paymentMethod", { enum: PAYMENT_METHODS }),
+    /** This service's own notice days before the due date, descending; null = the global settings. */
+    reminderDays: json<number[]>("reminderDays"),
     notes: text("notes"),
     createdById: text("createdById").notNull(),
     createdAt: ts("createdAt").notNull(),
     updatedAt: ts("updatedAt").notNull(),
   },
-  (t) => [index("service_customerId_idx").on(t.customerId), index("service_nextRenewalAt_idx").on(t.nextRenewalAt)],
+  (t) => [
+    index("service_customerId_idx").on(t.customerId),
+    index("service_nextRenewalAt_idx").on(t.nextRenewalAt),
+    index("service_parent_idx").on(t.parentServiceId),
+  ],
 );
 
 export const RENEWAL_ITEM_KINDS = ["dominio", "servizio"] as const;
 export type RenewalItemKind = (typeof RENEWAL_ITEM_KINDS)[number];
 
-/** History of "Rinnovato" clicks (services) and of expiry changes seen on domains. */
+/**
+ * History of renewals recorded by an operator and of expiry changes seen on domains, with the
+ * payment of each one.
+ */
 export const renewalLog = sqliteTable(
   "renewal_log",
   {
@@ -843,8 +866,19 @@ export const renewalLog = sqliteTable(
     amountCents: integer("amountCents"),
     byUserId: text("byUserId"),
     at: ts("at").notNull(),
+    /** null = nothing recorded about the payment (rows older than this column): never «to collect». */
+    paymentStatus: text("paymentStatus", { enum: PAYMENT_STATUSES }),
+    paymentMethod: text("paymentMethod", { enum: PAYMENT_METHODS }),
+    /** Rome day `YYYY-MM-DD`, only when `pagato`. */
+    paidAt: text("paidAt"),
+    paidById: text("paidById"),
+    /** Invoice number, bank reference… */
+    paymentNote: text("paymentNote"),
   },
-  (t) => [index("renewal_log_item_idx").on(t.itemKind, t.itemId)],
+  (t) => [
+    index("renewal_log_item_idx").on(t.itemKind, t.itemId),
+    index("renewal_log_payment_idx").on(t.paymentStatus),
+  ],
 );
 
 export const REMINDER_STATUSES = ["in_invio", "inviata", "errore", "non_inviata_no_email"] as const;
@@ -1005,6 +1039,76 @@ export const fileShareDownload = sqliteTable(
     userAgent: text("userAgent"),
   },
   (t) => [index("file_share_download_shareId_idx").on(t.shareId, t.at)],
+);
+
+/** What an automatic email of the CRM is about (labels in src/domain/email-log.ts). */
+export const EMAIL_LOG_KINDS = [
+  "stato_progetto",
+  "preventivo",
+  "firma",
+  "scheda_progetto",
+  "rinnovo",
+  "sollecito",
+  "condivisione_file",
+  "notifica_team",
+  "prova",
+  "reinvio",
+  "altro",
+] as const;
+export type EmailLogKind = (typeof EMAIL_LOG_KINDS)[number];
+/** `sconosciuto`: the send was interrupted (process stopped), it may or may not have left. */
+export const EMAIL_LOG_STATUSES = ["in_invio", "inviata", "errore", "sconosciuto"] as const;
+export type EmailLogStatus = (typeof EMAIL_LOG_STATUSES)[number];
+/** `outbox`: development and tests, nothing was really sent. */
+export const EMAIL_TRANSPORTS = ["smtp", "outbox"] as const;
+export type EmailTransport = (typeof EMAIL_TRANSPORTS)[number];
+
+/**
+ * One attempt to send an email (server/email-log.ts). No foreign keys: the history survives the
+ * deletion of customers, projects and services. Bodies are truncated, attachments are metadata only.
+ */
+export const emailLog = sqliteTable(
+  "email_log",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind", { enum: EMAIL_LOG_KINDS }).notNull(),
+    /** Recipients, comma separated. */
+    to: text("to").notNull(),
+    bcc: text("bcc"),
+    subject: text("subject").notNull(),
+    /** `text` and `html` are emptied after EMAIL_LOG_BODY_RETENTION_DAYS (both null). */
+    text: text("text"),
+    html: text("html"),
+    /** Text or html was cut to fit: the row cannot be sent again. */
+    truncated: integer("truncated", { mode: "boolean" }).notNull().default(false),
+    attachments: json<{ filename: string; size: number }[]>("attachments"),
+    status: text("status", { enum: EMAIL_LOG_STATUSES }).notNull(),
+    transport: text("transport", { enum: EMAIL_TRANSPORTS }).notNull(),
+    messageId: text("messageId"),
+    accepted: json<string[]>("accepted"),
+    rejected: json<string[]>("rejected"),
+    /** Cleaned of credentials, max 1000 characters. */
+    error: text("error"),
+    customerId: text("customerId"),
+    jobId: text("jobId"),
+    serviceId: text("serviceId"),
+    /** e.g. `renewal_reminder:<id>`, `share:<id>`, `status_event:<id>`. */
+    ref: text("ref"),
+    resendOfId: text("resendOfId"),
+    /** Claim of «Reinvia»: set once, atomically, before this row is sent again. */
+    resentAt: ts("resentAt"),
+    /** null = sent automatically. */
+    byUserId: text("byUserId"),
+    createdAt: ts("createdAt").notNull(),
+    sentAt: ts("sentAt"),
+  },
+  (t) => [
+    index("email_log_createdAt_idx").on(t.createdAt),
+    index("email_log_status_idx").on(t.status, t.createdAt),
+    index("email_log_kind_idx").on(t.kind, t.createdAt),
+    index("email_log_customerId_idx").on(t.customerId),
+    index("email_log_jobId_idx").on(t.jobId),
+  ],
 );
 
 // ---------------------------------------------------------------------------

@@ -1,11 +1,13 @@
 import { and, eq, isNull } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { customer, domainName, renewalLog, renewalReminder, service, type ReminderStatus } from "@/db/schema";
-import { annualCents, BILLING_PERIODS, nextRenewalKey, SERVICE_KINDS } from "@/domain/billing-period";
+import { anchorDayFor, annualCents, BILLING_PERIODS, nextRenewalKey, SERVICE_KINDS } from "@/domain/billing-period";
 import { effectiveExpiryKey } from "@/domain/domain-expiry";
 import { displayDomainName } from "@/domain/domain-name";
+import { PAYMENT_METHODS, PAYMENT_NOTE_MAX, type PaymentMethod } from "@/domain/payment";
+import { isReminderDays, REMINDER_DAYS_ERROR } from "@/domain/reminder-days";
 import { addDaysKey, isDateKey, romeDateKey } from "@/domain/rome-time";
-import { userError } from "@/server/errors";
+import { UserError, userError } from "@/server/errors";
 import { listRenewals, type RenewalItem } from "@/server/renewals";
 import { z } from "@/lib/zod-it";
 import msg from "@/i18n/messages/server-core";
@@ -27,15 +29,27 @@ const optText = (max: number) =>
     .nullish()
     .transform((v) => (v ? v : null));
 const cents = z.number().int(vmsg(msg, "validation.amountInvalid")).min(0, vmsg(msg, "validation.amountNegative")).max(100_000_000_00, vmsg(msg, "validation.amountTooHigh"));
+const optId = z
+  .string()
+  .max(100)
+  .nullish()
+  .transform((v) => (v ? v : null));
+const optMethod = z
+  .union([z.literal(""), z.enum(PAYMENT_METHODS)])
+  .nullish()
+  .transform((v) => (v ? v : null));
+const reminderDays = z
+  .custom<number[]>(isReminderDays, REMINDER_DAYS_ERROR)
+  .nullish()
+  .transform((v) => (v ? [...v].sort((a, b) => b - a) : null));
 
 export const serviceInput = z.object({
   kind: z.enum(SERVICE_KINDS),
   description: z.string().trim().min(1, vmsg(msg, "services.descriptionRequired")).max(200, vmsg(msg, "validation.max", { max: 200 })),
-  domainId: z
-    .string()
-    .max(100)
-    .nullish()
-    .transform((v) => (v ? v : null)),
+  domainId: optId,
+  parentServiceId: optId,
+  paymentMethod: optMethod,
+  reminderDays,
   provider: optText(100),
   priceCents: cents,
   costCents: cents.nullish().transform((v) => v ?? null),
@@ -56,6 +70,34 @@ function checkDomain(db: Db, customerId: string, domainId: string | null) {
   if (!d || d.customerId !== customerId) throw userError(msg, "services.domainOtherCustomer");
 }
 
+/**
+ * Add-on rules: the main service belongs to the same customer and is not an add-on itself (one
+ * level only), so a service with add-ons cannot become one. `id` is null for a new service.
+ */
+function checkParent(db: Db, customerId: string, id: string | null, parentId: string | null, previous: string | null) {
+  if (!parentId) return;
+  if (parentId === id) throw new UserError("Un servizio non può essere aggiuntivo di se stesso");
+  const p = db.select().from(service).where(eq(service.id, parentId)).get();
+  if (!p || p.customerId !== customerId) throw new UserError("Il servizio principale scelto non appartiene a questo cliente");
+  if (p.parentServiceId) throw new UserError("Il servizio scelto è già un aggiuntivo: scegli un servizio principale");
+  if (p.cancelledAt && parentId !== previous) throw new UserError("Il servizio principale scelto è cessato");
+  if (id && db.select({ id: service.id }).from(service).where(eq(service.parentServiceId, id)).get()) {
+    throw new UserError("Questo servizio ha dei servizi aggiuntivi: non può diventare a sua volta un aggiuntivo");
+  }
+}
+
+/**
+ * Anchor of a renewal date chosen by hand. An add-on aligned to its main service takes the main
+ * one's anchor, so the two keep expiring together (a parent of the 31st seen on 28 Feb).
+ */
+function renewalAnchor(db: Db, i: { nextRenewalAt: string; startedAt: string | null; parentServiceId: string | null }): number {
+  const parent = i.parentServiceId ? db.select().from(service).where(eq(service.id, i.parentServiceId)).get() : undefined;
+  if (parent && parent.nextRenewalAt === i.nextRenewalAt) {
+    return parent.renewalAnchorDay ?? anchorDayFor(parent.nextRenewalAt, parent.startedAt);
+  }
+  return anchorDayFor(i.nextRenewalAt, i.startedAt);
+}
+
 function getService(db: Db, id: string): Service {
   const s = db.select().from(service).where(eq(service.id, id)).get();
   if (!s) throw userError(msg, "notFound.service");
@@ -66,9 +108,10 @@ export function createService(db: Db, customerId: string, input: ServiceInput, b
   const i = serviceInput.parse(input);
   if (!db.select({ id: customer.id }).from(customer).where(eq(customer.id, customerId)).get()) throw userError(msg, "notFound.customer");
   checkDomain(db, customerId, i.domainId);
+  checkParent(db, customerId, null, i.parentServiceId, null);
   return db
     .insert(service)
-    .values({ id: crypto.randomUUID(), customerId, ...i, createdById: byUserId, createdAt: now, updatedAt: now })
+    .values({ id: crypto.randomUUID(), customerId, ...i, renewalAnchorDay: renewalAnchor(db, i), createdById: byUserId, createdAt: now, updatedAt: now })
     .returning()
     .get();
 }
@@ -77,7 +120,10 @@ export function updateService(db: Db, id: string, input: ServiceInput, now: Date
   const i = serviceInput.parse(input);
   const prev = getService(db, id);
   checkDomain(db, prev.customerId, i.domainId);
-  return db.update(service).set({ ...i, updatedAt: now }).where(eq(service.id, id)).returning().get()!;
+  checkParent(db, prev.customerId, id, i.parentServiceId, prev.parentServiceId);
+  // an edit that keeps the date keeps the anchor too (28 Feb of a series of the 31st)
+  const anchor = i.nextRenewalAt !== prev.nextRenewalAt ? { renewalAnchorDay: renewalAnchor(db, i) } : {};
+  return db.update(service).set({ ...i, ...anchor, updatedAt: now }).where(eq(service.id, id)).returning().get()!;
 }
 
 export function deleteService(db: Db, id: string): void {
@@ -85,10 +131,21 @@ export function deleteService(db: Db, id: string): void {
   db.delete(service).where(eq(service.id, id)).run();
 }
 
-/** Ended service: out of totals, renewals and reminders, but kept in the history. */
-export function cancelService(db: Db, id: string, now: Date = new Date()): void {
+/**
+ * Ended service: out of totals, renewals and reminders, but kept in the history. Its add-ons stay
+ * active unless `withChildren` is asked for.
+ */
+export function cancelService(db: Db, id: string, now: Date = new Date(), { withChildren = false } = {}): void {
   getService(db, id);
-  db.update(service).set({ cancelledAt: now, updatedAt: now }).where(eq(service.id, id)).run();
+  db.transaction((tx) => {
+    tx.update(service).set({ cancelledAt: now, updatedAt: now }).where(eq(service.id, id)).run();
+    if (withChildren) {
+      tx.update(service)
+        .set({ cancelledAt: now, updatedAt: now })
+        .where(and(eq(service.parentServiceId, id), isNull(service.cancelledAt)))
+        .run();
+    }
+  });
 }
 
 export function reactivateService(db: Db, id: string, now: Date = new Date()): void {
@@ -96,13 +153,64 @@ export function reactivateService(db: Db, id: string, now: Date = new Date()): v
   db.update(service).set({ cancelledAt: null, updatedAt: now }).where(eq(service.id, id)).run();
 }
 
-/** "Rinnovato": moves the renewal one period ahead and logs it; the amount is the price at that moment. */
-export function markServiceRenewed(db: Db, id: string, byUserId: string | null, now: Date = new Date()): { from: string; to: string } {
+// ── Renewals and payments ────────────────────────────────────────────────────────────────────
+
+const paymentFields = {
+  method: optMethod,
+  paidAt: optDay,
+  note: optText(PAYMENT_NOTE_MAX),
+};
+
+/** What the «Registra rinnovo» dialog sends. `paid`: true / false, null = nothing about the payment. */
+export const renewalPaymentInput = z.object({
+  ...paymentFields,
+  /** null / omitted: the price of the service (or of the domain). */
+  amountCents: cents.nullish().transform((v) => v ?? null),
+  paid: z.boolean().nullable(),
+  /** Due date the operator saw: a page left open does not renew twice. */
+  expectedFrom: optDay,
+});
+export type RenewalPaymentInput = z.input<typeof renewalPaymentInput>;
+
+const STALE_RENEWAL = "La scadenza è cambiata nel frattempo: ricarica la pagina";
+
+function paidDay(paidAt: string | null, now: Date): string {
+  const today = romeDateKey(now);
+  if (paidAt && paidAt > today) throw new UserError("La data del pagamento non può essere nel futuro");
+  return paidAt ?? today;
+}
+
+type RenewalPayment = z.output<typeof renewalPaymentInput>;
+
+function paymentColumns(p: RenewalPayment | null, byUserId: string | null, now: Date) {
+  if (!p || p.paid === null) return p ? { paymentMethod: p.method, paymentNote: p.note } : {};
+  return {
+    paymentStatus: p.paid ? ("pagato" as const) : ("da_incassare" as const),
+    paymentMethod: p.method,
+    paymentNote: p.note,
+    paidAt: p.paid ? paidDay(p.paidAt, now) : null,
+    paidById: p.paid ? byUserId : null,
+  };
+}
+
+/**
+ * Records a renewal: moves the date one period ahead and logs it with its payment; the amount is
+ * the price at that moment unless the operator typed another one.
+ */
+export function markServiceRenewed(
+  db: Db,
+  id: string,
+  byUserId: string | null,
+  now: Date = new Date(),
+  payment?: RenewalPaymentInput,
+): { from: string; to: string } {
+  const p = payment ? renewalPaymentInput.parse(payment) : null;
   return db.transaction((tx) => {
     const s = tx.select().from(service).where(eq(service.id, id)).get();
     if (!s) throw userError(msg, "notFound.service");
     if (s.cancelledAt) throw userError(msg, "services.cancelled");
-    const to = nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt);
+    if (p?.expectedFrom && p.expectedFrom !== s.nextRenewalAt) throw new UserError(STALE_RENEWAL);
+    const to = nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt, s.renewalAnchorDay);
     tx.update(service).set({ nextRenewalAt: to, updatedAt: now }).where(eq(service.id, id)).run();
     tx.insert(renewalLog)
       .values({
@@ -112,13 +220,130 @@ export function markServiceRenewed(db: Db, id: string, byUserId: string | null, 
         customerId: s.customerId,
         fromDate: s.nextRenewalAt,
         toDate: to,
-        amountCents: s.priceCents,
+        amountCents: p?.amountCents ?? s.priceCents,
         byUserId,
         at: now,
+        ...paymentColumns(p, byUserId, now),
       })
       .run();
     return { from: s.nextRenewalAt, to };
   });
+}
+
+/**
+ * A managed domain renewed by us: one year after the current expiry becomes the manual expiry
+ * (the registry date wins again as soon as it is later), logged with its payment.
+ */
+export function markDomainRenewed(
+  db: Db,
+  id: string,
+  byUserId: string | null,
+  payment: RenewalPaymentInput,
+  now: Date = new Date(),
+): { from: string; to: string } {
+  const p = renewalPaymentInput.parse(payment);
+  return db.transaction((tx) => {
+    const d = tx.select().from(domainName).where(eq(domainName.id, id)).get();
+    if (!d || !d.managedByUs) throw new UserError("Dominio non trovato");
+    const from = effectiveExpiryKey(d);
+    if (!from) throw new UserError("La scadenza del dominio non è nota: inseriscila prima di registrare il rinnovo");
+    if (p.expectedFrom && p.expectedFrom !== from) throw new UserError(STALE_RENEWAL);
+    const to = nextRenewalKey(from, "annuale");
+    tx.update(domainName).set({ expiresAtManual: to, updatedAt: now }).where(eq(domainName.id, id)).run();
+    tx.insert(renewalLog)
+      .values({
+        id: crypto.randomUUID(),
+        itemKind: "dominio",
+        itemId: id,
+        customerId: d.customerId,
+        fromDate: from,
+        toDate: to,
+        amountCents: p.amountCents ?? d.renewalPriceCents,
+        byUserId,
+        at: now,
+        ...paymentColumns(p, byUserId, now),
+      })
+      .run();
+    return { from, to };
+  });
+}
+
+export const markPaidInput = z.object(paymentFields);
+export type MarkPaidInput = z.input<typeof markPaidInput>;
+
+/** «Segna pagato» on a renewal still to collect; an empty method or note keeps the recorded one. */
+export function markRenewalPaid(db: Db, logId: string, input: MarkPaidInput, byUserId: string, now: Date = new Date()): void {
+  const i = markPaidInput.parse(input);
+  const changes = db
+    .update(renewalLog)
+    .set({
+      paymentStatus: "pagato",
+      paidAt: paidDay(i.paidAt, now),
+      paidById: byUserId,
+      ...(i.method ? { paymentMethod: i.method } : {}),
+      ...(i.note ? { paymentNote: i.note } : {}),
+    })
+    .where(and(eq(renewalLog.id, logId), eq(renewalLog.paymentStatus, "da_incassare")))
+    .run().changes;
+  if (!Number(changes)) throw new UserError("Questo rinnovo non risulta da incassare");
+}
+
+export type UnpaidRenewal = {
+  id: string;
+  itemKind: "dominio" | "servizio";
+  itemId: string;
+  customerId: string;
+  customerLabel: string;
+  label: string;
+  fromDate: string | null;
+  toDate: string;
+  amountCents: number | null;
+  paymentMethod: PaymentMethod | null;
+  paymentNote: string | null;
+  at: Date;
+};
+
+/** Every renewal recorded as «da incassare», oldest first. */
+export function listUnpaidRenewals(db: Db): UnpaidRenewal[] {
+  const logs = db.select().from(renewalLog).where(eq(renewalLog.paymentStatus, "da_incassare")).orderBy(renewalLog.at).all();
+  if (!logs.length) return [];
+  const customers = new Map(db.select().from(customer).all().map((c) => [c.id, c]));
+  const services = new Map(db.select({ id: service.id, description: service.description }).from(service).all().map((s) => [s.id, s.description]));
+  const domains = new Map(db.select({ id: domainName.id, name: domainName.name }).from(domainName).all().map((d) => [d.id, d.name]));
+  return logs.map((l) => {
+    const c = customers.get(l.customerId);
+    const domain = domains.get(l.itemId);
+    const label =
+      l.itemKind === "servizio"
+        ? (services.get(l.itemId) ?? "Servizio eliminato")
+        : domain
+          ? `Dominio ${displayDomainName(domain)}`
+          : "Dominio eliminato";
+    return {
+      id: l.id,
+      itemKind: l.itemKind,
+      itemId: l.itemId,
+      customerId: l.customerId,
+      customerLabel: c ? (c.kind === "azienda" && c.companyName ? c.companyName : c.name) : "Cliente eliminato",
+      label,
+      fromDate: l.fromDate,
+      toDate: l.toDate,
+      amountCents: l.amountCents,
+      paymentMethod: l.paymentMethod,
+      paymentNote: l.paymentNote,
+      at: l.at,
+    };
+  });
+}
+
+/** The services of a customer with at least one renewal still to collect (for serviceState). */
+export function unpaidServiceIds(db: Db, customerId: string): Set<string> {
+  const rows = db
+    .select({ id: renewalLog.itemId })
+    .from(renewalLog)
+    .where(and(eq(renewalLog.customerId, customerId), eq(renewalLog.itemKind, "servizio"), eq(renewalLog.paymentStatus, "da_incassare")))
+    .all();
+  return new Set(rows.map((r) => r.id));
 }
 
 export type CustomerDomainRow = {
@@ -168,8 +393,8 @@ export function customerServicesSummary(db: Db, customerId: string): CustomerSer
 }
 
 export type RenewalRow = RenewalItem & {
-  /** Latest reminder email that listed this item for this due date. */
-  reminder: { status: ReminderStatus; at: Date | null } | null;
+  /** Latest reminder email that listed this item for this due date (negative leadDays: overdue). */
+  reminder: { status: ReminderStatus; at: Date | null; leadDays: number } | null;
   /** Services only: the renewal date "Rinnovato" would move to (anchored on the start day). */
   renewTo: string | null;
 };
@@ -205,12 +430,12 @@ export function renewalsOverview(db: Db, { days, todayKey, locale }: { days: num
       if (!r.items.some((x) => x.kind === it.kind && x.id === it.id)) continue;
       if (!best || r.createdAt > best.createdAt) best = r;
     }
-    return best ? { status: best.status, at: best.sentAt } : null;
+    return best ? { status: best.status, at: best.sentAt, leadDays: best.leadDays } : null;
   };
   const serviceById = new Map(db.select().from(service).all().map((s) => [s.id, s]));
   const renewToFor = (it: RenewalItem) => {
     const s = it.kind === "servizio" ? serviceById.get(it.id) : undefined;
-    return s ? nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt) : null;
+    return s ? nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt, s.renewalAnchorDay) : null;
   };
   const rows: RenewalRow[] = all.map((it) => ({ ...it, reminder: reminderFor(it), renewTo: renewToFor(it) }));
 
@@ -249,7 +474,8 @@ export function renewalsOverview(db: Db, { days, todayKey, locale }: { days: num
 function occurrencesUntil(r: RenewalRow, s: typeof service.$inferSelect | undefined, toKey: string): number {
   if (r.kind !== "servizio" || !s) return 1;
   let n = 1;
-  for (let key = nextRenewalKey(r.dueDate, s.period, s.startedAt); key <= toKey && n < 1000; key = nextRenewalKey(key, s.period, s.startedAt)) n++;
+  const next = (from: string) => nextRenewalKey(from, s.period, s.startedAt, s.renewalAnchorDay);
+  for (let key = next(r.dueDate); key <= toKey && n < 1000; key = next(key)) n++;
   return n;
 }
 

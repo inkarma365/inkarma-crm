@@ -44,6 +44,7 @@ describe("sending", () => {
     const { deps, sent } = testDeps();
     await sendCustomerEmail(deps, {
       to: "a@b.it",
+      meta: { kind: "prova" },
       subject: "S",
       content,
       brand: brandWithLogo(db, settings),
@@ -58,18 +59,21 @@ describe("sending", () => {
 
   it("attaches it to a team email too, and nothing without a logo", async () => {
     const { deps, sent } = testDeps();
-    await sendTeamEmail(deps, { to: "a@b.it", subject: "S", content, brand: brandWithLogo(db, settings) });
+    await sendTeamEmail(deps, { to: "a@b.it",
+      meta: { kind: "prova" }, subject: "S", content, brand: brandWithLogo(db, settings) });
     expect(sent[0].attachments).toBeUndefined();
     expect(sent[0].html).not.toContain("<img");
     logoRow();
-    await sendTeamEmail(deps, { to: "a@b.it", subject: "S", content, brand: brandWithLogo(db, settings) });
+    await sendTeamEmail(deps, { to: "a@b.it",
+      meta: { kind: "prova" }, subject: "S", content, brand: brandWithLogo(db, settings) });
     expect(sent[1].attachments?.map((a) => a.cid)).toEqual(["logo@crm"]);
   });
 
   it("names a JPEG logo logo.jpg", async () => {
     const { deps, sent } = testDeps();
     const brand = brandFromSettings(settings);
-    await sendTeamEmail(deps, { to: "a@b.it", subject: "S", content, brand: { ...brand, logo: { cid: "logo@crm", mime: "image/jpeg", bytes: Buffer.from("j"), width: 100, height: 100 } } });
+    await sendTeamEmail(deps, { to: "a@b.it",
+      meta: { kind: "prova" }, subject: "S", content, brand: { ...brand, logo: { cid: "logo@crm", mime: "image/jpeg", bytes: Buffer.from("j"), width: 100, height: 100 } } });
     expect(sent[0].attachments?.[0]).toMatchObject({ filename: "logo.jpg", contentType: "image/jpeg" });
   });
 
@@ -90,6 +94,7 @@ describe("mailers", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "outbox-logo-"));
     await outboxMailer(dir).send({
       to: "a@b.it",
+      meta: { kind: "prova" },
       subject: "S",
       text: "T",
       attachments: [{ filename: "logo.png", content: png, cid: "logo@crm", contentDisposition: "inline" }, { filename: "r.pdf", content: Buffer.from("PDF") }],
@@ -104,6 +109,7 @@ describe("mailers", () => {
   it("SMTP passes cid, contentType and contentDisposition on to nodemailer", async () => {
     await smtpMailer({ host: "h", port: 587, from: "x@y.it" }).send({
       to: "a@b.it",
+      meta: { kind: "prova" },
       subject: "S",
       text: "T",
       attachments: [
