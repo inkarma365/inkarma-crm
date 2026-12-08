@@ -59,4 +59,16 @@ describe("agent writes suspend the renewal reminders", () => {
     expect(db.select().from(domainName).where(eq(domainName.id, d.id)).get()!.agentEditedAt).toEqual(API_NOW);
     await new Promise((r) => setTimeout(r, 10));
   });
+
+  it("service: an API renew and an API reactivate set it", async () => {
+    const { api, db, s } = fixture();
+    const renewed = await api.call(`/services/${s.id}/renew`, { method: "POST", ifMatch: etagOf(toServiceDto(s)) });
+    expect(renewed.status).toBe(200);
+    expect(db.select().from(service).where(eq(service.id, s.id)).get()!.agentEditedAt).toEqual(API_NOW);
+    db.update(service).set({ agentEditedAt: null, cancelledAt: API_NOW }).where(eq(service.id, s.id)).run();
+    const row = db.select().from(service).where(eq(service.id, s.id)).get()!;
+    const back = await api.call(`/services/${s.id}/reactivate`, { method: "POST", ifMatch: etagOf(toServiceDto(row)) });
+    expect(back.status).toBe(200);
+    expect(db.select().from(service).where(eq(service.id, s.id)).get()!.agentEditedAt).toEqual(API_NOW);
+  });
 });

@@ -400,9 +400,12 @@ non lo conferma.
 - In **Rinnovi**, nella scheda del cliente e nella pagina del dominio compare «Modificato dall'agente: promemoria sospesi
   finché non confermi» con il pulsante **Conferma**. Conferma solo una persona (un account di servizio non può); dopo la
   conferma i promemoria riprendono dal prossimo giro.
-- Anche una modifica via API a un servizio o dominio già confermato rimette il segnalino. Una modifica fatta da una persona
-  nella schermata normale non lo toglie né lo mette: toglie solo «Conferma».
-- Rinnovare, cessare o riattivare un servizio via API non cambia il testo e non mette il segnalino.
+- Anche una modifica via API a un servizio o dominio già confermato rimette il segnalino. Lo mettono pure **rinnovare** e
+  **riattivare** un servizio via API: spostare la data di scadenza o far rivivere un servizio cessato può far partire un'email al
+  cliente senza nessuno in mezzo. **Cessare** un servizio non lo mette: ferma i promemoria da sé. I domini non hanno rinnovo o
+  riattivazione via API: la data si sposta con la modifica, che mette già il segnalino.
+- Una modifica fatta da una persona nella schermata normale non lo toglie né lo mette: **toglie il segnalino solo «Conferma»**.
+  È una scelta voluta: la persona che corregge un campo non ha per questo riletto tutto il resto di ciò che ha scritto l'agente.
 
 ## 12. Chiave compromessa: cosa fare
 

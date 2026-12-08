@@ -138,22 +138,29 @@ export function cancelService(db: Db, id: string, now: Date = new Date(), check?
   });
 }
 
-export function reactivateService(db: Db, id: string, now: Date = new Date(), check?: ServiceCheck): void {
+/** `byServiceAccount`: an agent reactivating a service can restart its customer reminders, so they wait for a person's confirm. */
+export function reactivateService(db: Db, id: string, now: Date = new Date(), check?: ServiceCheck, opts: ServiceWriteOptions = {}): void {
   db.transaction((tx) => {
     check?.(getService(tx as unknown as Db, id));
-    tx.update(service).set({ cancelledAt: null, updatedAt: now }).where(eq(service.id, id)).run();
+    tx.update(service)
+      .set({ cancelledAt: null, updatedAt: now, ...(opts.byServiceAccount ? { agentEditedAt: now } : {}) })
+      .where(eq(service.id, id))
+      .run();
   });
 }
 
 /** "Rinnovato": moves the renewal one period ahead and logs it; the amount is the price at that moment. */
-export function markServiceRenewed(db: Db, id: string, byUserId: string | null, now: Date = new Date(), check?: ServiceCheck): { from: string; to: string } {
+export function markServiceRenewed(db: Db, id: string, byUserId: string | null, now: Date = new Date(), check?: ServiceCheck, opts: ServiceWriteOptions = {}): { from: string; to: string } {
   return db.transaction((tx) => {
     const s = tx.select().from(service).where(eq(service.id, id)).get();
     if (!s) throw new UserError("Servizio non trovato");
     check?.(s);
     if (s.cancelledAt) throw new UserError("Il servizio è cessato: riattivalo prima di rinnovarlo");
     const to = nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt);
-    tx.update(service).set({ nextRenewalAt: to, updatedAt: now }).where(eq(service.id, id)).run();
+    tx.update(service)
+      .set({ nextRenewalAt: to, updatedAt: now, ...(opts.byServiceAccount ? { agentEditedAt: now } : {}) })
+      .where(eq(service.id, id))
+      .run();
     tx.insert(renewalLog)
       .values({
         id: crypto.randomUUID(),

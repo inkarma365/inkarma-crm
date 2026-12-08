@@ -51,3 +51,11 @@ Status: DONE_WITH_CONCERNS. All twelve items are implemented and committed. Noth
 - The anomaly threshold of 20 per hour is a choice, not from the spec.
 - State for rate limits, auth failures and anomalies is in memory: pm2 must stay in fork mode with one instance (documented).
 - E2E not exercised.
+
+## Addendum: renew and reactivate set the flag (controller ruling)
+- `reactivateService` and `markServiceRenewed` take `opts: { byServiceAccount }` and set `agentEditedAt` in the same transaction. The API `services.reactivate` and `services.renew` pass `{ byServiceAccount: true }`. `cancel` is unchanged (it stops reminders by itself) and a test pins that it sets no flag.
+- Domains have no renew or reactivate operation in the API; the date moves only through `domains.update`, which already sets the flag. A test covers an agent moving the expiry date into the reminder window: no reminder until a person confirms.
+- Tests written first. RED: the two new agent tests (reactivate, renew) failed with `agentEditedAt` null; controls (person reactivate and renew still remind; cancel sets no flag) and the domain test passed. GREEN after the change. New tests in `tests/unit/renewal-agent-edit.test.ts` (6 added) and `tests/unit/api-agent-edit-reminders.test.ts` (API renew and reactivate set the flag).
+- Docs: README section 13 and CHANGELOG say that renew and reactivate set the flag, cancel does not, and that only "Conferma" clears it (a person's own edit does not): accepted by the controller.
+- Results: covering files (renewal-agent-edit, api-agent-edit-reminders, api-ops-services, api-ops-domains): 73 passed. `npx tsc --noEmit` exit 0. eslint on touched files exit 0. Full `npx vitest run`: 181 files passed, 1 skipped; 4039 tests passed, 4 skipped, 0 failed.
+- The earlier concern "renew, cancel and reactivate do not set the flag" is closed (cancel by design).

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { customer, domainName, renewalReminder, service, user } from "@/db/schema";
 import { createDomain, confirmDomainAgentEdit, updateDomain } from "@/server/domains";
 import { runRenewalReminders } from "@/server/renewal-reminders";
-import { confirmServiceAgentEdit, createService, updateService, type ServiceInput } from "@/server/services";
+import { cancelService, confirmServiceAgentEdit, createService, markServiceRenewed, reactivateService, updateService, type ServiceInput } from "@/server/services";
 import { updateSettings } from "@/server/settings";
 import { createTestDb } from "../helpers/db";
 import { testDeps } from "../helpers/deps";
@@ -97,5 +97,75 @@ describe("renewal reminders and agent-edited domains", () => {
     expect(db.select().from(domainName).where(eq(domainName.id, d.id)).get()!.agentEditedAt).toBeNull();
     expect((await run()).sent).toBe(1);
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe("agent reactivate and renew of services", () => {
+  it("a person's reactivate of a cancelled service restores its reminder (control)", async () => {
+    const { db, input, run, sent } = fixture();
+    const s = createService(db, "customer", input(), "person", initialTime);
+    cancelService(db, s.id, initialTime);
+    reactivateService(db, s.id, initialTime);
+    expect((await run()).sent).toBe(1);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("an agent reactivate sets the flag: no reminder and no email until a person confirms", async () => {
+    const { db, input, run, sent, reminders } = fixture();
+    const s = createService(db, "customer", input(), "person", initialTime);
+    cancelService(db, s.id, initialTime);
+    reactivateService(db, s.id, initialTime, undefined, { byServiceAccount: true });
+    expect(db.select().from(service).where(eq(service.id, s.id)).get()!.agentEditedAt).toEqual(initialTime);
+    expect(await run()).toEqual({ sent: 0, failed: 0, noEmail: 0 });
+    expect(sent).toHaveLength(0);
+    expect(reminders()).toHaveLength(0);
+    confirmServiceAgentEdit(db, s.id, { id: "person", role: "user" });
+    expect((await run()).sent).toBe(1);
+  });
+
+  it("an agent renew moves the date into the window but sends nothing until a person confirms", async () => {
+    const { db, input, run, sent, reminders } = fixture();
+    const s = createService(db, "customer", input({ nextRenewalAt: "2026-01-01" }), "person", initialTime);
+    markServiceRenewed(db, s.id, "bot", initialTime, undefined, { byServiceAccount: true });
+    const row = db.select().from(service).where(eq(service.id, s.id)).get()!;
+    expect(row.nextRenewalAt).toBe(dueDate);
+    expect(row.agentEditedAt).toEqual(initialTime);
+    expect(await run()).toEqual({ sent: 0, failed: 0, noEmail: 0 });
+    expect(sent).toHaveLength(0);
+    expect(reminders()).toHaveLength(0);
+    confirmServiceAgentEdit(db, s.id, { id: "person", role: "user" });
+    expect((await run()).sent).toBe(1);
+  });
+
+  it("a person's renew does not set the flag (control)", async () => {
+    const { db, input, run, sent } = fixture();
+    const s = createService(db, "customer", input({ nextRenewalAt: "2026-01-01" }), "person", initialTime);
+    markServiceRenewed(db, s.id, "person", initialTime);
+    expect(db.select().from(service).where(eq(service.id, s.id)).get()!.agentEditedAt).toBeNull();
+    expect((await run()).sent).toBe(1);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("cancel by an agent needs no flag", () => {
+    const { db, input } = fixture();
+    const s = createService(db, "customer", input(), "person", initialTime);
+    cancelService(db, s.id, initialTime);
+    expect(db.select().from(service).where(eq(service.id, s.id)).get()!.agentEditedAt).toBeNull();
+  });
+});
+
+describe("agent date moves of domains", () => {
+  const dom = { name: "esempio.it", customerId: "customer", expiresAtManual: "2026-01-15", renewalPriceCents: 2_500 };
+
+  it("an agent moving the expiry date into the window sends nothing until a person confirms", async () => {
+    const { db, run, sent, reminders } = fixture();
+    const d = createDomain(db, dom, "person", initialTime);
+    updateDomain(db, d.id, { ...dom, expiresAtManual: dueDate }, initialTime, undefined, { byServiceAccount: true });
+    expect(db.select().from(domainName).where(eq(domainName.id, d.id)).get()!.agentEditedAt).toEqual(initialTime);
+    expect(await run()).toEqual({ sent: 0, failed: 0, noEmail: 0 });
+    expect(sent).toHaveLength(0);
+    expect(reminders()).toHaveLength(0);
+    confirmDomainAgentEdit(db, d.id, { id: "person", role: "user" });
+    expect((await run()).sent).toBe(1);
   });
 });

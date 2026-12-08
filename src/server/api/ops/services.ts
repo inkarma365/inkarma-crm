@@ -192,7 +192,7 @@ const renew = defineOperation({
     "Moves the next renewal one period ahead and logs the renewal at the current price. If-Match is the ETag of the service: after a renewal the ETag changes, so a second renewal with the old ETag answers 412 (no double renewal). A cancelled service answers 409.",
   async handler(ctx, input) {
     try {
-      markServiceRenewed(ctx.db, input.params.id, ctx.principal.user.id, ctx.now, checkEtag(ctx));
+      markServiceRenewed(ctx.db, input.params.id, ctx.principal.user.id, ctx.now, checkEtag(ctx), { byServiceAccount: true });
       const row = getService(ctx.db, input.params.id);
       refresh(ctx, row.customerId);
       return { body: toServiceDto(row) };
@@ -250,7 +250,7 @@ const reactivate = defineOperation({
       reactivateService(ctx.db, input.params.id, ctx.now, (stored) => {
         checkEtag(ctx)(stored);
         if (!stored.cancelledAt) throw conflict("The service is not cancelled");
-      });
+      }, { byServiceAccount: true });
       const row = getService(ctx.db, input.params.id);
       refresh(ctx, row.customerId);
       return { body: toServiceDto(row) };

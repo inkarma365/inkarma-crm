@@ -33,6 +33,8 @@ Guida d'uso: [docs/api/README.md](docs/api/README.md). Specifica: [docs/api/DESI
 - Promemoria di rinnovo: un servizio o dominio creato o modificato via API riceve `agentEditedAt` (`src/server/services.ts`,
   `domains.ts`) e `runRenewalReminders` lo salta (nessuna riga, nessuna email) finché una persona non preme «Conferma»
   (`confirmServiceAgentEdit`, `confirmDomainAgentEdit`, solo persone). Badge nei Rinnovi, nella scheda cliente e nel dominio.
+  Anche `renew` e `reactivate` dei servizi via API mettono il segnalino (`markServiceRenewed`, `reactivateService` con
+  `byServiceAccount`); `cancel` no. Solo «Conferma» toglie il segnalino, non la modifica di una persona.
 - Richieste `approved` rimaste in sospeso dopo un crash: oltre 15 minuti diventano `failed` con esito incerto, mai riprovate.
 - Notifica agli admin quando una chiave supera 20 rifiuti (401, 403, 429) in un'ora, al massimo una per chiave all'ora.
 - Gli header del handler non sovrascrivono quelli di sicurezza (restano solo ETag e Content-Disposition); `queryOf` ignora
