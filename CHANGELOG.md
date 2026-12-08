@@ -105,6 +105,19 @@ Specifica in [docs/api/DESIGN.md](docs/api/DESIGN.md), piano in [docs/api/PLAN.m
   L'agente non invia, non programma e non approva mai: le bozze entrano in «Da approvare» con `origin` = `api` (nuovo valore di
   `DRAFT_ORIGINS`, nessuna migrazione: la colonna è testo senza vincolo), mostrate come «Proposta dall'agente»; `approveDraft`
   resta solo per le persone (`assertPerson`). I contenuti di terzi stanno sotto `untrusted`. `writeDraft` accetta `origin`.
+- **Server MCP** (Task 11, `src/server/api/mcp.ts`, route `src/app/api/mcp/route.ts`, dipendenza esatta
+  `@modelcontextprotocol/server` 2.5.0, l'SDK ufficiale v2: già presente come dipendenza transitiva di `shadcn`): `POST /api/mcp`,
+  Streamable HTTP stateless con risposte JSON (nuovo server e transport a ogni richiesta, niente SSE né sessioni); GET, DELETE e
+  OPTIONS rispondono 405 con `Allow: POST`. Stessa autenticazione e stesso kill switch del REST (solo Bearer, chiave in query 400,
+  cookie ignorati, 401 generico, 503), stessi header di sicurezza. `tools/list` mostra solo i tool coperti dagli scope della chiave
+  (per gli scope «funzione dell'input» conta la base, cioè l'input senza campi opzionali); il nome è l'`id` con `_` al posto di `.`;
+  lo schema è lo Zod di params, query e body appiattiti in un solo oggetto (un nome ripetuto fa fallire la costruzione), più
+  `idempotencyKey` (obbligatorio sulle mutazioni) e `ifMatch`. `tools/call` esegue `runOperation` (stessa pipeline del REST,
+  audit con metodo `MCP`): ogni errore, anche 428 senza `idempotencyKey`, è un risultato `isError` con `structuredContent`
+  `{ error, requestId, status }`; uno scope mancante e un tool inesistente danno la stessa risposta JSON-RPC `Unknown tool`. Le
+  operazioni binarie (`bodyKind` raw o multipart, `responseKind` stream) non sono tool: `isBinaryOperation` lo ricava dal registro.
+  Ogni descrizione e le `instructions` del server portano l'avvertenza sui contenuti `untrusted`, ripetuta come primo blocco di
+  testo di un risultato che li contiene. Test: `tests/unit/api-mcp.test.ts`.
 
 ### Assistenza: ticket di supporto collegati alla casella di supporto (`/tickets`, `/assistenza`)
 

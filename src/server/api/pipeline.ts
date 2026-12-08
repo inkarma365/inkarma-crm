@@ -60,6 +60,8 @@ export type PipelineOpts = {
   userAgent?: string | null;
   /** Method for the audit row of a request that matched no operation. */
   method?: string;
+  /** Replaces the method in every audit row (MCP: `"MCP"`, the channel; `operationId` still says what ran). */
+  auditMethod?: string;
   /** Replaces the Next `revalidatePath` (default: no-op outside a Next request). */
   revalidate?: (path: string) => void;
 };
@@ -77,13 +79,13 @@ export type OperationOutcome = {
   error?: ApiError;
 };
 
-const baseHeaders = (requestId: string): Record<string, string> => ({
+export const baseHeaders = (requestId: string): Record<string, string> => ({
   "Cache-Control": "no-store",
   "X-Request-Id": requestId,
   "X-Content-Type-Options": "nosniff",
 });
 
-function errorOutcome(err: unknown, requestId: string, extra: Record<string, string> = {}): OperationOutcome {
+export function errorOutcome(err: unknown, requestId: string, extra: Record<string, string> = {}): OperationOutcome {
   const apiError = toApiError(err);
   const r = toErrorResponse(apiError, requestId);
   return { status: r.status, requestId, headers: { ...baseHeaders(requestId), ...extra, ...r.headers }, json: r.body, error: apiError };
@@ -294,7 +296,7 @@ async function execute(
           apiKeyId: keyId,
           userId: principal.user.id,
           requestId,
-          method: op?.method ?? opts.method ?? "GET",
+          method: opts.auditMethod ?? op?.method ?? opts.method ?? "GET",
           operationId: op?.id ?? null,
           resourceType: op?.audit.resourceType ?? null,
           resourceId: op && input ? safeResourceId(op, input, o.error ? undefined : output) : null,
