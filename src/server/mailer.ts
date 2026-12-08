@@ -52,6 +52,8 @@ export type SmtpTimeouts = { connectionTimeout: number; greetingTimeout: number;
 /**
  * Bounded waits (nodemailer defaults are 2 min / 30 s / 10 min): a slow or unreachable SMTP
  * server must not keep the status dialog spinning. The send fails and emailStatus is "errore".
+ * These also keep a live send far below EMAIL_LOG_STUCK_MS (1 h), after which the email register
+ * calls an `in_invio` row interrupted: raise them only keeping that margin.
  */
 export const SMTP_TIMEOUTS: SmtpTimeouts = {
   connectionTimeout: 15_000,

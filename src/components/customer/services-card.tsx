@@ -23,7 +23,7 @@ import { romeDateKey } from "@/domain/rome-time";
 import { SERVICE_STATE_LABELS, serviceLeadDays, serviceState, type ServiceState } from "@/domain/service-state";
 import { formatEuro } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { customerServicesSummary, latestServiceLogs, type Service } from "@/server/services";
+import { customerServicesSummary, unpaidServiceIds, type Service } from "@/server/services";
 import { getSettings } from "@/server/settings";
 
 /** Renewal date with a colour: overdue red, within 30 days amber, else plain. */
@@ -101,7 +101,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
   const sum = customerServicesSummary(db, customerId);
   const todayKey = romeDateKey(new Date());
   const { renewals } = getSettings(db);
-  const lastLogs = latestServiceLogs(db, customerId);
+  const unpaid = unpaidServiceIds(db, customerId);
   const domainNames = new Map(sum.domains.map((d) => [d.id, d.name]));
   const options: ServiceFormOptions = {
     kinds: SERVICE_KINDS.map((k) => ({ value: k, label: SERVICE_KIND_LABELS[k] })),
@@ -125,7 +125,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
     return {
       s,
       addon,
-      state: serviceState(s, lastLogs.get(s.id), renewals, todayKey),
+      state: serviceState(s, unpaid.has(s.id), renewals, todayKey),
       isCancelled,
       kind: SERVICE_KIND_LABELS[s.kind],
       domain,
@@ -142,7 +142,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
           service={toForm(s, sum.services.filter((c) => c.parentServiceId === s.id))}
           options={options}
           cancelled={isCancelled}
-          renewTo={nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt)}
+          renewTo={nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt, s.renewalAnchorDay)}
         />
       ),
     };

@@ -2,7 +2,7 @@ import { Paperclip } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { projectHref } from "@/domain/paths";
-import { EMAIL_LOG_KIND_LABELS } from "@/domain/email-log";
+import { EMAIL_LOG_BODY_RETENTION_DAYS, EMAIL_LOG_KIND_LABELS } from "@/domain/email-log";
 import { formatDateTime } from "@/lib/format";
 import { RESEND_BLOCK_MESSAGES, type EmailDetail } from "@/server/email-log";
 import { formatShareBytes } from "@/server/files/shares-access";
@@ -111,9 +111,16 @@ export function EmailDetailBody({ email }: { email: EmailDetail }) {
       </dl>
 
       {email.resendBlock === null ? <ResendEmailButton id={email.id} /> : <Blocked email={email} />}
+      {(email.resendOfId || email.resentAt) && (
+        <p className="text-muted-foreground">Il reinvio non aggiorna l&apos;esito mostrato sul progetto.</p>
+      )}
 
-      {email.truncated && <p className="text-muted-foreground">Il testo salvato è stato accorciato.</p>}
-      {email.html ? (
+      {email.truncated && email.text !== null && <p className="text-muted-foreground">Il testo salvato è stato accorciato.</p>}
+      {email.text === null ? (
+        <p className="rounded-lg border bg-muted/40 p-3 text-muted-foreground">
+          Contenuto non più conservato (oltre {EMAIL_LOG_BODY_RETENTION_DAYS} giorni)
+        </p>
+      ) : email.html ? (
         // empty sandbox: no scripts, no navigation, no access to the CRM
         <iframe title="Anteprima dell'email" sandbox="" srcDoc={email.html} className="h-96 w-full rounded-lg border bg-white" />
       ) : (

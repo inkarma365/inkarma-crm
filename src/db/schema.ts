@@ -592,6 +592,11 @@ export const service = sqliteTable(
     period: text("period", { enum: BILLING_PERIODS }).notNull(),
     startedAt: text("startedAt"),
     nextRenewalAt: text("nextRenewalAt").notNull(),
+    /**
+     * Day of month (1–31) the renewals stick to, set when the date is chosen by hand (see
+     * anchorDayFor); null on older rows: nextRenewalKey derives it from `startedAt`.
+     */
+    renewalAnchorDay: integer("renewalAnchorDay"),
     autoRenew: integer("autoRenew", { mode: "boolean" }).notNull().default(true),
     reminderEnabled: integer("reminderEnabled", { mode: "boolean" }).notNull().default(true),
     /** Set when the service is ended: no reminders, not in totals. */
@@ -847,7 +852,8 @@ export const emailLog = sqliteTable(
     to: text("to").notNull(),
     bcc: text("bcc"),
     subject: text("subject").notNull(),
-    text: text("text").notNull(),
+    /** `text` and `html` are emptied after EMAIL_LOG_BODY_RETENTION_DAYS (both null). */
+    text: text("text"),
     html: text("html"),
     /** Text or html was cut to fit: the row cannot be sent again. */
     truncated: integer("truncated", { mode: "boolean" }).notNull().default(false),
@@ -865,6 +871,8 @@ export const emailLog = sqliteTable(
     /** e.g. `renewal_reminder:<id>`, `share:<id>`, `status_event:<id>`. */
     ref: text("ref"),
     resendOfId: text("resendOfId"),
+    /** Claim of «Reinvia»: set once, atomically, before this row is sent again. */
+    resentAt: ts("resentAt"),
     /** null = sent automatically. */
     byUserId: text("byUserId"),
     createdAt: ts("createdAt").notNull(),

@@ -10,6 +10,7 @@ import {
   getEmail,
   listEmails,
   parseEmailFilter,
+  recipientRefused,
   resendEmail,
   sweepEmailLog,
   withEmailLog,
@@ -86,6 +87,41 @@ describe("withEmailLog", () => {
     expect(rows(db)).toMatchObject([{ status: "inviata", rejected: ["x@example.it"] }]);
   });
 
+  it("a refused recipient is an error even when the hidden copy is accepted", async () => {
+    const db = createTestDb();
+    const result = { ...OK, accepted: ["copia@example.it"], rejected: ["A@Example.it"] };
+    await withEmailLog(mailer(async () => result), db, now).send(message({ bcc: "copia@example.it" }));
+    expect(rows(db)).toMatchObject([{ status: "errore", error: "rifiutata dal server: A@Example.it", rejected: ["A@Example.it"], sentAt: null }]);
+    db.delete(emailLog).run();
+    await withEmailLog(mailer(async () => ({ ...OK, rejected: ["copia@example.it"] })), db, now).send(message({ bcc: "copia@example.it" }));
+    expect(rows(db)).toMatchObject([{ status: "inviata", rejected: ["copia@example.it"], error: null }]);
+  });
+
+  it("matches the refused address by its mailbox, display name and IDN apart", () => {
+    const result = (rejected: string) => ({ accepted: ["copia@example.it"], rejected: [rejected] });
+    expect(recipientRefused("Mario <mario@città.it>", result("mario@xn--citt-3na.it"))).toBe(true);
+    expect(recipientRefused("a@example.it, b@example.it", result("b@example.it"))).toBe(true);
+    expect(recipientRefused("a@example.it", result("copia@example.it"))).toBe(false);
+  });
+
+  it.each([
+    ["success", async () => OK, "inviata", null],
+    ["failure", async () => { throw new Error("timeout"); }, "errore", "timeout"],
+  ])("writes the real outcome (%s) over a row the sweep called unknown meanwhile", async (_label, outcome, status, error) => {
+    const db = createTestDb();
+    const logged = withEmailLog(
+      mailer(async () => {
+        sweepEmailLog(db, new Date(NOW.getTime() + 2 * 3_600_000));
+        expect(rows(db)[0].status).toBe("sconosciuto");
+        return outcome();
+      }),
+      db,
+      now,
+    );
+    await logged.send(message()).catch(() => {});
+    expect(rows(db)).toMatchObject([{ status, error }]);
+  });
+
   it("truncates huge bodies and marks the row", async () => {
     const db = createTestDb();
     await withEmailLog(mailer(), db, now).send(message({ html: "x".repeat(200_001), text: "y".repeat(50_001) }));
@@ -120,10 +156,25 @@ describe("sweepEmailLog", () => {
     insert(db, "running", { status: "in_invio", createdAt: ago(HOUR) });
     insert(db, "old", { createdAt: ago(365 * DAY + 1) });
     insert(db, "edge", { createdAt: ago(365 * DAY) });
-    expect(sweepEmailLog(db, NOW)).toEqual({ unknown: 1, deleted: 1 });
+    expect(sweepEmailLog(db, NOW)).toEqual({ unknown: 1, emptied: 1, deleted: 1 });
     const after = Object.fromEntries(rows(db).map((r) => [r.id, r.status]));
     expect(after).toEqual({ stuck: "sconosciuto", running: "in_invio", edge: "inviata" });
     expect(db.select().from(emailLog).where(eq(emailLog.id, "stuck")).get()?.error).toBe(EMAIL_INTERRUPTED);
+  });
+});
+
+describe("sweepEmailLog: bodies", () => {
+  it("empties text and html after 90 days, keeps the rest and refuses the resend", async () => {
+    const db = createTestDb();
+    insert(db, "aged", { status: "errore", html: "<p>link personale</p>", createdAt: ago(90 * DAY + 1) });
+    insert(db, "recent", { status: "errore", html: "<p>x</p>", createdAt: ago(90 * DAY) });
+    expect(sweepEmailLog(db, NOW)).toEqual({ unknown: 0, emptied: 1, deleted: 0 });
+    expect(sweepEmailLog(db, NOW).emptied).toBe(0);
+    expect(getEmail(db, "aged")).toMatchObject({ text: null, html: null, subject: "Oggetto", resendBlock: "scaduta" });
+    expect(getEmail(db, "recent")).toMatchObject({ text: "Testo", resendBlock: null });
+    const send = vi.fn<Mailer["send"]>(async () => OK);
+    await expect(resendEmail(db, "aged", { mailer: mailer(send), now }, admin)).rejects.toThrow("non è più conservato");
+    expect(send).not.toHaveBeenCalled();
   });
 });
 
@@ -186,7 +237,7 @@ describe("resendEmail", () => {
     const db = createTestDb();
     insert(db, "failed", { status: "errore", html: "<p>Testo</p>", bcc: "copia@example.it", kind: "preventivo", jobId: "j1", ...o });
     const send = vi.fn<Mailer["send"]>(async () => OK);
-    const deps = { mailer: withEmailLog(mailer(send), db, now) };
+    const deps = { mailer: withEmailLog(mailer(send), db, now), now };
     return { db, deps, send };
   }
 
@@ -200,6 +251,18 @@ describe("resendEmail", () => {
     expect(rows(db).find((r) => r.id !== "failed")).toMatchObject({ status: "inviata", resendOfId: "failed" });
     await expect(resendEmail(db, "failed", deps, admin)).rejects.toThrow("già stata reinviata");
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("after a failed resend only the new attempt can be sent again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { db, deps, send } = fixture();
+    send.mockRejectedValueOnce(new Error("SMTP giù"));
+    await expect(resendEmail(db, "failed", deps, admin)).rejects.toThrow("Reinvio non riuscito");
+    await expect(resendEmail(db, "failed", deps, admin)).rejects.toThrow("già stata reinviata");
+    const attempt = rows(db).find((r) => r.id !== "failed")!;
+    expect(attempt).toMatchObject({ status: "errore", resendOfId: "failed", resentAt: null });
+    await resendEmail(db, attempt.id, deps, admin);
+    expect(rows(db).filter((r) => r.status === "inviata")).toMatchObject([{ resendOfId: "failed" }]);
   });
 
   it("does not send twice on a double click", async () => {

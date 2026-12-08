@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "a80d1dab-6a51-4787-ad43-c61d89ff66b1",
+  "id": "3ce4aa69-4a2f-4f32-952e-6ba60a956196",
   "prevIds": [
     "27a61afe-ee09-4a9f-bb77-760b68c7c539"
   ],
@@ -1124,7 +1124,7 @@
       "table": "email_log",
       "name": "text",
       "type": "text",
-      "notNull": true,
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
@@ -1264,6 +1264,16 @@
       "table": "email_log",
       "name": "resendOfId",
       "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "email_log",
+      "name": "resentAt",
+      "type": "integer",
       "notNull": false,
       "autoincrement": false,
       "default": null,
@@ -2675,6 +2685,16 @@
       "name": "nextRenewalAt",
       "type": "text",
       "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "service",
+      "name": "renewalAnchorDay",
+      "type": "integer",
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,

@@ -53,7 +53,7 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <PageHeader title="Email inviate" description="Le email automatiche del CRM degli ultimi 12 mesi (la Posta non è compresa)." />
+      <PageHeader title="Email inviate" description="Le email automatiche del CRM degli ultimi 12 mesi, con il testo per i primi 90 giorni (la Posta non è compresa)." />
 
       <section aria-label="Ultimi 7 giorni" className="mb-6">
         <h2 className="mb-2 text-sm font-medium text-muted-foreground">Ultimi 7 giorni</h2>

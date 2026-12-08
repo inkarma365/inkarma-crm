@@ -20,13 +20,15 @@ import {
   renewalSettingsSchema,
   SUBJECT_MAX,
 } from "@/domain/settings-validation";
+import { SIGN } from "@/domain/default-templates";
 import { renderTemplate } from "@/domain/templates";
 import { EmailPreviewDialog } from "./email-preview-dialog";
 import { insertPlaceholder, PlaceholderChips, PlaceholderHelp, PlaceholderWarning } from "./placeholders";
 import { SaveBar } from "./save-bar";
 import { SettingsCard } from "./section";
 
-type Values = { renewals: RenewalSettings; payments: Settings["payments"]; monitoring: MonitoringSettings };
+/** overdueFrom is written by the server only: the form neither shows it as a field nor sends it. */
+type Values = { renewals: Omit<RenewalSettings, "overdueFrom">; payments: Settings["payments"]; monitoring: MonitoringSettings };
 type UserOption = { id: string; name: string; email: string; active: boolean };
 
 function toDraft({ renewals, payments, monitoring }: Values) {
@@ -46,10 +48,30 @@ function toDraft({ renewals, payments, monitoring }: Values) {
 
 const integerInput = (text: string) => /^\d+$/.test(text.trim()) ? Number(text) : NaN;
 
+const HAS_PAYMENT = /\{\{\s*pagamento\s*\}\}/;
+
+/** `body` with {{pagamento}} added at the end, before the default sign-off when it closes the text. */
+const withPayment = (body: string) =>
+  body.endsWith(SIGN) ? `${body.slice(0, -SIGN.length)}\n\n{{pagamento}}${SIGN}` : `${body.trimEnd()}\n\n{{pagamento}}`;
+
+/** Non-blocking: payment instructions are written but this text never shows them. */
+function PaymentWarning({ onInsert }: { onInsert: () => void }) {
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-amber-800 dark:text-amber-400">
+      <span>Hai scritto istruzioni di pagamento, ma questo testo non le mostra: manca {"{{pagamento}}"}.</span>
+      <Button type="button" variant="outline" size="sm" className="h-11 md:h-8" onClick={onInsert}>
+        Inserisci {"{{pagamento}}"}
+      </Button>
+    </div>
+  );
+}
+
 export function RenewalsEditor({
-  initial, users, example, overdueExample, adminEmail,
+  initial, users, example, overdueExample, adminEmail, overdueSince,
 }: {
   initial: Values;
+  /** Day the solleciti were switched on, when they are on. */
+  overdueSince: string | null;
   users: UserOption[];
   example: Record<string, string>;
   overdueExample: Record<string, string>;
@@ -67,6 +89,7 @@ export function RenewalsEditor({
   const overdueBodyRef = useRef<HTMLTextAreaElement>(null);
   const { renewals, payments, monitoring } = draft;
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  const hasInstructions = Object.values(payments).some((text) => text.trim());
 
   function setRenewal<K extends keyof typeof renewals>(key: K, value: (typeof renewals)[K]) {
     setDraft((current) => ({ ...current, renewals: { ...current.renewals, [key]: value } }));
@@ -170,6 +193,9 @@ export function RenewalsEditor({
               value={renewals.body} onFocus={() => setFocused("body")}
               onChange={(e) => setRenewal("body", e.target.value)} />
             <PlaceholderWarning text={renewals.body} allowed={RENEWAL_KEYS} />
+            {hasInstructions && !HAS_PAYMENT.test(renewals.body) && (
+              <PaymentWarning onInsert={() => setRenewal("body", withPayment(renewals.body))} />
+            )}
           </Field>
           <PlaceholderChips vars={RENEWAL_VARS} target={focused === "subject" ? "Oggetto" : "Testo dell'email"}
             onInsert={(key) => {
@@ -202,6 +228,11 @@ export function RenewalsEditor({
             <Switch id="overdue-enabled" checked={renewals.overdueEnabled} onCheckedChange={(v) => setRenewal("overdueEnabled", v)} />
             Invia un sollecito per i servizi scaduti e non rinnovati
           </FieldLabel>
+          <p className="text-sm text-muted-foreground">
+            I solleciti riguardano i servizi che scadono da oggi in poi: quelli già scaduti restano nell&apos;elenco «scaduto · da
+            pagare» in Rinnovi.
+            {overdueSince && ` Accesi per le scadenze dal ${overdueSince.split("-").reverse().join("/")}.`}
+          </p>
           <Field className="sm:max-w-72">
             <FieldLabel htmlFor="overdue-days">Giorni dopo la scadenza</FieldLabel>
             <Input id="overdue-days" className="h-11 md:h-9" value={renewals.overdueDays}
@@ -221,6 +252,9 @@ export function RenewalsEditor({
               value={renewals.overdueBody} onFocus={() => setOverdueFocused("overdueBody")}
               onChange={(e) => setRenewal("overdueBody", e.target.value)} />
             <PlaceholderWarning text={renewals.overdueBody} allowed={RENEWAL_KEYS} />
+            {hasInstructions && !HAS_PAYMENT.test(renewals.overdueBody) && (
+              <PaymentWarning onInsert={() => setRenewal("overdueBody", withPayment(renewals.overdueBody))} />
+            )}
           </Field>
           <PlaceholderChips vars={RENEWAL_VARS} target={overdueFocused === "overdueSubject" ? "Oggetto del sollecito" : "Testo del sollecito"}
             onInsert={(key) => {

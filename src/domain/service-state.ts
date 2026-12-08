@@ -1,8 +1,7 @@
 import { daysUntil, effectiveLeadDays, type BillingPeriod } from "./billing-period.ts";
 import type { RenewalSettings } from "./defaults.ts";
-import type { PaymentStatus } from "./payment.ts";
 
-/** What a service of a customer needs now, derived from its dates and its last renewal. */
+/** What a service of a customer needs now, derived from its dates and unpaid renewals. */
 export type ServiceState = "attivo" | "in_scadenza" | "scaduto" | "da_incassare" | "cessato";
 
 export const SERVICE_STATE_LABELS: Record<ServiceState, string> = {
@@ -25,13 +24,14 @@ export function serviceLeadDays(
 
 export function serviceState(
   s: { cancelledAt: Date | null; nextRenewalAt: string; period: BillingPeriod; reminderDays: number[] | null },
-  lastLog: { paymentStatus: PaymentStatus | null } | null | undefined,
+  /** Any of its renewals is still to collect, not only the last one. */
+  hasUnpaid: boolean,
   settings: Pick<RenewalSettings, "leadDays" | "shortPeriodLeadDays">,
   todayKey: string,
 ): ServiceState {
   if (s.cancelledAt) return "cessato";
   const days = daysUntil(todayKey, s.nextRenewalAt);
   if (days < 0) return "scaduto";
-  if (lastLog?.paymentStatus === "da_incassare") return "da_incassare";
+  if (hasUnpaid) return "da_incassare";
   return days <= Math.max(...serviceLeadDays(s, settings)) ? "in_scadenza" : "attivo";
 }

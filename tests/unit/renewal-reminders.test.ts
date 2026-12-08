@@ -18,13 +18,13 @@ import {
   type ReminderRow,
 } from "@/server/renewal-reminders";
 import type { RenewalItem } from "@/server/renewals";
-import { updateSettings } from "@/server/settings";
+import { getSettings, saveRenewalsForm, updateSettings } from "@/server/settings";
 import { createTestDb } from "../helpers/db";
 import { SENT, testDeps } from "../helpers/deps";
 
 const today = "2026-12-02";
 const dueDate = "2027-01-01";
-const settings = { ...DEFAULT_SETTINGS.renewals, leadDays: [30, 7] };
+const settings = { ...DEFAULT_SETTINGS.renewals, leadDays: [30, 7], overdueEnabled: true, overdueFrom: "2026-01-01" };
 
 function item(overrides: Partial<RenewalItem> = {}): RenewalItem {
   return {
@@ -346,6 +346,13 @@ describe("currentStage: own notice days and solleciti", () => {
     expect(at(-3, {}, { ...settings, overdueEnabled: false })).toBeNull();
   });
 
+  it("is off by default and covers only expiries from the day it was switched on", () => {
+    expect(DEFAULT_SETTINGS.renewals).toMatchObject({ overdueEnabled: false, overdueFrom: null });
+    expect(at(-3, {}, { ...settings, overdueFrom: null as unknown as string })).toBeNull();
+    expect(at(-3, {}, { ...settings, overdueFrom: addDaysKey(today, -2) })).toBeNull();
+    expect(at(-3, {}, { ...settings, overdueFrom: addDaysKey(today, -3) })).toBe(-3);
+  });
+
   it("uses the service's own days as they are, without the short period rule", () => {
     const own = { reminderDays: [60, 10], period: "mensile" as const };
     expect([61, 60, 11, 10, 0].map((days) => at(days, own))).toEqual([null, 60, 60, 10, 10]);
@@ -364,7 +371,7 @@ describe("runRenewalReminders: solleciti", () => {
   function overdueFixture() {
     const f = fixture();
     updateSettings(f.db, {
-      renewals: { overdueSubject: "Sollecito {{scadenza}}", overdueBody: "{{giorni}} giorni\n\n{{elenco}}\n\n{{pagamento}}\n\nGrazie" },
+      renewals: { overdueEnabled: true, overdueFrom: "2026-11-29", overdueSubject: "Sollecito {{scadenza}}", overdueBody: "{{giorni}} giorni\n\n{{elenco}}\n\n{{pagamento}}\n\nGrazie" },
       payments: { instructions: { bonifico: "IBAN IT00 X", paypal: "paga@example.com" } },
     });
     // 3 days before «today» of the fixture (2026-12-02)
@@ -398,6 +405,34 @@ describe("runRenewalReminders: solleciti", () => {
     db.update(service).set({ nextRenewalAt: "2027-11-29" }).run();
     advance(12 * DAY);
     expect((await runRenewalReminders(db, deps)).sent).toBe(0);
+  });
+
+  it("switching the solleciti on never writes about what had already expired", async () => {
+    const { db, deps, sent } = overdueFixture();
+    updateSettings(db, { renewals: { overdueEnabled: false, overdueFrom: null } });
+    saveRenewalsForm(db, { renewals: { overdueEnabled: true } }, initialTime);
+    expect(getSettings(db).renewals.overdueFrom).toBe(today);
+    expect((await runRenewalReminders(db, deps)).sent).toBe(0);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("records the switch-on day server side: kept while on or off, reset when switched on again", () => {
+    const db = createTestDb();
+    const save = (overdueEnabled: boolean, day: string, extra: Record<string, unknown> = {}) =>
+      saveRenewalsForm(db, { renewals: { overdueEnabled, ...extra } }, new Date(`${day}T08:00:00Z`)).renewals.overdueFrom;
+    expect(save(false, "2026-12-01", { overdueFrom: "2020-01-01" })).toBeNull();
+    expect(save(true, "2026-12-02", { overdueFrom: "2020-01-01" })).toBe("2026-12-02");
+    expect(save(true, "2026-12-05")).toBe("2026-12-02");
+    expect(save(false, "2026-12-06")).toBe("2026-12-02");
+    expect(save(true, "2026-12-09")).toBe("2026-12-09");
+  });
+
+  it("marks the reminder failed when the customer is refused and only the hidden copy goes", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { db, deps, reminders } = overdueFixture();
+    deps.mailer = { send: async () => ({ ...SENT, accepted: ["ufficio@example.com"], rejected: ["cliente@example.com"] }) };
+    expect(await runRenewalReminders(db, deps)).toMatchObject({ sent: 0, failed: 1 });
+    expect(reminders()).toMatchObject([{ status: "errore", error: "Il server ha rifiutato l'indirizzo del cliente" }]);
   });
 
   it("retries a failed sollecito after the due date", async () => {

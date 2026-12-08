@@ -5,7 +5,12 @@ export type { EmailLogKind, EmailLogStatus, EmailTransport };
 
 /** Rows older than this are deleted by the monitor worker. */
 export const EMAIL_LOG_RETENTION_DAYS = 365;
-/** An `in_invio` row older than this was interrupted: it becomes `sconosciuto`. */
+/** Text and html (they carry personal links) are emptied earlier; the rest of the row stays. */
+export const EMAIL_LOG_BODY_RETENTION_DAYS = 90;
+/**
+ * An `in_invio` row older than this was interrupted: it becomes `sconosciuto`. It must stay far
+ * above what a live send can take, bounded by the SMTP timeouts (SMTP_TIMEOUTS, server/mailer.ts).
+ */
 export const EMAIL_LOG_STUCK_MS = 60 * 60 * 1000;
 export const EMAIL_LOG_TEXT_MAX = 50_000;
 export const EMAIL_LOG_HTML_MAX = 200_000;

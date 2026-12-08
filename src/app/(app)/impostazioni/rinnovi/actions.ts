@@ -9,14 +9,14 @@ import { requireAdmin } from "@/lib/session";
 import { getDeps } from "@/server/deps";
 import { sendTestEmail } from "@/server/email/test-send";
 import { userMessage } from "@/server/errors";
-import { updateSettings } from "@/server/settings";
+import { saveRenewalsForm } from "@/server/settings";
 
 const formSchema = z.strictObject({ renewals: renewalSettingsSchema, payments: paymentSettingsSchema, monitoring: monitoringSettingsSchema });
 
 export async function saveRenewalsAction(input: unknown): Promise<SettingsResult> {
   await requireAdmin();
   try {
-    updateSettings(getDb(), formSchema.parse(input));
+    saveRenewalsForm(getDb(), formSchema.parse(input), new Date());
   } catch (e) {
     return { ok: false, error: userMessage(e, "settings:renewals") };
   }

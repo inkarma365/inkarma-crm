@@ -73,6 +73,19 @@ test("add-on aligned to its main service, renewal to collect, then paid; emails 
 
   // a test send of the sollecito adds an email to the register next to the ones of the project
   await page.goto("/impostazioni/rinnovi");
+  await expect(page.getByRole("switch", { name: /Invia un sollecito/ })).not.toBeChecked();
+  await expect(page.getByText("I solleciti riguardano i servizi che scadono da oggi in poi")).toBeVisible();
+  // payment instructions with a text that does not show them: warned, one click adds the placeholder
+  const insert = page.getByRole("button", { name: "Inserisci {{pagamento}}", exact: true });
+  const sollecito = page.getByLabel("Testo del sollecito");
+  await expect(async () => {
+    await page.getByLabel("Bonifico").fill("IBAN IT00 X");
+    await sollecito.fill("Testo senza istruzioni");
+    await expect(insert.last()).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
+  await insert.last().click();
+  await expect(sollecito).toHaveValue("Testo senza istruzioni\n\n{{pagamento}}");
+  await page.reload(); // nothing saved
   await expect(async () => {
     await page.getByRole("button", { name: "Invia una prova del sollecito" }).click();
     await expect(page.getByText(`Email di prova inviata a ${ADMIN.email}`)).toBeVisible({ timeout: 5_000 });

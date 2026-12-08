@@ -1,7 +1,7 @@
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { customer, domainName, renewalLog, renewalReminder, service, type ReminderStatus } from "@/db/schema";
-import { annualCents, BILLING_PERIODS, nextRenewalKey, SERVICE_KINDS } from "@/domain/billing-period";
+import { anchorDayFor, annualCents, BILLING_PERIODS, nextRenewalKey, SERVICE_KINDS } from "@/domain/billing-period";
 import { effectiveExpiryKey } from "@/domain/domain-expiry";
 import { displayDomainName } from "@/domain/domain-name";
 import { PAYMENT_METHODS, PAYMENT_NOTE_MAX, type PaymentMethod } from "@/domain/payment";
@@ -83,6 +83,18 @@ function checkParent(db: Db, customerId: string, id: string | null, parentId: st
   }
 }
 
+/**
+ * Anchor of a renewal date chosen by hand. An add-on aligned to its main service takes the main
+ * one's anchor, so the two keep expiring together (a parent of the 31st seen on 28 Feb).
+ */
+function renewalAnchor(db: Db, i: { nextRenewalAt: string; startedAt: string | null; parentServiceId: string | null }): number {
+  const parent = i.parentServiceId ? db.select().from(service).where(eq(service.id, i.parentServiceId)).get() : undefined;
+  if (parent && parent.nextRenewalAt === i.nextRenewalAt) {
+    return parent.renewalAnchorDay ?? anchorDayFor(parent.nextRenewalAt, parent.startedAt);
+  }
+  return anchorDayFor(i.nextRenewalAt, i.startedAt);
+}
+
 function getService(db: Db, id: string): Service {
   const s = db.select().from(service).where(eq(service.id, id)).get();
   if (!s) throw new UserError("Servizio non trovato");
@@ -96,7 +108,7 @@ export function createService(db: Db, customerId: string, input: ServiceInput, b
   checkParent(db, customerId, null, i.parentServiceId, null);
   return db
     .insert(service)
-    .values({ id: crypto.randomUUID(), customerId, ...i, createdById: byUserId, createdAt: now, updatedAt: now })
+    .values({ id: crypto.randomUUID(), customerId, ...i, renewalAnchorDay: renewalAnchor(db, i), createdById: byUserId, createdAt: now, updatedAt: now })
     .returning()
     .get();
 }
@@ -106,7 +118,9 @@ export function updateService(db: Db, id: string, input: ServiceInput, now: Date
   const prev = getService(db, id);
   checkDomain(db, prev.customerId, i.domainId);
   checkParent(db, prev.customerId, id, i.parentServiceId, prev.parentServiceId);
-  return db.update(service).set({ ...i, updatedAt: now }).where(eq(service.id, id)).returning().get()!;
+  // an edit that keeps the date keeps the anchor too (28 Feb of a series of the 31st)
+  const anchor = i.nextRenewalAt !== prev.nextRenewalAt ? { renewalAnchorDay: renewalAnchor(db, i) } : {};
+  return db.update(service).set({ ...i, ...anchor, updatedAt: now }).where(eq(service.id, id)).returning().get()!;
 }
 
 export function deleteService(db: Db, id: string): void {
@@ -193,7 +207,7 @@ export function markServiceRenewed(
     if (!s) throw new UserError("Servizio non trovato");
     if (s.cancelledAt) throw new UserError("Il servizio è cessato: riattivalo prima di rinnovarlo");
     if (p?.expectedFrom && p.expectedFrom !== s.nextRenewalAt) throw new UserError(STALE_RENEWAL);
-    const to = nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt);
+    const to = nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt, s.renewalAnchorDay);
     tx.update(service).set({ nextRenewalAt: to, updatedAt: now }).where(eq(service.id, id)).run();
     tx.insert(renewalLog)
       .values({
@@ -319,17 +333,14 @@ export function listUnpaidRenewals(db: Db): UnpaidRenewal[] {
   });
 }
 
-/** The latest renewal log of each service of a customer (for serviceState). */
-export function latestServiceLogs(db: Db, customerId: string): Map<string, typeof renewalLog.$inferSelect> {
-  const out = new Map<string, typeof renewalLog.$inferSelect>();
-  const logs = db
-    .select()
+/** The services of a customer with at least one renewal still to collect (for serviceState). */
+export function unpaidServiceIds(db: Db, customerId: string): Set<string> {
+  const rows = db
+    .select({ id: renewalLog.itemId })
     .from(renewalLog)
-    .where(and(eq(renewalLog.customerId, customerId), eq(renewalLog.itemKind, "servizio")))
-    .orderBy(desc(renewalLog.at))
+    .where(and(eq(renewalLog.customerId, customerId), eq(renewalLog.itemKind, "servizio"), eq(renewalLog.paymentStatus, "da_incassare")))
     .all();
-  for (const l of logs) if (!out.has(l.itemId)) out.set(l.itemId, l);
-  return out;
+  return new Set(rows.map((r) => r.id));
 }
 
 export type CustomerDomainRow = {
@@ -421,7 +432,7 @@ export function renewalsOverview(db: Db, { days, todayKey }: { days: number; tod
   const serviceById = new Map(db.select().from(service).all().map((s) => [s.id, s]));
   const renewToFor = (it: RenewalItem) => {
     const s = it.kind === "servizio" ? serviceById.get(it.id) : undefined;
-    return s ? nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt) : null;
+    return s ? nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt, s.renewalAnchorDay) : null;
   };
   const rows: RenewalRow[] = all.map((it) => ({ ...it, reminder: reminderFor(it), renewTo: renewToFor(it) }));
 
@@ -460,7 +471,8 @@ export function renewalsOverview(db: Db, { days, todayKey }: { days: number; tod
 function occurrencesUntil(r: RenewalRow, s: typeof service.$inferSelect | undefined, toKey: string): number {
   if (r.kind !== "servizio" || !s) return 1;
   let n = 1;
-  for (let key = nextRenewalKey(r.dueDate, s.period, s.startedAt); key <= toKey && n < 1000; key = nextRenewalKey(key, s.period, s.startedAt)) n++;
+  const next = (from: string) => nextRenewalKey(from, s.period, s.startedAt, s.renewalAnchorDay);
+  for (let key = next(r.dueDate); key <= toKey && n < 1000; key = next(key)) n++;
   return n;
 }
 

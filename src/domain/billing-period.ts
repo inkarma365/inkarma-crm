@@ -57,16 +57,26 @@ export function addMonthsClamped(key: string, months: number, anchorDay?: number
 }
 
 /**
- * The renewal date after `current` for a service billed every `period`. `startedAt` (a day key),
- * when known, anchors the day of month (see addMonthsClamped), as long as `current` still belongs
- * to that series: a renewal date set on another day (e.g. an add-on aligned to its main service)
- * keeps its own day.
+ * The day of month a renewal date chosen by hand anchors the series to: its own day, except when
+ * it is the month-end clamp of the start day (started on the 31st, renewal on 28 Feb → 31).
  */
-export function nextRenewalKey(current: string, period: BillingPeriod, startedAt?: string | null): string {
-  let anchor = startedAt && isDateKey(startedAt) ? splitKey(startedAt)[2] : undefined;
-  if (anchor !== undefined && isDateKey(current)) {
+export function anchorDayFor(nextRenewal: string, startedAt?: string | null): number {
+  const [y, m, d] = splitKey(nextRenewal);
+  const start = startedAt && isDateKey(startedAt) ? splitKey(startedAt)[2] : d;
+  return start > d && d === daysInMonth(y, m) ? start : d;
+}
+
+/**
+ * The renewal date after `current` for a service billed every `period`, clamped at month ends
+ * around `anchorDay` (31 Jan → 28 Feb → 31 Mar → 30 Apr). Without one (rows older than the
+ * column), `startedAt` anchors the day, as long as `current` still belongs to that series.
+ */
+export function nextRenewalKey(current: string, period: BillingPeriod, startedAt?: string | null, anchorDay?: number | null): string {
+  let anchor = anchorDay ?? undefined;
+  if (anchor === undefined && startedAt && isDateKey(startedAt) && isDateKey(current)) {
     const [y, m, d] = splitKey(current);
-    if (d !== Math.min(anchor, daysInMonth(y, m))) anchor = undefined;
+    const start = splitKey(startedAt)[2];
+    if (d === Math.min(start, daysInMonth(y, m))) anchor = start;
   }
   return addMonthsClamped(current, PERIOD_MONTHS[period], anchor);
 }

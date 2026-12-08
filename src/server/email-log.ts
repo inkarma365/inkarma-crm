@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gte, inArray, lt, or, sql, type SQL } from "drizzle-orm";
+import { domainToASCII } from "node:url";
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { customer, emailLog, job, service, user } from "@/db/schema";
 import {
+  EMAIL_LOG_BODY_RETENTION_DAYS,
   EMAIL_LOG_ERROR_MAX,
   EMAIL_LOG_HTML_MAX,
   EMAIL_LOG_KINDS,
@@ -38,6 +40,23 @@ export function cleanError(e: unknown, secrets: (string | undefined)[] = [proces
     .replace(/\s+/g, " ")
     .trim();
   return s.slice(0, EMAIL_LOG_ERROR_MAX);
+}
+
+const bare = (address: string) => {
+  const a = (/<([^>]*)>/.exec(address)?.[1] ?? address).trim().toLowerCase();
+  const at = a.lastIndexOf("@");
+  return at < 0 ? a : `${a.slice(0, at)}@${domainToASCII(a.slice(at + 1)) || a.slice(at + 1)}`;
+};
+
+/**
+ * True when the email did not reach who it was written for: the server refused one of the `to`
+ * recipients (even if it took the hidden copy), or it refused everybody. A refused Bcc is not one.
+ */
+export function recipientRefused(to: string, result: Pick<SendResult, "accepted" | "rejected">): boolean {
+  if (!result.rejected.length) return false;
+  if (!result.accepted.length) return true;
+  const wanted = new Set(to.split(",").map(bare).filter(Boolean));
+  return result.rejected.some((r) => wanted.has(bare(r)));
 }
 
 function rowFor(id: string, msg: MailMessage, transport: EmailLogRow["transport"], at: Date): typeof emailLog.$inferInsert {
@@ -100,7 +119,8 @@ export function withEmailLog(inner: Mailer, db: Db | (() => Db), now: () => Date
         throw e;
       }
 
-      const refused = result.rejected.length > 0 && result.accepted.length === 0;
+      // by id only: a row the sweep already called `sconosciuto` gets the real outcome
+      const refused = recipientRefused(msg.to, result);
       record(id, {
         status: refused ? "errore" : "inviata",
         error: refused ? cleanError(`rifiutata dal server: ${result.rejected.join(", ")}`) : null,
@@ -115,8 +135,11 @@ export function withEmailLog(inner: Mailer, db: Db | (() => Db), now: () => Date
   };
 }
 
-/** Daily maintenance: interrupted sends become `sconosciuto`, rows older than a year are deleted. */
-export function sweepEmailLog(db: Db, now: Date): { unknown: number; deleted: number } {
+/**
+ * Daily maintenance: interrupted sends become `sconosciuto`, bodies older than 90 days are
+ * emptied, rows older than a year are deleted.
+ */
+export function sweepEmailLog(db: Db, now: Date): { unknown: number; emptied: number; deleted: number } {
   const unknown = Number(
     db.update(emailLog)
       .set({ status: "sconosciuto", error: EMAIL_INTERRUPTED })
@@ -128,7 +151,16 @@ export function sweepEmailLog(db: Db, now: Date): { unknown: number; deleted: nu
       .where(lt(emailLog.createdAt, new Date(now.getTime() - EMAIL_LOG_RETENTION_DAYS * DAY_MS)))
       .run().changes,
   );
-  return { unknown, deleted };
+  const emptied = Number(
+    db.update(emailLog)
+      .set({ text: null, html: null })
+      .where(and(
+        lt(emailLog.createdAt, new Date(now.getTime() - EMAIL_LOG_BODY_RETENTION_DAYS * DAY_MS)),
+        or(isNotNull(emailLog.text), isNotNull(emailLog.html)),
+      ))
+      .run().changes,
+  );
+  return { unknown, emptied, deleted };
 }
 
 // ── The «Email inviate» page ─────────────────────────────────────────────────────────────────
@@ -265,53 +297,59 @@ export function emailSummary(db: Db, fromKey: string): EmailSummary {
 // ── Detail and «Reinvia» ─────────────────────────────────────────────────────────────────────
 
 /** Why a row cannot be sent again; null = it can. */
-export type ResendBlock = "stato" | "promemoria" | "allegati" | "troncata" | "reinviata";
+export type ResendBlock = "stato" | "reinviata" | "promemoria" | "allegati" | "scaduta" | "troncata";
 
 export const RESEND_BLOCK_MESSAGES: Record<ResendBlock, string> = {
   stato: "Si possono reinviare solo le email non partite",
+  reinviata: "Questa email è già stata reinviata: se anche il nuovo tentativo non è partito, reinvia quello",
   promemoria: "Questo è un promemoria di rinnovo: reinvialo dalla scheda del cliente",
   allegati: "Contiene allegati: reinvia dalla pagina del progetto",
+  scaduta: "Non può essere reinviata: il testo non è più conservato",
   troncata: "Il testo salvato è incompleto: non può essere reinviata",
-  reinviata: "Questa email è già stata reinviata",
 };
 
-/** All resends of an email point to the first one. */
-const rootId = (row: Pick<EmailLogRow, "id" | "resendOfId">) => row.resendOfId ?? row.id;
-
-export function resendBlock(db: Db, row: EmailLogRow): ResendBlock | null {
+export function resendBlock(row: EmailLogRow): ResendBlock | null {
   if (row.status !== "errore" && row.status !== "sconosciuto") return "stato";
+  if (row.resentAt) return "reinviata";
   // the reminder has its own claim and retries: a copy sent from here could reach the customer twice
   if (row.ref?.startsWith("renewal_reminder:")) return "promemoria";
   if (row.attachments?.length) return "allegati";
+  if (row.text === null) return "scaduta";
   if (row.truncated) return "troncata";
-  const root = rootId(row);
-  const sent = db
-    .select({ id: emailLog.id })
-    .from(emailLog)
-    .where(and(or(eq(emailLog.id, root), eq(emailLog.resendOfId, root)), inArray(emailLog.status, ["in_invio", "inviata"])))
-    .get();
-  return sent ? "reinviata" : null;
+  return null;
 }
 
-/** Sends the same email again (administrators only); the new attempt is its own row. */
+/**
+ * Sends the same email again (administrators only); the new attempt is its own row. Each row can
+ * be sent again once: if the new attempt fails too, it is resent from its own row.
+ */
 export async function resendEmail(
   db: Db,
   id: string,
-  deps: { mailer: Mailer },
+  deps: { mailer: Mailer; now: () => Date },
   by: { id: string; role?: string | null },
 ): Promise<void> {
   if (by.role !== "admin") throw new UserError("Solo un amministratore può reinviare un'email");
   const row = db.select().from(emailLog).where(eq(emailLog.id, id)).get();
   if (!row) throw new UserError("Email non trovata");
-  const block = resendBlock(db, row);
+  const block = resendBlock(row);
   if (block) throw new UserError(RESEND_BLOCK_MESSAGES[block]);
+  // the claim: of two concurrent requests only one changes the row
+  const claimed = Number(
+    db.update(emailLog)
+      .set({ resentAt: deps.now() })
+      .where(and(eq(emailLog.id, id), inArray(emailLog.status, ["errore", "sconosciuto"]), isNull(emailLog.resentAt)))
+      .run().changes,
+  );
+  if (claimed !== 1) throw new UserError(RESEND_BLOCK_MESSAGES.reinviata);
+
+  let result: SendResult;
   try {
-    // no await between the check above and the decorator's insert: a double click finds the new row
-    await deps.mailer.send({
+    result = await deps.mailer.send({
       to: row.to,
       ...(row.bcc ? { bcc: row.bcc } : {}),
       subject: row.subject,
-      text: row.text,
+      text: row.text!,
       ...(row.html ? { html: row.html } : {}),
       meta: {
         kind: row.kind,
@@ -319,7 +357,8 @@ export async function resendEmail(
         jobId: row.jobId,
         serviceId: row.serviceId,
         ref: row.ref,
-        resendOfId: rootId(row),
+        // all resends of an email point to the first one
+        resendOfId: row.resendOfId ?? row.id,
         byUserId: by.id,
       },
     });
@@ -327,6 +366,7 @@ export async function resendEmail(
     console.error("[email-log] reinvio non riuscito", cleanError(e));
     throw new UserError("Reinvio non riuscito: controlla l'errore nel registro e riprova più tardi");
   }
+  if (recipientRefused(row.to, result)) throw new UserError("Il server ha rifiutato il destinatario: controlla l'indirizzo");
 }
 
 export type EmailDetail = EmailLogRow & {
@@ -352,6 +392,6 @@ export function getEmail(db: Db, id: string): EmailDetail | null {
     jobCode: j?.code ?? null,
     serviceDescription: s?.description ?? null,
     byUserName: u?.name ?? null,
-    resendBlock: resendBlock(db, row),
+    resendBlock: resendBlock(row),
   };
 }

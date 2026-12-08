@@ -52,6 +52,11 @@ export type RenewalSettings = {
   body: string;
   /** Reminders («solleciti») for services past their due date and not renewed. */
   overdueEnabled: boolean;
+  /**
+   * Rome day the solleciti were last switched on (set by saveRenewalsForm): only services due from
+   * that day get one, so switching them on never emails about old expiries. null = none.
+   */
+  overdueFrom: string | null;
   /** Days AFTER the due date at which a sollecito is sent. */
   overdueDays: number[];
   /** Same placeholders; here {{giorni}} counts the days since the due date. */
@@ -124,7 +129,8 @@ export const DEFAULT_SETTINGS: Settings = {
     body:
       "Gentile {{cliente}},\n\nLe ricordiamo che il {{scadenza}} (tra {{giorni}} giorni) scadono i seguenti servizi:\n\n{{elenco}}\n\nTotale: {{totale}} + IVA\n\n{{pagamento}}\n\nPer evitare interruzioni La preghiamo di provvedere al rinnovo entro la scadenza. Per qualsiasi dubbio, o per modificare i servizi, risponda pure a questa email o ci chiami: siamo a disposizione.\n\nSe ha già provveduto, può ignorare questo messaggio." +
       SIGN,
-    overdueEnabled: true,
+    overdueEnabled: false,
+    overdueFrom: null,
     overdueDays: [3, 15],
     overdueSubject: "Promemoria: servizi scaduti il {{scadenza}} — {{azienda}}",
     overdueBody:

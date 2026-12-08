@@ -4,7 +4,7 @@ CREATE TABLE `email_log` (
 	`to` text NOT NULL,
 	`bcc` text,
 	`subject` text NOT NULL,
-	`text` text NOT NULL,
+	`text` text,
 	`html` text,
 	`truncated` integer DEFAULT false NOT NULL,
 	`attachments` text,
@@ -19,6 +19,7 @@ CREATE TABLE `email_log` (
 	`serviceId` text,
 	`ref` text,
 	`resendOfId` text,
+	`resentAt` integer,
 	`byUserId` text,
 	`createdAt` integer NOT NULL,
 	`sentAt` integer
@@ -29,6 +30,7 @@ ALTER TABLE `renewal_log` ADD `paymentMethod` text;--> statement-breakpoint
 ALTER TABLE `renewal_log` ADD `paidAt` text;--> statement-breakpoint
 ALTER TABLE `renewal_log` ADD `paidById` text;--> statement-breakpoint
 ALTER TABLE `renewal_log` ADD `paymentNote` text;--> statement-breakpoint
+ALTER TABLE `service` ADD `renewalAnchorDay` integer;--> statement-breakpoint
 ALTER TABLE `service` ADD `parentServiceId` text REFERENCES service(id) ON DELETE SET NULL;--> statement-breakpoint
 ALTER TABLE `service` ADD `paymentMethod` text;--> statement-breakpoint
 ALTER TABLE `service` ADD `reminderDays` text;--> statement-breakpoint

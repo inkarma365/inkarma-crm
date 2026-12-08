@@ -11,12 +11,12 @@ import {
   cancelService,
   createService,
   deleteService,
-  latestServiceLogs,
   listUnpaidRenewals,
   markDomainRenewed,
   markRenewalPaid,
   markServiceRenewed,
   serviceInput,
+  unpaidServiceIds,
   updateService,
   type ServiceInput,
 } from "@/server/services";
@@ -125,7 +125,7 @@ describe("renewal with payment", () => {
     const [row] = listUnpaidRenewals(db);
     expect(row).toMatchObject({ customerLabel: "Mario Rossi", label: "Hosting Pro", amountCents: 12000, paymentMethod: "bonifico", toDate: "2028-03-12" });
     expect(db.select().from(renewalLog).get()).toMatchObject({ paidAt: null, paidById: null });
-    expect(latestServiceLogs(db, c1.id).get(main.id)?.paymentStatus).toBe("da_incassare");
+    expect([...unpaidServiceIds(db, c1.id)]).toEqual([main.id]);
 
     expect(() => markRenewalPaid(db, row.id, { paidAt: "2027-01-01" }, "u2", LATER)).toThrow(/futuro/);
     markRenewalPaid(db, row.id, { paidAt: "2026-12-18", method: "", note: "" }, "u2", LATER);
@@ -138,6 +138,14 @@ describe("renewal with payment", () => {
     });
     expect(listUnpaidRenewals(db)).toEqual([]);
     expect(() => markRenewalPaid(db, row.id, {}, "u2", LATER)).toThrow(/non risulta/);
+  });
+  it("stays to collect while an older renewal is unpaid, whatever the later ones", () => {
+    const { db, c1, main } = setup();
+    markServiceRenewed(db, main.id, "u1", NOW, { paid: false });
+    markServiceRenewed(db, main.id, "u1", LATER, { paid: true });
+    expect([...unpaidServiceIds(db, c1.id)]).toEqual([main.id]);
+    markRenewalPaid(db, listUnpaidRenewals(db)[0].id, {}, "u2", LATER);
+    expect(unpaidServiceIds(db, c1.id).size).toBe(0);
   });
   it("does not renew twice from a stale page", () => {
     const { db, main } = setup();
@@ -166,19 +174,57 @@ describe("serviceState", () => {
     reminderDays: null,
     ...o,
   });
-  const unpaid = { paymentStatus: "da_incassare" as const };
-
   it("follows the priority ended, expired, to collect, expiring, active", () => {
-    expect(serviceState(s({ cancelledAt: NOW, nextRenewalAt: "2026-01-01" }), unpaid, settings, "2026-12-08")).toBe("cessato");
-    expect(serviceState(s({ nextRenewalAt: "2026-12-07" }), unpaid, settings, "2026-12-08")).toBe("scaduto");
-    expect(serviceState(s(), unpaid, settings, "2026-12-08")).toBe("da_incassare");
-    expect(serviceState(s({ nextRenewalAt: "2026-12-08" }), null, settings, "2026-12-08")).toBe("in_scadenza");
-    expect(serviceState(s(), { paymentStatus: "pagato" }, settings, "2026-12-08")).toBe("attivo");
+    expect(serviceState(s({ cancelledAt: NOW, nextRenewalAt: "2026-01-01" }), true, settings, "2026-12-08")).toBe("cessato");
+    expect(serviceState(s({ nextRenewalAt: "2026-12-07" }), true, settings, "2026-12-08")).toBe("scaduto");
+    expect(serviceState(s(), true, settings, "2026-12-08")).toBe("da_incassare");
+    expect(serviceState(s({ nextRenewalAt: "2026-12-08" }), false, settings, "2026-12-08")).toBe("in_scadenza");
+    expect(serviceState(s(), false, settings, "2026-12-08")).toBe("attivo");
   });
   it("uses the first effective notice: global, short period or own days", () => {
-    expect(serviceState(s({ nextRenewalAt: "2027-01-07" }), null, settings, "2026-12-08")).toBe("in_scadenza");
-    expect(serviceState(s({ nextRenewalAt: "2027-01-08" }), null, settings, "2026-12-08")).toBe("attivo");
-    expect(serviceState(s({ nextRenewalAt: "2026-12-16", period: "mensile" }), null, settings, "2026-12-08")).toBe("attivo");
-    expect(serviceState(s({ nextRenewalAt: "2027-02-06", reminderDays: [60, 7] }), null, settings, "2026-12-08")).toBe("in_scadenza");
+    expect(serviceState(s({ nextRenewalAt: "2027-01-07" }), false, settings, "2026-12-08")).toBe("in_scadenza");
+    expect(serviceState(s({ nextRenewalAt: "2027-01-08" }), false, settings, "2026-12-08")).toBe("attivo");
+    expect(serviceState(s({ nextRenewalAt: "2026-12-16", period: "mensile" }), false, settings, "2026-12-08")).toBe("attivo");
+    expect(serviceState(s({ nextRenewalAt: "2027-02-06", reminderDays: [60, 7] }), false, settings, "2026-12-08")).toBe("in_scadenza");
+  });
+});
+
+describe("renewal anchor day", () => {
+  const renew = (db: ReturnType<typeof createTestDb>, id: string, times: number) =>
+    Array.from({ length: times }, () => markServiceRenewed(db, id, "u1", NOW).to);
+
+  it("keeps an aligned add-on on the day of its main service", () => {
+    const { db, c1 } = setup();
+    const main = createService(db, c1.id, base({ period: "mensile", startedAt: "2026-12-31", nextRenewalAt: "2027-01-31" }), "u1", NOW);
+    const addon = createService(db, c1.id, base({ period: "mensile", startedAt: "2026-12-15", nextRenewalAt: "2027-01-31", parentServiceId: main.id }), "u1", NOW);
+    expect(addon.renewalAnchorDay).toBe(31);
+    expect(renew(db, addon.id, 3)).toEqual(["2027-02-28", "2027-03-31", "2027-04-30"]);
+    expect(renew(db, main.id, 3)).toEqual(["2027-02-28", "2027-03-31", "2027-04-30"]);
+  });
+
+  it("inherits the main service's day when aligned to a clamped date", () => {
+    const { db, c1 } = setup();
+    const main = createService(db, c1.id, base({ period: "mensile", startedAt: "2026-01-31", nextRenewalAt: "2027-02-28" }), "u1", NOW);
+    const addon = createService(db, c1.id, base({ period: "mensile", startedAt: "2026-12-15", nextRenewalAt: "2027-02-28", parentServiceId: main.id }), "u1", NOW);
+    expect(renew(db, addon.id, 1)).toEqual(["2027-03-31"]);
+  });
+
+  it("changes only when the date is changed, and cannot be set by the client", () => {
+    const { db, c1, get } = setup();
+    const values = base({ period: "mensile", startedAt: "2026-12-15", nextRenewalAt: "2027-01-31" });
+    const s = createService(db, c1.id, { ...values, renewalAnchorDay: 3 } as ServiceInput, "u1", NOW);
+    expect(s.renewalAnchorDay).toBe(31);
+    markServiceRenewed(db, s.id, "u1", NOW);
+    updateService(db, s.id, { ...values, nextRenewalAt: "2027-02-28", priceCents: 1 }, NOW);
+    expect(get(s.id).renewalAnchorDay).toBe(31);
+    updateService(db, s.id, { ...values, nextRenewalAt: "2027-03-10" }, NOW);
+    expect(get(s.id).renewalAnchorDay).toBe(10);
+    expect(renew(db, s.id, 1)).toEqual(["2027-04-10"]);
+  });
+
+  it("brings a 29 February service back to the 29th in leap years", () => {
+    const { db, c1 } = setup();
+    const s = createService(db, c1.id, base({ startedAt: "2028-02-29", nextRenewalAt: "2029-02-28" }), "u1", NOW);
+    expect(renew(db, s.id, 3)).toEqual(["2030-02-28", "2031-02-28", "2032-02-29"]);
   });
 });

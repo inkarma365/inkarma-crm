@@ -1,3 +1,4 @@
+import { isDateKey, romeDateKey } from "@/domain/rome-time";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import { setting, user } from "@/db/schema";
@@ -40,7 +41,8 @@ const patchSchema = z
       .strict(),
     quoteTemplate: z.object({ subject, body }).partial().strict(),
     staleDays: daysField("staleDays"),
-    renewals: renewalSettingsSchema.partial(),
+    // overdueFrom is not part of the form: only the server writes it (saveRenewalsForm)
+    renewals: renewalSettingsSchema.partial().extend({ overdueFrom: z.string().refine(isDateKey, "Data non valida").nullable().optional() }),
     payments: paymentSettingsSchema.partial(),
     monitoring: monitoringSettingsSchema.partial(),
     health: healthSettingsSchema.partial(),
@@ -117,4 +119,19 @@ export function updateSettings(db: Db, patch: DeepPartial<Settings>): Settings {
     }
   });
   return getSettings(db);
+}
+
+/**
+ * Save of the «Rinnovi e avvisi» form. Switching the solleciti from off to on records today (Rome)
+ * as `overdueFrom`; switching them off keeps it. The client cannot set the date.
+ */
+export function saveRenewalsForm(
+  db: Db,
+  form: DeepPartial<Pick<Settings, "renewals" | "payments" | "monitoring">>,
+  now: Date,
+): Settings {
+  const renewals = { ...form.renewals };
+  delete renewals.overdueFrom;
+  const turnedOn = renewals.overdueEnabled === true && !getSettings(db).renewals.overdueEnabled;
+  return updateSettings(db, { ...form, renewals: { ...renewals, ...(turnedOn ? { overdueFrom: romeDateKey(now) } : {}) } });
 }

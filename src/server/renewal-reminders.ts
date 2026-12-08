@@ -12,6 +12,7 @@ import { formatEuro } from "@/lib/format";
 import type { Deps } from "@/server/deps";
 import { brandFromSettings } from "@/server/email/brand";
 import { renewalEmail } from "@/server/email/content";
+import { recipientRefused } from "@/server/email-log";
 import { sendCustomerEmail } from "@/server/email/send";
 import { UserError } from "@/server/errors";
 import { SMTP_MISSING } from "@/server/mailer";
@@ -28,6 +29,7 @@ const MAX_ATTEMPTS = 3;
 const HOUR_MS = 60 * 60 * 1000;
 const INTERRUPTED = "Invio interrotto: verifica se l'email è partita prima di reinviarla";
 const SEND_FAILED = "Invio del promemoria non riuscito";
+const REFUSED = "Il server ha rifiutato l'indirizzo del cliente";
 const NO_EMAIL = "Aggiungi l'email del cliente prima di inviare il promemoria";
 const NO_ITEMS = "Nessuna voce di questo promemoria è ancora da rinnovare per questa scadenza";
 
@@ -60,6 +62,8 @@ export function currentStage(item: RenewalItem, settings: RenewalSettings, today
   if (!item.reminderEnabled) return null;
   if (days < 0) {
     if (item.kind !== "servizio" || -days > overdueWindowDays(settings)) return null;
+    // only expiries from the day the solleciti were switched on
+    if (!settings.overdueFrom || item.dueDate < settings.overdueFrom) return null;
     const passed = settings.overdueDays.filter((stage) => stage <= -days);
     return passed.length ? -Math.max(...passed) : null;
   }
@@ -303,7 +307,7 @@ async function deliver(
   const bcc = renewals.bccCompany && copy && copy.toLowerCase() !== row.to.toLowerCase() ? copy : undefined;
   let error: string | null = null;
   try {
-    await sendCustomerEmail(deps, {
+    const result = await sendCustomerEmail(deps, {
       to: row.to,
       ...renewalEmail(
         overdue ? { subject: renewals.overdueSubject, body: renewals.overdueBody } : renewals,
@@ -320,6 +324,8 @@ async function deliver(
         byUserId,
       },
     });
+    // the hidden copy can be accepted while the customer is not
+    if (recipientRefused(row.to, result)) error = REFUSED;
   } catch (e) {
     console.error(`[renewal-reminders] ${row.id}`, e);
     error = e instanceof Error && e.message === SMTP_MISSING ? SMTP_MISSING : SEND_FAILED;
