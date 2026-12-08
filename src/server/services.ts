@@ -53,7 +53,8 @@ function checkDomain(db: Db, customerId: string, domainId: string | null) {
   if (!d || d.customerId !== customerId) throw new UserError("Il dominio scelto non appartiene a questo cliente");
 }
 
-function getService(db: Db, id: string): Service {
+/** The service, or a `UserError` "Servizio non trovato". */
+export function getService(db: Db, id: string): Service {
   const s = db.select().from(service).where(eq(service.id, id)).get();
   if (!s) throw new UserError("Servizio non trovato");
   return s;
@@ -70,11 +71,20 @@ export function createService(db: Db, customerId: string, input: ServiceInput, b
     .get();
 }
 
-export function updateService(db: Db, id: string, input: ServiceInput, now: Date = new Date()): Service {
+/**
+ * `check` (optional) sees the stored service right before the write, in the same transaction: the
+ * external API passes its If-Match comparison here, so nothing can change in between.
+ */
+export type ServiceCheck = (current: Service) => void;
+
+export function updateService(db: Db, id: string, input: ServiceInput, now: Date = new Date(), check?: ServiceCheck): Service {
   const i = serviceInput.parse(input);
-  const prev = getService(db, id);
-  checkDomain(db, prev.customerId, i.domainId);
-  return db.update(service).set({ ...i, updatedAt: now }).where(eq(service.id, id)).returning().get()!;
+  return db.transaction((tx) => {
+    const prev = getService(tx as unknown as Db, id);
+    check?.(prev);
+    checkDomain(tx as unknown as Db, prev.customerId, i.domainId);
+    return tx.update(service).set({ ...i, updatedAt: now }).where(eq(service.id, id)).returning().get()!;
+  });
 }
 
 export function deleteService(db: Db, id: string): void {
@@ -83,21 +93,26 @@ export function deleteService(db: Db, id: string): void {
 }
 
 /** Ended service: out of totals, renewals and reminders, but kept in the history. */
-export function cancelService(db: Db, id: string, now: Date = new Date()): void {
-  getService(db, id);
-  db.update(service).set({ cancelledAt: now, updatedAt: now }).where(eq(service.id, id)).run();
+export function cancelService(db: Db, id: string, now: Date = new Date(), check?: ServiceCheck): void {
+  db.transaction((tx) => {
+    check?.(getService(tx as unknown as Db, id));
+    tx.update(service).set({ cancelledAt: now, updatedAt: now }).where(eq(service.id, id)).run();
+  });
 }
 
-export function reactivateService(db: Db, id: string, now: Date = new Date()): void {
-  getService(db, id);
-  db.update(service).set({ cancelledAt: null, updatedAt: now }).where(eq(service.id, id)).run();
+export function reactivateService(db: Db, id: string, now: Date = new Date(), check?: ServiceCheck): void {
+  db.transaction((tx) => {
+    check?.(getService(tx as unknown as Db, id));
+    tx.update(service).set({ cancelledAt: null, updatedAt: now }).where(eq(service.id, id)).run();
+  });
 }
 
 /** "Rinnovato": moves the renewal one period ahead and logs it; the amount is the price at that moment. */
-export function markServiceRenewed(db: Db, id: string, byUserId: string | null, now: Date = new Date()): { from: string; to: string } {
+export function markServiceRenewed(db: Db, id: string, byUserId: string | null, now: Date = new Date(), check?: ServiceCheck): { from: string; to: string } {
   return db.transaction((tx) => {
     const s = tx.select().from(service).where(eq(service.id, id)).get();
     if (!s) throw new UserError("Servizio non trovato");
+    check?.(s);
     if (s.cancelledAt) throw new UserError("Il servizio è cessato: riattivalo prima di rinnovarlo");
     const to = nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt);
     tx.update(service).set({ nextRenewalAt: to, updatedAt: now }).where(eq(service.id, id)).run();

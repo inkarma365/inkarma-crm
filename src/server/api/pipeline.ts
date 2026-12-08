@@ -184,8 +184,8 @@ async function execute(
       if (!idemKey) throw idempotencyKeyRequired();
       if (!IDEMPOTENCY_KEY_RE.test(idemKey)) throw badRequest("invalid_idempotency_key", "Idempotency-Key must be 8 to 128 characters of A-Z a-z 0-9 _ -");
     }
-    // 9a. If-Match present
-    if (op.ifMatch && !opts.ifMatch?.trim()) throw preconditionRequired();
+    // 9a. If-Match present (an operation with function scopes answers 403 before 428: see below)
+    if (op.ifMatch && typeof op.scopes !== "function" && !opts.ifMatch?.trim()) throw preconditionRequired();
 
     // 6. body and validation
     const kind: BodyKind = op.bodyKind ?? "json";
@@ -199,6 +199,7 @@ async function execute(
     if (typeof op.scopes === "function") {
       const missing = missingScopes(principal.scopes, op.scopes(input));
       if (missing.length > 0) throw forbid(missing);
+      if (op.ifMatch && !opts.ifMatch?.trim()) throw preconditionRequired();
     }
     // batch: the rest of the cost, all or nothing
     const units = op.cost ? Math.max(1, Math.floor(op.cost(input))) : 1;
@@ -264,7 +265,8 @@ async function execute(
       output = parsed.data;
       const status = res.status ?? 200;
       const headers: Record<string, string> = { ...baseHeaders(requestId), ...extraHeaders, ...res.headers, "Content-Type": "application/json; charset=utf-8" };
-      if (op.etag) headers.ETag = etagOf(output);
+      // an operation whose answer carries more than the resource (scope-filtered sub-objects) sets the ETag itself
+      if (op.etag && !Object.keys(res.headers ?? {}).some((h) => h.toLowerCase() === "etag")) headers.ETag = etagOf(output);
       outcome = { status, requestId, headers, json: output };
       if (reservation) {
         complete(db, { apiKeyId: keyId, key: reservation, status, body: output });

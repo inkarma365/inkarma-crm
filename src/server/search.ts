@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { customer, domainName, job } from "@/db/schema";
+import { customer, domainName, job, service } from "@/db/schema";
 import type { CategoryRef } from "@/domain/categories";
 import { normalizeDomainName } from "@/domain/domain-name";
 import { phoneDigits } from "@/domain/phone";
@@ -110,6 +110,31 @@ export function searchAll(db: Db, rawQ: string, opts: { openOnly?: boolean } = {
   const catalogs = loadJobCatalogs(db, jobIds);
   const jobs = jobIds.map((id) => ({ ...byId.get(id)!, categories: catalogs.get(id)?.categories ?? [] }));
   return { jobs, customers, ...(domains && { domains }) };
+}
+
+export type SearchService = { id: string; description: string; customerId: string; customer: string; cancelled: boolean };
+
+const MAX_SERVICES = 5;
+
+/** Services (external API search) whose description, supplier or customer matches the term; at most 5. */
+export function searchServices(db: Db, rawQ: string): SearchService[] {
+  const q = (rawQ ?? "").trim().slice(0, 100);
+  if (q.length < 2) return [];
+  return db
+    .select({ id: service.id, description: service.description, cancelledAt: service.cancelledAt, c: customer })
+    .from(service)
+    .innerJoin(customer, eq(customer.id, service.customerId))
+    .where(or(like(sql`${service.description}`, q), like(sql`${service.provider}`, q), like(sql`${customer.name}`, q), like(sql`${customer.companyName}`, q)))
+    .orderBy(asc(service.description), asc(service.id))
+    .limit(MAX_SERVICES)
+    .all()
+    .map((r) => ({
+      id: r.id,
+      description: r.description,
+      customerId: r.c.id,
+      customer: r.c.kind === "azienda" && r.c.companyName ? r.c.companyName : r.c.name,
+      cancelled: r.cancelledAt !== null,
+    }));
 }
 
 /** Domains whose name contains the term (as typed, or as its punycode form for "perché.it"). */

@@ -1,4 +1,4 @@
-import type { ZodError } from "zod";
+import { ZodError } from "zod";
 import { UserError } from "@/server/errors";
 import type { ApiScope } from "./scopes";
 
@@ -74,6 +74,8 @@ export type ErrorResponse = { status: number; body: unknown; headers: Record<str
 export function toApiError(err: unknown): ApiError {
   if (err instanceof ApiError) return err;
   if (err instanceof UserError) return unprocessable(err.message);
+  // a service re-validating the input with its own (Italian) schema: the same 422 as our own validation
+  if (err instanceof ZodError) return validation(err);
   console.error("[api] unexpected error", err);
   return internalError();
 }

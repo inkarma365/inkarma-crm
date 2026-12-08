@@ -94,7 +94,11 @@ export type ApiOperation<S extends InputSchemas = any, O extends z.ZodType = any
   mutation: boolean;
   /** Needs `If-Match` (428 without it); the handler calls `ctx.assertIfMatch`. */
   ifMatch: boolean;
-  /** Adds an `ETag` header (of the output DTO) to the answer: detail GETs and modifications. */
+  /**
+   * Adds an `ETag` header (of the output DTO) to the answer: detail GETs and modifications. A handler
+   * that returns its own `ETag` header keeps it (used when the output holds more than the resource,
+   * e.g. sub-objects filtered by scope: the ETag then covers the resource alone).
+   */
   etag?: boolean;
   /** Daily quota taken before the handler runs. For amounts known later use `ctx.consumeQuota`. */
   quota?: { bucket: ApiQuotaBucket; units?: number | ((input: OperationInput<S>) => number) };

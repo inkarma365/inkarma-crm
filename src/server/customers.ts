@@ -1,5 +1,5 @@
 import { z } from "@/lib/zod-it";
-import { count, desc, eq, inArray, max, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, lt, max, or, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { customer, job } from "@/db/schema";
 import { customerAddressSchema, formatAddress, isAddressEmpty, type AddressParts } from "@/domain/address";
@@ -107,21 +107,43 @@ export function createCustomer(db: Db, input: CustomerInput, now: Date = new Dat
     .get();
 }
 
-export function updateCustomer(db: Db, id: string, input: CustomerInput, now: Date = new Date()): Customer {
+export type UpdateCustomerOptions = {
+  /**
+   * The change comes from a service account (external API): when the email or the phone changes,
+   * `contactChangedByServiceAt` is set to `now` (the approvals page warns for 7 days). A change made
+   * by a person never touches it, in either direction.
+   */
+  byServiceAccount?: boolean;
+  /** Sees the stored customer right before the write, in the same transaction (If-Match of the API). */
+  check?: (current: Customer) => void;
+};
+
+export function updateCustomer(db: Db, id: string, input: CustomerInput, now: Date = new Date(), opts: UpdateCustomerOptions = {}): Customer {
   const i = customerInput.parse(input);
-  const prev = db.select().from(customer).where(eq(customer.id, id)).get();
-  if (!prev) throw new UserError("Cliente non trovato");
-  const row = db
-    .update(customer)
-    .set({
-      ...toRow(i, prev.addressParts ?? null),
-      privacyAcceptedAt: i.privacyAccepted === undefined ? prev.privacyAcceptedAt : i.privacyAccepted ? (prev.privacyAcceptedAt ?? now) : null,
-    })
-    .where(eq(customer.id, id))
-    .returning()
-    .get();
-  if (!row) throw new UserError("Cliente non trovato");
-  return row;
+  return db.transaction((tx) => {
+    const prev = tx.select().from(customer).where(eq(customer.id, id)).get();
+    if (!prev) throw new UserError("Cliente non trovato");
+    opts.check?.(prev);
+    const next = toRow(i, prev.addressParts ?? null);
+    const contactChanged = next.email !== prev.email || next.phone !== prev.phone;
+    const row = tx
+      .update(customer)
+      .set({
+        ...next,
+        privacyAcceptedAt: i.privacyAccepted === undefined ? prev.privacyAcceptedAt : i.privacyAccepted ? (prev.privacyAcceptedAt ?? now) : null,
+        ...(opts.byServiceAccount && contactChanged ? { contactChangedByServiceAt: now } : {}),
+      })
+      .where(eq(customer.id, id))
+      .returning()
+      .get();
+    if (!row) throw new UserError("Cliente non trovato");
+    return row;
+  });
+}
+
+/** The customer, or `null`. */
+export function getCustomer(db: Db, id: string): Customer | null {
+  return db.select().from(customer).where(eq(customer.id, id)).get() ?? null;
 }
 
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -148,10 +170,10 @@ export function customerIdsByPhone(db: Db, q: string): string[] {
     .map((r) => r.id);
 }
 
-/** Search by name, company name, email and phone digits. */
-export function findCustomers(db: Db, q: string, limit = 10): Customer[] {
+/** SQL condition of the customer search (name, company name, email and phone digits); undefined for an empty term. */
+function customerSearchCond(db: Db, q: string) {
   const term = q.trim();
-  if (!term) return [];
+  if (!term) return undefined;
   const pat = `%${escapeLike(term)}%`;
   const conds = [
     sql`${customer.name} like ${pat} escape '\\'`,
@@ -162,13 +184,37 @@ export function findCustomers(db: Db, q: string, limit = 10): Customer[] {
     const ids = customerIdsByPhone(db, term);
     if (ids.length) conds.push(inArray(customer.id, ids));
   }
-  return db
+  return or(...conds);
+}
+
+/** Search by name, company name, email and phone digits. */
+export function findCustomers(db: Db, q: string, limit = 10): Customer[] {
+  const cond = customerSearchCond(db, q);
+  if (!cond) return [];
+  return db.select().from(customer).where(cond).orderBy(desc(customer.createdAt), customer.name).limit(limit).all();
+}
+
+/**
+ * One page of customers, newest first (ties by id), for the external API. `after` is the last row of
+ * the previous page (keyset: stable when customers are added meanwhile). Fetches `limit + 1` rows to
+ * tell whether another page exists.
+ */
+export function listCustomersPage(
+  db: Db,
+  opts: { q?: string; limit: number; after?: { createdAt: number; id: string } },
+): { rows: Customer[]; hasMore: boolean } {
+  const search = opts.q?.trim() ? customerSearchCond(db, opts.q) : undefined;
+  const after = opts.after
+    ? or(lt(customer.createdAt, new Date(opts.after.createdAt)), and(eq(customer.createdAt, new Date(opts.after.createdAt)), lt(customer.id, opts.after.id)))
+    : undefined;
+  const rows = db
     .select()
     .from(customer)
-    .where(or(...conds))
-    .orderBy(desc(customer.createdAt), customer.name)
-    .limit(limit)
+    .where(and(search, after))
+    .orderBy(desc(customer.createdAt), desc(customer.id))
+    .limit(opts.limit + 1)
     .all();
+  return { rows: rows.slice(0, opts.limit), hasMore: rows.length > opts.limit };
 }
 
 export type CustomerListRow = Customer & { jobCount: number; openJobs: number; lastJobAt: Date | null };

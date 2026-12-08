@@ -1,4 +1,5 @@
 import { eq } from "drizzle-orm";
+import { z } from "zod";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiAudit, apiAuditAgg, apiIdempotency, apiQuota } from "@/db/schema";
 import { flushAggregates } from "@/server/api/audit";
@@ -6,6 +7,7 @@ import { etagOf } from "@/server/api/etag";
 import { handleHttp } from "@/server/api/pipeline";
 import { RATE_LIMITS } from "@/server/api/rate-limit";
 import { registry } from "@/server/api/registry";
+import { defineOperation } from "@/server/api/registry/types";
 import { createRouter } from "@/server/api/router";
 import { API_NOW, setupApi } from "../helpers/api";
 import { fakeOps, fakeState } from "../helpers/api-fake-ops";
@@ -389,5 +391,33 @@ describe("router", () => {
     expect(router.match("GET", ["nope"])).toEqual({ kind: "not_found" });
     expect(router.match("GET", ["files", "%E0%A4%A"])).toEqual({ kind: "not_found" }); // malformed escape
     expect(() => createRouter([mk("GET", "/x/{a}", "1"), mk("GET", "/x/{b}", "2")])).toThrow(/twice/);
+  });
+});
+
+describe("ETag set by the handler", () => {
+  it("an operation with etag: true keeps the ETag its handler returns (scope-filtered sub-objects)", async () => {
+    const own = defineOperation({
+      id: "fake.etag",
+      method: "GET",
+      path: "/fake-etag",
+      scopes: ["customers:read"],
+      rateClass: "read",
+      input: {},
+      output: z.object({ id: z.string(), extra: z.string().optional() }),
+      mutation: false,
+      ifMatch: false,
+      etag: true,
+      audit: { resourceType: "fake", resourceId: () => null },
+      summary: "own etag",
+      description: "own etag",
+      async handler() {
+        return { body: { id: "1", extra: "sub-object" }, headers: { ETag: etagOf({ id: "1" }) } };
+      },
+    });
+    const a = api(ALL_SCOPES, { registry: [own] });
+    const r = await a.call("/fake-etag");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("etag")).toBe(etagOf({ id: "1" }));
+    expect(r.headers.get("etag")).not.toBe(etagOf(r.body));
   });
 });
