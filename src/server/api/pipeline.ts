@@ -85,6 +85,11 @@ export const baseHeaders = (requestId: string): Record<string, string> => ({
   "X-Content-Type-Options": "nosniff",
 });
 
+/** Only these headers of a handler's answer are kept; everything else (cache, CORS, sniffing, request id) is the pipeline's. */
+const HANDLER_HEADERS = new Set(["etag", "content-disposition"]);
+const fromHandler = (h: Record<string, string> | undefined): Record<string, string> =>
+  Object.fromEntries(Object.entries(h ?? {}).filter(([k]) => HANDLER_HEADERS.has(k.toLowerCase())));
+
 export function errorOutcome(err: unknown, requestId: string, extra: Record<string, string> = {}): OperationOutcome {
   const apiError = toApiError(err);
   const r = toErrorResponse(apiError, requestId);
@@ -257,7 +262,7 @@ async function execute(
 
     // 11. answer
     if ("stream" in res) {
-      outcome = { status: res.status ?? 200, requestId, headers: { ...baseHeaders(requestId), ...extraHeaders, ...res.headers }, stream: res };
+      outcome = { status: res.status ?? 200, requestId, headers: { ...fromHandler(res.headers), ...baseHeaders(requestId), ...extraHeaders }, stream: res };
       // a binary answer to a write is not stored: the reservation stays pending, then `unknown`
     } else {
       const parsed = op.output.safeParse(res.body);
@@ -267,7 +272,7 @@ async function execute(
       }
       output = parsed.data;
       const status = res.status ?? 200;
-      const headers: Record<string, string> = { ...baseHeaders(requestId), ...extraHeaders, ...res.headers, "Content-Type": "application/json; charset=utf-8" };
+      const headers: Record<string, string> = { ...fromHandler(res.headers), ...baseHeaders(requestId), ...extraHeaders, "Content-Type": "application/json; charset=utf-8" };
       // an operation whose answer carries more than the resource (scope-filtered sub-objects) sets the ETag itself
       if (op.etag && !Object.keys(res.headers ?? {}).some((h) => h.toLowerCase() === "etag")) headers.ETag = etagOf(output);
       outcome = { status, requestId, headers, json: output };
@@ -393,9 +398,13 @@ function segmentsOf(pathname: string): string[] {
   return parts;
 }
 
-function queryOf(url: URL): Record<string, string | string[]> {
+const UNSAFE_QUERY_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** The query as a plain object; repeated keys become arrays. Keys that could touch the prototype are ignored. */
+export function queryOf(url: URL): Record<string, string | string[]> {
   const q: Record<string, string | string[]> = {};
   for (const key of new Set(url.searchParams.keys())) {
+    if (UNSAFE_QUERY_KEYS.has(key)) continue;
     const all = url.searchParams.getAll(key);
     q[key] = all.length === 1 ? all[0] : all;
   }
