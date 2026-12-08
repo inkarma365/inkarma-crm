@@ -46,3 +46,19 @@ Final: `npx tsc --noEmit` clean, eslint clean on touched files, `npx vitest run`
 - `initialize` and `ping` take no rate unit and write no audit row; only `tools/list` (rate), `tools/call` (full pipeline + audit).
 - Concern: not verified under `next build` (ESM-only SDK import in a route). Vitest and tsc pass. If the Next bundler complains, add `@modelcontextprotocol/server` to `serverExternalPackages`.
 - The DESIGN §11 text names `@modelcontextprotocol/sdk`; Task 12 should name `@modelcontextprotocol/server`.
+
+## Fix round 1
+
+Changes (`src/server/api/mcp.ts`, `tests/unit/api-mcp.test.ts`):
+1. Rate result is now checked. Unknown and out-of-scope `tools/call` take one `read` unit through the same code path; on refusal both return the same `isError` result `{ error: rate_limited, requestId, status: 429, retryAfterS }` (aggregate `rate_limited` recorded like REST).
+2. `initialize`, `ping` and `tools/list` are metered with one `read` unit each in `handleMcp`, before the SDK sees the request. Refusal (chosen rule, one for all three): HTTP 429 with `Retry-After`, `RateLimit-Policy`, `RateLimit` and a JSON-RPC error `{ code: -32000, message: "Too many requests", data: { status: 429, error: { code: "rate_limited" }, retryAfterS } }`; nothing in that POST runs. Notifications stay free. Only `tools/call` results are `isError` (a tool result needs a call to answer).
+3. Batch cap `MCP_MAX_BATCH = 20`: a larger array gets HTTP 400, JSON-RPC `-32600`, nothing runs (checked before metering).
+4. New tests: 413 over 1 MiB; 22 bad keys give 20x 401 then 429, then a good key from that IP is 429 as well, and so is REST `/me`; concurrent same-`idempotencyKey` calls in one batch write once.
+5. Handlers wrapped: unexpected throw in `tools/call` returns `isError` `internal_error` with `requestId` (no message, no stack); in `tools/list` a JSON-RPC `-32603 Internal error` with `requestId` in `data`. Real error logged via `console.error`. Test uses an op whose `summary` getter throws.
+6. RateLimit headers: when the POST held exactly one metered call (a metered message or a `tools/call`), its `RateLimit-Policy`, `RateLimit` and `Retry-After` go on the HTTP response; with several, none (tested).
+
+Commands and output:
+- `npx vitest run tests/unit/api-mcp.test.ts`: 25 passed (17 old + 8 new).
+- `npx tsc --noEmit`, `npx eslint` on touched files: clean.
+- `npx vitest run`: 176 files passed, 1 skipped; 4007 tests passed, 4 skipped.
+- `npx next build`: exit 0, "Compiled successfully", route `ƒ /api/mcp` listed. The SDK needed no `serverExternalPackages` entry. The log shows `BetterAuthError: default secret` lines from page collection (no `BETTER_AUTH_SECRET` in this shell; unrelated to the SDK).

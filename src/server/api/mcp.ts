@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { INVALID_PARAMS, ProtocolError, Server, WebStandardStreamableHTTPServerTransport, type Tool } from "@modelcontextprotocol/server";
+import { INTERNAL_ERROR, INVALID_PARAMS, ProtocolError, Server, WebStandardStreamableHTTPServerTransport, type Tool } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getDb } from "@/db/client";
 import { getDeps } from "@/server/deps";
 import { authenticate, isApiEnabled, type ApiPrincipal } from "./auth";
-import { apiDisabled, methodNotAllowed, unsupportedMediaType } from "./errors";
+import { apiDisabled, internalError, methodNotAllowed, rateLimited, unsupportedMediaType } from "./errors";
 import { baseHeaders, errorOutcome, runOperation, toResponse, type HandleOpts, type OperationOutcome, type PipelineOpts } from "./pipeline";
-import { consumeRate } from "./rate-limit";
+import { recordAggregate } from "./audit";
+import { consumeRate, rateLimitHeaders } from "./rate-limit";
 import { registry } from "./registry";
 import type { ApiOperation, OperationInput } from "./registry/types";
 import { readLimited, JSON_BODY_MAX } from "./request-body";
@@ -178,41 +179,87 @@ function toolResult(o: OperationOutcome) {
   return { ...(failed ? { isError: true } : {}), content, structuredContent: structured };
 }
 
-function createServer(principal: ApiPrincipal, ctx: { opts: HandleOpts; requestId: string; userAgent: string | null; ops: readonly ApiOperation[]; pipeline: Pick<PipelineOpts, "db" | "deps" | "now"> }): Server {
+type ServerCtx = {
+  opts: HandleOpts;
+  requestId: string;
+  userAgent: string | null;
+  ops: readonly ApiOperation[];
+  pipeline: Pick<PipelineOpts, "db" | "deps" | "now">;
+  /** Filled by the handlers: the rate-limit headers of the last metered call and how many calls were metered in this POST. */
+  meter: Meter;
+};
+
+type Meter = { count: number; headers: Record<string, string> | null };
+
+const HTTP_RATE_HEADERS = ["ratelimit-policy", "ratelimit", "retry-after"];
+function noteMetered(meter: Meter, headers: Record<string, string>) {
+  meter.count += 1;
+  meter.headers = Object.fromEntries(Object.entries(headers).filter(([k]) => HTTP_RATE_HEADERS.includes(k.toLowerCase())));
+}
+
+/** Messages that cost one `read` unit each, taken before the SDK sees the request (a refusal answers HTTP 429 and runs nothing). */
+const METERED_METHODS = new Set(["initialize", "ping", "tools/list"]);
+/** Largest JSON-RPC batch accepted (each `tools/call` in it still takes its own units). */
+export const MCP_MAX_BATCH = 20;
+
+function createServer(principal: ApiPrincipal, ctx: ServerCtx): Server {
   const server = new Server({ name: "inkarma-crm", version: "1.0.0" }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
 
+  // an unexpected throw never reaches the client: generic internal error, the real one is logged
+  const internal = (e: unknown) => {
+    console.error("[api] mcp unexpected error", e);
+    return toolResult(errorOutcome(internalError(), ctx.requestId));
+  };
+
   server.setRequestHandler("tools/list", () => {
-    // a listing costs one read unit, like any other authenticated call
-    consumeRate(principal.apiKey.id, "read", 1, (ctx.pipeline.now ?? new Date()).getTime());
-    return { tools: visibleTools(principal, ctx.ops).map((d) => d.tool) };
+    try {
+      return { tools: visibleTools(principal, ctx.ops).map((d) => d.tool) };
+    } catch (e) {
+      console.error("[api] mcp unexpected error", e);
+      throw new ProtocolError(INTERNAL_ERROR, "Internal error", { requestId: ctx.requestId });
+    }
   });
 
   server.setRequestHandler("tools/call", async (request) => {
-    const name = request.params.name;
-    const def = toolsOf(ctx.ops).get(name);
-    // out of scope looks exactly like an unknown tool
-    const req = def ? listingScopes(def.op) : null;
-    if (!def || req === null || !hasScopes(principal.scopes, req)) {
-      consumeRate(principal.apiKey.id, "read", 1, (ctx.pipeline.now ?? new Date()).getTime());
-      throw new ProtocolError(INVALID_PARAMS, `Unknown tool: ${name}`);
+    try {
+      const name = request.params.name;
+      const def = toolsOf(ctx.ops).get(name);
+      // out of scope looks exactly like an unknown tool: same cost, same refusal, same error
+      const req = def ? listingScopes(def.op) : null;
+      if (!def || req === null || !hasScopes(principal.scopes, req)) {
+        const nowMs = (ctx.pipeline.now ?? new Date()).getTime();
+        const rate = consumeRate(principal.apiKey.id, "read", 1, nowMs);
+        if (!rate.ok) {
+          recordAggregate("rate_limited", `key:${principal.apiKey.id}`, nowMs);
+          const o = errorOutcome(rateLimited(rate.retryAfterS), ctx.requestId, rateLimitHeaders(rate));
+          noteMetered(ctx.meter, o.headers);
+          return toolResult(o);
+        }
+        noteMetered(ctx.meter, rateLimitHeaders(rate));
+        throw new ProtocolError(INVALID_PARAMS, `Unknown tool: ${name}`);
+      }
+      const a = splitArgs(def, (request.params.arguments ?? {}) as Json);
+      const raw = {
+        params: a.params,
+        query: a.query,
+        readBody: async () => ({ json: def.op.input.body ? a.body : undefined }),
+      };
+      const outcome = await runOperation(def.op, raw, principal, {
+        ...ctx.pipeline,
+        requestId: ctx.requestId,
+        idempotencyKey: typeof a.idempotencyKey === "string" ? a.idempotencyKey : null,
+        ifMatch: typeof a.ifMatch === "string" ? a.ifMatch : null,
+        userAgent: ctx.userAgent,
+        method: "MCP",
+        auditMethod: "MCP",
+        revalidate: ctx.opts.revalidate,
+      });
+      noteMetered(ctx.meter, outcome.headers);
+      return toolResult(outcome);
+    } catch (e) {
+      if (e instanceof ProtocolError) throw e;
+      return internal(e);
     }
-    const a = splitArgs(def, (request.params.arguments ?? {}) as Json);
-    const raw = {
-      params: a.params,
-      query: a.query,
-      readBody: async () => ({ json: def.op.input.body ? a.body : undefined }),
-    };
-    const outcome = await runOperation(def.op, raw, principal, {
-      ...ctx.pipeline,
-      requestId: ctx.requestId,
-      idempotencyKey: typeof a.idempotencyKey === "string" ? a.idempotencyKey : null,
-      ifMatch: typeof a.ifMatch === "string" ? a.ifMatch : null,
-      userAgent: ctx.userAgent,
-      method: "MCP",
-      auditMethod: "MCP",
-      revalidate: ctx.opts.revalidate,
-    });
-    return toolResult(outcome);
   });
   return server;
 }
@@ -223,9 +270,9 @@ function withHeaders(res: Response, requestId: string): Response {
   return new Response(res.status === 204 || res.status === 202 ? null : res.body, { status: res.status, statusText: res.statusText, headers });
 }
 
-function jsonRpcError(status: number, code: number, message: string, requestId: string): Response {
+function jsonRpcError(status: number, code: number, message: string, requestId: string, data?: unknown): Response {
   return withHeaders(
-    new Response(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code, message } }), { status, headers: { "Content-Type": "application/json; charset=utf-8" } }),
+    new Response(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code, message, ...(data === undefined ? {} : { data }) } }), { status, headers: { "Content-Type": "application/json; charset=utf-8" } }),
     requestId,
   );
 }
@@ -259,13 +306,34 @@ export async function handleMcp(req: Request, opts: HandleOpts = {}): Promise<Re
     return jsonRpcError(400, -32700, "Parse error", requestId);
   }
 
+  const messages = Array.isArray(parsedBody) ? parsedBody : [parsedBody];
+  if (messages.length > MCP_MAX_BATCH) return jsonRpcError(400, -32600, `Invalid Request: a batch holds at most ${MCP_MAX_BATCH} messages`, requestId);
+
+  const meter: Meter = { count: 0, headers: null };
+  // initialize, ping and tools/list cost one read unit each; notifications are free
+  const methodsOf = messages.map((m) => (m && typeof m === "object" && "method" in m ? (m as { method: unknown }).method : null));
+  for (const m of methodsOf) {
+    if (typeof m !== "string" || !METERED_METHODS.has(m)) continue;
+    const rate = consumeRate(principal.apiKey.id, "read", 1, now.getTime());
+    if (!rate.ok) {
+      recordAggregate("rate_limited", `key:${principal.apiKey.id}`, now.getTime());
+      const r = jsonRpcError(429, -32000, "Too many requests", requestId, { status: 429, error: { code: "rate_limited" }, retryAfterS: rate.retryAfterS });
+      for (const [k, v] of Object.entries(rateLimitHeaders(rate))) r.headers.set(k, v);
+      return r;
+    }
+    noteMetered(meter, rateLimitHeaders(rate));
+  }
+
   const ops = opts.registry ?? registry;
   // stateless: a fresh server and transport per request, JSON answers (no SSE stream, no session)
-  const server = createServer(principal, { opts, requestId, userAgent: req.headers.get("user-agent"), ops, pipeline: { db, deps: opts.deps ?? getDeps(), now } });
+  const server = createServer(principal, { opts, requestId, userAgent: req.headers.get("user-agent"), ops, pipeline: { db, deps: opts.deps ?? getDeps(), now }, meter });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   try {
     await server.connect(transport);
-    return withHeaders(await transport.handleRequest(req, { parsedBody }), requestId);
+    const res = withHeaders(await transport.handleRequest(req, { parsedBody }), requestId);
+    // exactly one metered call in the POST: its rate-limit headers describe the whole HTTP answer
+    if (meter.count === 1 && meter.headers) for (const [k, v] of Object.entries(meter.headers)) res.headers.set(k, v);
+    return res;
   } finally {
     await transport.close().catch(() => {});
     await server.close().catch(() => {});

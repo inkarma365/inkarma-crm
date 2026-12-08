@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apiAudit, customer } from "@/db/schema";
-import { isBinaryOperation, toolName, UNTRUSTED_WARNING } from "@/server/api/mcp";
+import { isBinaryOperation, MCP_MAX_BATCH, toolName, UNTRUSTED_WARNING } from "@/server/api/mcp";
 import { API_SCOPES } from "@/server/api/scopes";
 import { defineOperation } from "@/server/api/registry/types";
+import { consumeRate } from "@/server/api/rate-limit";
 import { registry } from "@/server/api/registry";
 import { createCustomer } from "@/server/customers";
 import { updateSettings } from "@/server/settings";
@@ -246,5 +247,126 @@ describe("MCP /api/mcp", () => {
     expect(r.body.result.isError).toBe(true);
     expect(r.body.result.structuredContent).toMatchObject({ status: 429, error: { code: "rate_limited" } });
     expect(r.body.result.structuredContent.retryAfterS).toBeGreaterThan(0);
+  });
+
+  describe("rate limit, batches, body size, throttle and internal errors", () => {
+    const drain = (api: ReturnType<typeof setupApi>) => expect(consumeRate(api.key.id, "read", 120, API_NOW.getTime()).ok).toBe(true);
+
+    it("with the read bucket empty, tools/list, initialize and ping are refused with HTTP 429 and Retry-After", async () => {
+      const api = setupApi({ scopes: ["customers:read"] });
+      drain(api);
+      for (const message of [rpc("tools/list"), initialize(), rpc("ping")]) {
+        const r = await mcp(api, message);
+        expect(r.status).toBe(429);
+        expect(r.body.error).toMatchObject({ code: -32000, data: { status: 429, error: { code: "rate_limited" } } });
+        expect(Number(r.headers.get("retry-after"))).toBeGreaterThan(0);
+        expect(r.headers.get("ratelimit-policy")).toBe("120;w=60");
+      }
+      // notifications stay free
+      expect((await mcp(api, { jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
+    });
+
+    it("with the read bucket empty, an unknown tool and an out-of-scope tool are refused identically (429 tool error)", async () => {
+      const api = setupApi({ scopes: ["customers:read"] });
+      drain(api);
+      const unknown = await mcp(api, callTool("does_not_exist", {}));
+      const outOfScope = await mcp(api, callTool("jobs_list", {}));
+      for (const r of [unknown, outOfScope]) {
+        expect(r.status).toBe(200);
+        expect(r.body.result.isError).toBe(true);
+        expect(r.body.result.structuredContent).toMatchObject({ status: 429, error: { code: "rate_limited" } });
+        expect(r.body.result.structuredContent.retryAfterS).toBeGreaterThan(0);
+      }
+      const strip = (r: typeof unknown) => ({ ...r.body.result, structuredContent: { ...r.body.result.structuredContent, requestId: "x" }, content: [] });
+      expect(strip(outOfScope)).toEqual(strip(unknown));
+      expect(Number(unknown.headers.get("retry-after"))).toBeGreaterThan(0);
+    });
+
+    it("an unknown tool and tools/list each cost one read unit and the HTTP answer carries the RateLimit headers", async () => {
+      const api = setupApi({ scopes: ["customers:read"] });
+      const r = await mcp(api, rpc("tools/list"));
+      expect(r.headers.get("ratelimit-policy")).toBe("120;w=60");
+      expect(r.headers.get("ratelimit")).toContain("remaining=119");
+      const u = await mcp(api, callTool("does_not_exist", {}));
+      expect(u.headers.get("ratelimit")).toContain("remaining=118");
+      const batch = await mcp(api, [rpc("ping"), rpc("ping")]);
+      expect(batch.status).toBe(200);
+      expect(batch.headers.get("ratelimit")).toBeNull(); // two metered messages: no single header describes the answer
+    });
+
+    it(`a batch of ${MCP_MAX_BATCH} messages runs, one more is refused with 400 Invalid Request and runs nothing`, async () => {
+      const api = setupApi({ scopes: ["customers:write", "customers:contact"] });
+      const make = (n: number) => Array.from({ length: n }, (_, i) => callTool("customers_create", { name: `Cliente ${i}`, email: `c${i}@x.it`, idempotencyKey: idemKey() }));
+      const ok = await mcp(api, make(MCP_MAX_BATCH));
+      expect(ok.status).toBe(200);
+      expect(ok.body).toHaveLength(MCP_MAX_BATCH);
+      expect(api.db.select().from(customer).all()).toHaveLength(MCP_MAX_BATCH);
+      const big = await mcp(api, make(MCP_MAX_BATCH + 1));
+      expect(big.status).toBe(400);
+      expect(big.body.error.code).toBe(-32600);
+      expect(api.db.select().from(customer).all()).toHaveLength(MCP_MAX_BATCH);
+    });
+
+    it("concurrent calls in a batch with the same idempotencyKey write once", async () => {
+      const api = setupApi({ scopes: ["customers:write", "customers:contact"] });
+      const key = idemKey();
+      const r = await mcp(api, [1, 2, 3].map(() => callTool("customers_create", { name: "Mario Rossi", email: "mario@rossi.it", idempotencyKey: key })));
+      expect(r.status).toBe(200);
+      expect(api.db.select().from(customer).all()).toHaveLength(1);
+    });
+
+    it("a body over 1 MiB is 413", async () => {
+      const api = setupApi({ scopes: ["customers:read"] });
+      const r = await mcp(api, null, { rawBody: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping", params: { pad: "x".repeat(1024 * 1024 + 10) } }) });
+      expect(r.status).toBe(413);
+      expect(r.body.error.code).toBe("payload_too_large");
+    });
+
+    it("repeated bad keys over MCP hit the same IP throttle as REST: 429, even for a good key afterwards", async () => {
+      const api = setupApi({ scopes: ["customers:read"] });
+      const bad = "inkcrm_wrongwrong_wrongwrongwrongwrongwrong";
+      const statuses: number[] = [];
+      for (let i = 0; i < 22; i++) statuses.push((await mcp(api, rpc("ping"), { key: bad })).status);
+      expect(statuses.slice(0, 20).every((s) => s === 401)).toBe(true);
+      expect(statuses.slice(20)).toEqual([429, 429]);
+      const good = await mcp(api, rpc("ping"));
+      expect(good.status).toBe(429);
+      expect(Number(good.headers.get("retry-after"))).toBeGreaterThan(0);
+      // the same address is blocked on REST too
+      expect((await api.call("/me")).status).toBe(429);
+    });
+
+    it("an unexpected throw becomes a generic internal error: no message, no stack, the real error is logged", async () => {
+      const boom = defineOperation({
+        id: "fake.boom",
+        method: "GET",
+        path: "/boom",
+        scopes: ["customers:read"],
+        rateClass: "read",
+        input: {},
+        output: z.object({}),
+        mutation: false,
+        ifMatch: false,
+        audit: { resourceType: "fake", resourceId: () => null },
+        handler: async () => ({ body: {} }),
+        get summary(): string {
+          throw new Error("secret-internal-detail /srv/app/file.ts:12");
+        },
+        description: "Boom",
+      });
+      const api = setupApi({ scopes: ["customers:read"] });
+      const err = vi.spyOn(console, "error").mockImplementation(() => {});
+      const call = await mcp(api, callTool("fake_boom", {}), { registry: [boom] });
+      expect(call.body.result.isError).toBe(true);
+      expect(call.body.result.structuredContent).toMatchObject({ status: 500, error: { code: "internal_error" } });
+      expect(typeof call.body.result.structuredContent.requestId).toBe("string");
+      const list = await mcp(api, rpc("tools/list"), { registry: [boom] });
+      for (const r of [call, list]) {
+        expect(JSON.stringify(r.body)).not.toContain("secret-internal-detail");
+        expect(JSON.stringify(r.body)).not.toContain("file.ts");
+      }
+      expect(list.body.error.code).toBe(-32603);
+      expect(err.mock.calls.flat().join(" ")).toContain("secret-internal-detail");
+    });
   });
 });
