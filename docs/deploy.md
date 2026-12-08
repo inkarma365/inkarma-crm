@@ -524,6 +524,26 @@ admin. Il valore va quindi anche nei backup del `.env`. Si cambia deliberatament
 terzi (vedi «Chiave compromessa» in [api/README.md](api/README.md#12-chiave-compromessa-cosa-fare)); per una chiave sola basta
 la revoca. Una versione nuova del pepper richiederebbe una modifica al codice (`getPepper`, colonna `pepperVersion`).
 
+### Un solo processo (pm2 in fork mode)
+
+Rate limit, blocco dopo i fallimenti di autenticazione, aggregati dei fallimenti e le notifiche di anomalia stanno **in memoria
+del processo**. pm2 deve quindi girare in **fork mode con 1 istanza** (è la configurazione di `ecosystem.config.cjs`: nessun
+`instances` e nessun `exec_mode: "cluster"`). Non passare mai a `pm2 scale` o al cluster: con due processi i limiti raddoppiano
+e ogni processo ha i suoi contatori.
+
+### Emergenza
+
+Prima cosa: `API_DISABLED=1` nel `.env` e `pm2 restart ecosystem.config.cjs --update-env`. Non serve nessun login. Revoca delle
+chiavi, disattivazione dell'account di servizio e interruttore nelle impostazioni richiedono invece un login di meno di 15
+minuti fa. Il kill switch **non annulla** le richieste di approvazione `pending`: una persona le rifiuta da `/approvazioni`.
+Dettagli in [api/README.md](api/README.md#12-chiave-compromessa-cosa-fare).
+
+### Promemoria di rinnovo
+
+Servizi e domini scritti dall'API non fanno partire i promemoria automatici ai clienti finché una persona non preme «Conferma»
+(migrazione `agente_modifica_rinnovi`, colonna `agentEditedAt`). Dopo il deploy i servizi e i domini già presenti non hanno il
+segnalino: i loro promemoria continuano come prima.
+
 ### nginx
 
 Le regole sono le stesse del vhost del punto 6, con questi punti in più per `/api/v1/` e `/api/mcp`:

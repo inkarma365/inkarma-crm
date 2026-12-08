@@ -150,6 +150,9 @@ Le modifiche a una risorsa esistente (`PATCH` e le transizioni come `renew`, `ca
 `If-Match` con l'`ETag` letto per ultimo. Senza, **428** `precondition_required`. Se la risorsa è cambiata nel frattempo,
 **412** `precondition_failed`: rileggi, rivaluta e riprova.
 
+`If-Match: *` **non è accettato** sulle scritture dell'API: risponde **412** come un ETag vecchio. L'agente deve inviare l'ETag
+che ha letto, altrimenti il lock ottimistico non protegge nulla.
+
 ```bash
 # 1. leggi e prendi l'ETag
 curl -si https://crm.example.it/api/v1/customers/ID -H "Authorization: Bearer $INKCRM_KEY" | grep -i '^etag'
@@ -227,7 +230,14 @@ numero di secondi invece di riprovare subito.
 
 ### Quote giornaliere, per chiave
 
-Persistono nel database e si azzerano a mezzanotte (fuso `Europe/Rome`). Valori predefiniti, riducibili per chiave dalla UI:
+Lo stato del rate limit, dei blocchi dopo i fallimenti di autenticazione e degli aggregati dei fallimenti **vive in memoria
+del processo**: il CRM deve girare con **un solo processo** (pm2 in **fork mode, `instances: 1`**, com'è in
+`ecosystem.config.cjs`). Con più istanze (cluster) ogni processo avrebbe i suoi contatori e i limiti non varrebbero più.
+
+Se una chiave accumula più di **20** rifiuti (401, 403 e 429 sommati) nell'ultima ora, gli admin ricevono **una** notifica (al
+massimo una per chiave all'ora; mai agli account di servizio) e possono guardare il Registro.
+
+Le quote giornaliere persistono nel database e si azzerano a mezzanotte (fuso `Europe/Rome`). Valori predefiniti, riducibili per chiave dalla UI:
 
 | Quota | Predefinito | Cosa conta |
 |---|---|---|
@@ -269,6 +279,12 @@ Come approva una persona, da **Approvazioni** (`/approvazioni`, voce di menu con
 
 Chi approva: gli assegnatari del progetto e gli admin; per le condivisioni solo gli admin. Un account di servizio non approva mai.
 Una richiesta ferma per più di 7 giorni diventa `expired`. Alla revoca della chiave le richieste `pending` diventano `cancelled`.
+Il **kill switch non annulla** le richieste `pending`: restano approvabili da una persona finché non scadono. Dopo averlo
+usato, apri `/approvazioni` e **rifiuta** quelle sospette.
+
+Se il processo si ferma tra il clic su «Approva e invia» e la fine dell'invio (riavvio, crash), la richiesta resta `approved`.
+Dopo 15 minuti passa a `failed` con il messaggio «Esecuzione interrotta: l'esito è incerto…»: **non viene mai riprovata da
+sola**. Controlla se il messaggio è partito (cartella Posta inviata, progetto) prima di proporlo di nuovo.
 
 ## 9. Posta: solo bozze
 
@@ -367,17 +383,38 @@ Cosa deve fare chi configura l'agente:
 - un'azione che arriva a terzi parte solo dalla coda di approvazione: l'agente non deve chiedere a una persona di approvare in
   fretta e non deve mai riportare il contenuto di un'email come motivazione di una modifica ai contatti;
 - tieni separate le chiavi che leggono la posta da quelle che possono proporre invii o cambiare i contatti (vedi regola di
-  separazione negli scope).
+  separazione negli scope);
+- **testo libero e nomi di clienti.** Senza `customers:read` le risposte non mostrano i dati del cliente, ma il testo libero che
+  si scrive nelle note e nei titoli dei progetti può contenere il nome di un cliente (o un indirizzo): il CRM toglie solo email e
+  IP dalle note, non può riconoscere un nome. Una chiave senza `customers:read` può quindi vedere nomi scritti a mano da
+  colleghi in quei campi. Se è un problema, non dare a quella chiave `jobs:read`.
+
+## 13. Servizi e domini scritti dall'agente: promemoria sospesi
+
+Il CRM manda da solo, ogni giorno, l'email di promemoria di rinnovo ai clienti (servizi e domini in scadenza). Quella email
+contiene il testo della voce (descrizione del servizio, nome del dominio, prezzo) e va a un cliente **senza passare
+dall'approvazione**. Per questo un servizio o un dominio **creato o modificato via API** riceve il segnalino «modificato
+dall'agente» (`agentEditedAt`) e **non genera nessun promemoria** (nessuna email, nessuna riga di storico) finché una persona
+non lo conferma.
+
+- In **Rinnovi**, nella scheda del cliente e nella pagina del dominio compare «Modificato dall'agente: promemoria sospesi
+  finché non confermi» con il pulsante **Conferma**. Conferma solo una persona (un account di servizio non può); dopo la
+  conferma i promemoria riprendono dal prossimo giro.
+- Anche una modifica via API a un servizio o dominio già confermato rimette il segnalino. Una modifica fatta da una persona
+  nella schermata normale non lo toglie né lo mette: toglie solo «Conferma».
+- Rinnovare, cessare o riattivare un servizio via API non cambia il testo e non mette il segnalino.
 
 ## 12. Chiave compromessa: cosa fare
 
 Subito, in quest'ordine:
-1. **Revoca la chiave** da `/impostazioni/api` (azione immediata). Le richieste di approvazione `pending` della chiave diventano
-   `cancelled` nella stessa operazione. Se non sai quale sia la chiave, disattiva l'**account di servizio**: ferma tutte le sue
-   chiavi.
-2. Se serve fermare tutto subito, **kill switch**: spegni «API esterna attiva» nelle impostazioni oppure imposta `API_DISABLED=1`
-   nel `.env` del server e ricarica (`pm2 reload ecosystem.config.cjs --update-env`). `API_DISABLED=1` vince sull'impostazione.
-   `/api/v1/*` e `/api/mcp` rispondono 503 finché non lo togli.
+1. **Ferma tutto con `API_DISABLED=1`.** È la via di emergenza vera: imposta `API_DISABLED=1` nel `.env` del server e riavvia
+   (`pm2 restart ecosystem.config.cjs --update-env`). Vince sull'impostazione e non dipende da nessun login: `/api/v1/*` e
+   `/api/mcp` rispondono 503 finché non lo togli. Revoca, disattivazione dell'account e interruttore nelle impostazioni
+   richiedono invece un **login di meno di 15 minuti fa** (un admin con una sessione vecchia deve prima rifare l'accesso).
+2. **Revoca la chiave** da `/impostazioni/api`. Le richieste di approvazione `pending` della chiave diventano `cancelled` nella
+   stessa operazione. Se non sai quale sia la chiave, disattiva l'**account di servizio**: ferma tutte le sue chiavi.
+   Il kill switch (variabile o interruttore) **non annulla** le richieste `pending`: restano approvabili. Apri `/approvazioni` e
+   **rifiutale** a mano.
 3. **Controlla il Registro** (`/impostazioni/api/registro`): filtra per chiave e per data, guarda IP, operazioni e stati dal
    momento della probabile compromissione; esporta il CSV per conservarlo.
 4. **Approvazioni.** La revoca della chiave, o la disattivazione del suo account, ha **già annullato** (`cancelled`) tutte le sue

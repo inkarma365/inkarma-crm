@@ -27,6 +27,22 @@ Guida d'uso: [docs/api/README.md](docs/api/README.md). Specifica: [docs/api/DESI
   `api_action`.
 - `20261208171058_share_proposta_agente`: colonna `file_share.proposedByActionId` (badge «Proposta dall'agente»).
 - Impostazioni: blocco `api: { enabled }`, spento di default.
+- `20261208185745_agente_modifica_rinnovi`: colonna `service.agentEditedAt` e `domain_name.agentEditedAt` (timestamp nullable).
+
+**Correzioni della revisione finale**
+- Promemoria di rinnovo: un servizio o dominio creato o modificato via API riceve `agentEditedAt` (`src/server/services.ts`,
+  `domains.ts`) e `runRenewalReminders` lo salta (nessuna riga, nessuna email) finché una persona non preme «Conferma»
+  (`confirmServiceAgentEdit`, `confirmDomainAgentEdit`, solo persone). Badge nei Rinnovi, nella scheda cliente e nel dominio.
+- Richieste `approved` rimaste in sospeso dopo un crash: oltre 15 minuti diventano `failed` con esito incerto, mai riprovate.
+- Notifica agli admin quando una chiave supera 20 rifiuti (401, 403, 429) in un'ora, al massimo una per chiave all'ora.
+- Gli header del handler non sovrascrivono quelli di sicurezza (restano solo ETag e Content-Disposition); `queryOf` ignora
+  `__proto__`, `constructor` e `prototype`.
+- `If-Match: *` rifiutato sulle scritture (412, come un ETag vecchio).
+- `proposeShare`: percorso inesistente e indirizzo sconosciuto rispondono lo stesso 422.
+- `updateApiKey`: il tetto delle quote include i valori di default. Un ZodError interno mappato a 422 viene registrato con il
+  requestId. Test di guardia del registro e regola di ordine delle scritture documentata in `registry/types.ts`.
+- Documentazione: runbook di emergenza (`API_DISABLED=1` per primo), kill switch che non annulla le approvazioni, pm2 in fork
+  mode con una sola istanza, testo libero nelle note dei progetti.
 
 **Variabili d'ambiente** (dettagli in [docs/deploy.md](docs/deploy.md#api-esterna-per-agenti-ai))
 - `API_KEY_PEPPER`: obbligatoria in produzione salvo `API_DISABLED=1` (la verifica `check-env` la richiede: almeno 32 byte, base64
