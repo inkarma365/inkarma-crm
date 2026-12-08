@@ -33,6 +33,15 @@ Specifica in [docs/api/DESIGN.md](docs/api/DESIGN.md), piano in [docs/api/PLAN.m
   quote giornaliere atomiche (giorno Europe/Rome); idempotenza con prenotazione atomica; audit con aggregati dei fallimenti e pulizia
   giornaliera (worker `API_WORKER=off` per spegnerlo) con avviso agli admin 7 giorni prima della scadenza di una chiave;
   `authenticate` con tutti i controlli del punto 3 della specifica e `isApiEnabled` (kill switch).
+- **Registro e pipeline HTTP**: ogni operazione si dichiara in `src/server/api/ops/*.ts` (`defineOperation`: scope statici, `anyOf`
+  o funzione dell'input, classe di rate limit con costo per i batch, quota, `If-Match`, `bodyKind` json/raw/multipart, risposta
+  JSON o stream). Una sola route `src/app/api/v1/[...path]` instrada sul registro (404, 405 con `Allow`, `OPTIONS` 405, nessun
+  CORS) e `runOperation` esegue i passi 4-12 della specifica (riusabile dal server MCP): rate limit prima degli scope,
+  validazione prima di prenotare l'`Idempotency-Key` (la prenotazione si libera se l'azione non è stata eseguita), DTO filtrato
+  dallo schema di output, `ETag`, `Cache-Control: no-store`, `X-Request-Id`, audit per richiesta e aggregati per 401, 403 e 429.
+  Operazioni `GET /me` e `GET /openapi.json` (OpenAPI 3.1 generata dal registro, con `x-scopes`). Il proxy lascia passare
+  `/api/v1` e `/api/mcp` senza cookie, impone `Content-Length` sulle mutazioni (411) e i limiti sul body (1 MB, 9 MB per gli upload,
+  413 in JSON). Test di sicurezza generati dal registro (`tests/unit/api-security.test.ts`) e helper `tests/helpers/api.ts`.
 
 ### Assistenza: ticket di supporto collegati alla casella di supporto (`/tickets`, `/assistenza`)
 
