@@ -3,9 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db/client";
 import { requireUser } from "@/lib/session";
+import { confirmDomainAgentEdit } from "@/server/domains";
 import { userMessage } from "@/server/errors";
 import {
   cancelService,
+  confirmServiceAgentEdit,
   createService,
   deleteService,
   markServiceRenewed,
@@ -86,4 +88,27 @@ export async function markServiceRenewedAction(id: string, customerId?: string):
   return run("markServiceRenewed", customerId, (uid) => {
     markServiceRenewed(getDb(), id, uid);
   });
+}
+
+/**
+ * A person confirms a service or domain an agent wrote: its renewal reminders resume. The service
+ * layer refuses service accounts (assertPerson); the pages that show the item are revalidated.
+ */
+export async function confirmAgentEditAction(kind: "servizio" | "dominio", id: string, customerId?: string): Promise<ServiceActionResult> {
+  if ((kind !== "servizio" && kind !== "dominio") || !isId(id) || (customerId !== undefined && !isId(customerId))) {
+    return { ok: false, error: "Richiesta non valida" };
+  }
+  const user = await requireUser();
+  try {
+    if (kind === "servizio") confirmServiceAgentEdit(getDb(), id, user);
+    else confirmDomainAgentEdit(getDb(), id, user);
+    refresh(customerId);
+    if (kind === "dominio") {
+      revalidatePath("/domini");
+      revalidatePath(`/domini/${id}`);
+    }
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: userMessage(e, "confirmAgentEdit") };
+  }
 }

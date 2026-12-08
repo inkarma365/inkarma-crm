@@ -36,10 +36,13 @@ const itemKey = ({ kind, id }: Pick<RenewalItem, "kind" | "id">) => `${kind}:${i
 const snapshotItems = (items: RenewalItem[]): ReminderRow["items"] =>
   items.map(({ kind, id, label, amountCents }) => ({ kind, id, label, amountCents }));
 
+/** A reminder is sent only when it is on and no agent-written text is waiting for a person's confirmation. */
+const reminderActive = (item: Pick<RenewalItem, "reminderEnabled" | "agentEdited">) => item.reminderEnabled && !item.agentEdited;
+
 /** The stage (lead days) an item is in today, or null when no reminder is due for it yet / any more. */
 function currentStage(item: RenewalItem, settings: RenewalSettings, todayKey: string): number | null {
   const days = daysUntil(todayKey, item.dueDate);
-  if (!item.reminderEnabled || days < 0) return null;
+  if (!reminderActive(item) || days < 0) return null;
   const stages = item.kind === "dominio"
     ? settings.leadDays
     : settings.leadDays.map((stage) => effectiveLeadDays(stage, item.period, settings.shortPeriodLeadDays));
@@ -89,7 +92,7 @@ export function nextPlannedReminder(
   settings: RenewalSettings,
   now: Date,
 ): { date: string; items: RenewalItem[] } | null {
-  if (!settings.enabled || !items.some((item) => item.reminderEnabled)) return null;
+  if (!settings.enabled || !items.some(reminderActive)) return null;
 
   const today = romeDateKey(now);
   const retryByDay = new Map<string, RenewalItem[]>();
@@ -99,7 +102,7 @@ export function nextPlannedReminder(
     const retryAt = (row.sentAt ?? row.createdAt).getTime() + HOUR_MS;
     const date = romeDateKey(new Date(Math.max(now.getTime(), retryAt)));
     if (date > row.dueDate) continue;
-    const active = matchingItems(items, row).filter((item) => item.reminderEnabled);
+    const active = matchingItems(items, row).filter(reminderActive);
     if (active.length) retryByDay.set(date, [...(retryByDay.get(date) ?? []), ...active]);
   }
 
@@ -213,7 +216,7 @@ function claimRetry(db: Db, id: string, now: Date, manual: boolean, settings: Re
 
     const current = listRenewals(t, { customerId, fromKey: dueDate, toKey: dueDate });
     const today = romeDateKey(now);
-    const enabled = matchingItems(current, row).filter((item) => manual || item.reminderEnabled);
+    const enabled = matchingItems(current, row).filter((item) => manual || reminderActive(item));
     // An automatic retry only carries the items still at its stage: those that moved on to a
     // nearer stage get that stage's own reminder, never a second email in the same run.
     const items = manual ? enabled : enabled.filter((item) => currentStage(item, settings, today) === row.leadDays);

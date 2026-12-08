@@ -683,6 +683,8 @@ export const domainName = sqliteTable(
     /** Yearly price charged to the customer for the renewal, cents (VAT excluded). */
     renewalPriceCents: integer("renewalPriceCents"),
     reminderEnabled: integer("reminderEnabled", { mode: "boolean" }).notNull().default(true),
+    /** Set when a service account (external API) created or edited it: reminders stay suspended until a person confirms. */
+    agentEditedAt: ts("agentEditedAt"),
     notes: text("notes"),
     // WHOIS / RDAP
     registrar: text("registrar"),
@@ -817,6 +819,8 @@ export const service = sqliteTable(
     nextRenewalAt: text("nextRenewalAt").notNull(),
     autoRenew: integer("autoRenew", { mode: "boolean" }).notNull().default(true),
     reminderEnabled: integer("reminderEnabled", { mode: "boolean" }).notNull().default(true),
+    /** Set when a service account (external API) created or edited it: reminders stay suspended until a person confirms. */
+    agentEditedAt: ts("agentEditedAt"),
     /** Set when the service is ended: no reminders, not in totals. */
     cancelledAt: ts("cancelledAt"),
     notes: text("notes"),

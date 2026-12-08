@@ -139,7 +139,7 @@ const create = defineOperation({
   },
   async handler(ctx, input) {
     try {
-      const row = createService(ctx.db, input.params.id, input.body, ctx.principal.user.id, ctx.now);
+      const row = createService(ctx.db, input.params.id, input.body, ctx.principal.user.id, ctx.now, { byServiceAccount: true });
       refresh(ctx, row.customerId);
       return { status: 201, body: toServiceDto(row) };
     } catch (e) {
@@ -166,7 +166,7 @@ const update = defineOperation({
   async handler(ctx, input) {
     try {
       const cur = getService(ctx.db, input.params.id);
-      const row = updateService(ctx.db, cur.id, { ...storedInput(cur), ...input.body }, ctx.now, checkEtag(ctx));
+      const row = updateService(ctx.db, cur.id, { ...storedInput(cur), ...input.body }, ctx.now, checkEtag(ctx), { byServiceAccount: true });
       refresh(ctx, row.customerId);
       return { body: toServiceDto(row) };
     } catch (e) {

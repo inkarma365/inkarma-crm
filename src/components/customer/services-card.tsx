@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
+import { AgentEditNotice } from "@/components/service/agent-edit-notice";
 import { AddServiceButton } from "@/components/service/service-form-dialog";
 import { ServiceRowActions } from "@/components/service/service-row-actions";
 import { formatKey, type ServiceFormData, type ServiceFormOptions } from "@/components/service/types";
@@ -151,6 +152,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
                       <td className="px-4 py-2.5 align-top">
                         <p className="font-medium">{r.s.description}</p>
                         <p className="text-xs text-muted-foreground">{[r.kind, r.domain, r.small].filter(Boolean).join(" · ")}</p>
+                        {r.s.agentEditedAt && <AgentEditNotice kind="servizio" id={r.s.id} customerId={customerId} />}
                       </td>
                       <td className="px-2 py-2.5 align-top">{PERIOD_LABELS[r.s.period]}</td>
                       <td className="px-2 py-2.5 text-right align-top whitespace-nowrap">{formatEuro(r.s.priceCents)}</td>
@@ -167,6 +169,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
                           <ExternalLink className="size-3 text-muted-foreground" aria-hidden />
                         </Link>
                         <p className="text-xs text-muted-foreground">Rinnovo gestito da noi</p>
+                        {d.agentEdited && <AgentEditNotice kind="dominio" id={d.id} customerId={customerId} />}
                       </td>
                       <td className="px-2 py-2.5 align-top">Annuale</td>
                       <td className="px-2 py-2.5 text-right align-top whitespace-nowrap">{d.renewalPriceCents != null ? formatEuro(d.renewalPriceCents) : "—"}</td>
@@ -186,6 +189,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
                   <div className="min-w-0 flex-1 space-y-1">
                     <p className="font-medium break-words">{r.s.description}</p>
                     <p className="text-xs text-muted-foreground">{[r.kind, r.domain, r.small].filter(Boolean).join(" · ")}</p>
+                    {r.s.agentEditedAt && <AgentEditNotice kind="servizio" id={r.s.id} customerId={customerId} />}
                     <p className="text-sm">
                       {formatEuro(r.s.priceCents)} · {PERIOD_LABELS[r.s.period].toLowerCase()}{" "}
                       <span className="text-muted-foreground">({formatEuro(annualCents(r.s.priceCents, r.s.period))} l&apos;anno)</span>
@@ -205,6 +209,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
                     {d.renewalPriceCents != null ? `${formatEuro(d.renewalPriceCents)} · annuale` : "Prezzo di rinnovo non indicato"}
                   </p>
                   <DueBadge dueKey={d.dueDate} todayKey={todayKey} />
+                  {d.agentEdited && <AgentEditNotice kind="dominio" id={d.id} customerId={customerId} />}
                 </li>
               ))}
             </ul>

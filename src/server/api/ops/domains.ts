@@ -222,7 +222,7 @@ const create = defineOperation({
     ctx.consumeQuota("costly", 1);
     let created;
     try {
-      created = createDomain(ctx.db, toCreateInput(input.body), ctx.principal.user.id, ctx.now);
+      created = createDomain(ctx.db, toCreateInput(input.body), ctx.principal.user.id, ctx.now, { byServiceAccount: true });
     } catch (e) {
       throw mapDomainError(e);
     }
@@ -278,7 +278,7 @@ const patch = defineOperation({
     if (renamed) ctx.consumeQuota("costly", 1);
     let row;
     try {
-      row = updateDomain(ctx.db, cur.id, toUpdateInput(cur, input.body), ctx.now, (stored) => ctx.assertIfMatch(domainEtagDto(stored)));
+      row = updateDomain(ctx.db, cur.id, toUpdateInput(cur, input.body), ctx.now, (stored) => ctx.assertIfMatch(domainEtagDto(stored)), { byServiceAccount: true });
     } catch (e) {
       throw mapDomainError(e);
     }

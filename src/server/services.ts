@@ -6,6 +6,8 @@ import { effectiveExpiryKey } from "@/domain/domain-expiry";
 import { displayDomainName } from "@/domain/domain-name";
 import { addDaysKey, isDateKey, romeDateKey } from "@/domain/rome-time";
 import { UserError } from "@/server/errors";
+import { assertPerson } from "@/server/mail/drafts";
+import type { MailUser } from "@/server/mail/access";
 import { listRenewals, type RenewalItem } from "@/server/renewals";
 import { z } from "@/lib/zod-it";
 
@@ -60,13 +62,35 @@ export function getService(db: Db, id: string): Service {
   return s;
 }
 
-export function createService(db: Db, customerId: string, input: ServiceInput, byUserId: string, now: Date = new Date()): Service {
+/**
+ * `byServiceAccount`: the write comes from the external API. It sets `agentEditedAt`, which keeps
+ * the renewal reminders of the service suspended until a person confirms it (the reminder email is
+ * customer-facing and must never carry text an agent wrote without a person looking at it).
+ */
+export type ServiceWriteOptions = { byServiceAccount?: boolean };
+
+export function createService(
+  db: Db,
+  customerId: string,
+  input: ServiceInput,
+  byUserId: string,
+  now: Date = new Date(),
+  opts: ServiceWriteOptions = {},
+): Service {
   const i = serviceInput.parse(input);
   if (!db.select({ id: customer.id }).from(customer).where(eq(customer.id, customerId)).get()) throw new UserError("Cliente non trovato");
   checkDomain(db, customerId, i.domainId);
   return db
     .insert(service)
-    .values({ id: crypto.randomUUID(), customerId, ...i, createdById: byUserId, createdAt: now, updatedAt: now })
+    .values({
+      id: crypto.randomUUID(),
+      customerId,
+      ...i,
+      createdById: byUserId,
+      createdAt: now,
+      updatedAt: now,
+      ...(opts.byServiceAccount ? { agentEditedAt: now } : {}),
+    })
     .returning()
     .get();
 }
@@ -77,14 +101,28 @@ export function createService(db: Db, customerId: string, input: ServiceInput, b
  */
 export type ServiceCheck = (current: Service) => void;
 
-export function updateService(db: Db, id: string, input: ServiceInput, now: Date = new Date(), check?: ServiceCheck): Service {
+export function updateService(
+  db: Db,
+  id: string,
+  input: ServiceInput,
+  now: Date = new Date(),
+  check?: ServiceCheck,
+  opts: ServiceWriteOptions = {},
+): Service {
   const i = serviceInput.parse(input);
   return db.transaction((tx) => {
     const prev = getService(tx as unknown as Db, id);
     check?.(prev);
     checkDomain(tx as unknown as Db, prev.customerId, i.domainId);
-    return tx.update(service).set({ ...i, updatedAt: now }).where(eq(service.id, id)).returning().get()!;
+    return tx.update(service).set({ ...i, updatedAt: now, ...(opts.byServiceAccount ? { agentEditedAt: now } : {}) }).where(eq(service.id, id)).returning().get()!;
   });
+}
+
+/** A person confirms what an agent wrote: the renewal reminders of the service resume. Service accounts are refused. */
+export function confirmServiceAgentEdit(db: Db, id: string, user: MailUser): void {
+  assertPerson(db, user);
+  getService(db, id);
+  db.update(service).set({ agentEditedAt: null }).where(eq(service.id, id)).run();
 }
 
 export function deleteService(db: Db, id: string): void {
@@ -139,6 +177,8 @@ export type CustomerDomainRow = {
   renewalPriceCents: number | null;
   /** Effective expiry day, null when unknown. */
   dueDate: string | null;
+  /** An agent wrote it and no person confirmed it yet: reminders are suspended. */
+  agentEdited: boolean;
 };
 
 export type CustomerServicesSummary = {
@@ -166,7 +206,7 @@ export function customerServicesSummary(db: Db, customerId: string): CustomerSer
     .from(domainName)
     .where(and(eq(domainName.customerId, customerId), eq(domainName.managedByUs, true)))
     .all()
-    .map((d) => ({ id: d.id, name: displayDomainName(d.name), renewalPriceCents: d.renewalPriceCents, dueDate: effectiveExpiryKey(d) }))
+    .map((d) => ({ id: d.id, name: displayDomainName(d.name), renewalPriceCents: d.renewalPriceCents, dueDate: effectiveExpiryKey(d), agentEdited: d.agentEditedAt !== null }))
     .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.name.localeCompare(b.name));
 
   const active = services.filter((s) => !s.cancelledAt);

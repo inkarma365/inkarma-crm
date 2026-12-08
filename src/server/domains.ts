@@ -5,6 +5,8 @@ import { effectiveExpiryKey } from "@/domain/domain-expiry";
 import { defaultMonitorUrl, normalizeDomainName } from "@/domain/domain-name";
 import { daysBetweenKeys, isDateKey } from "@/domain/rome-time";
 import { UserError } from "@/server/errors";
+import { assertPerson } from "@/server/mail/drafts";
+import type { MailUser } from "@/server/mail/access";
 import { z } from "@/lib/zod-it";
 
 export type DomainRow = typeof domainName.$inferSelect;
@@ -105,14 +107,24 @@ function assertCustomer(db: Db, customerId: string) {
 
 const isUniqueViolation = (e: unknown) => /UNIQUE constraint failed/i.test((e as Error)?.message ?? String((e as { cause?: unknown })?.cause ?? ""));
 
-export function createDomain(db: Db, input: DomainInput, byUserId: string, now: Date = new Date()): DomainRow {
+/** `byServiceAccount` (external API) suspends the renewal reminders until a person confirms, see `confirmDomainAgentEdit`. */
+export type DomainWriteOptions = { byServiceAccount?: boolean };
+
+export function createDomain(db: Db, input: DomainInput, byUserId: string, now: Date = new Date(), opts: DomainWriteOptions = {}): DomainRow {
   const i = domainInput.parse(input);
   assertCustomer(db, i.customerId);
   if (db.select({ id: domainName.id }).from(domainName).where(eq(domainName.name, i.name)).get()) throw duplicateError(db, i.name);
   try {
     return db
       .insert(domainName)
-      .values({ id: crypto.randomUUID(), ...i, createdById: byUserId, createdAt: now, updatedAt: now })
+      .values({
+        id: crypto.randomUUID(),
+        ...i,
+        createdById: byUserId,
+        createdAt: now,
+        updatedAt: now,
+        ...(opts.byServiceAccount ? { agentEditedAt: now } : {}),
+      })
       .returning()
       .get();
   } catch (e) {
@@ -142,12 +154,26 @@ const SITE_RESET = {
  * it). A new name clears what was read for the old one (WHOIS, DNS, site status): the caller
  * refreshes them again. A new monitored address clears the site status and failure streak.
  */
-export function updateDomain(db: Db, id: string, input: DomainInput, now: Date = new Date(), check?: DomainCheck): DomainRow {
+export function updateDomain(
+  db: Db,
+  id: string,
+  input: DomainInput,
+  now: Date = new Date(),
+  check?: DomainCheck,
+  opts: DomainWriteOptions = {},
+): DomainRow {
   const i = domainInput.parse(input);
-  return db.transaction((tx) => writeDomain(tx as unknown as Db, id, i, now, check));
+  return db.transaction((tx) => writeDomain(tx as unknown as Db, id, i, now, check, opts));
 }
 
-function writeDomain(db: Db, id: string, i: z.output<typeof domainInput>, now: Date, check?: DomainCheck): DomainRow {
+/** A person confirms what an agent wrote: the renewal reminders of the domain resume. Service accounts are refused. */
+export function confirmDomainAgentEdit(db: Db, id: string, user: MailUser): void {
+  assertPerson(db, user);
+  if (!db.select({ id: domainName.id }).from(domainName).where(eq(domainName.id, id)).get()) throw new UserError("Dominio non trovato");
+  db.update(domainName).set({ agentEditedAt: null }).where(eq(domainName.id, id)).run();
+}
+
+function writeDomain(db: Db, id: string, i: z.output<typeof domainInput>, now: Date, check?: DomainCheck, opts: DomainWriteOptions = {}): DomainRow {
   const prev = db.select().from(domainName).where(eq(domainName.id, id)).get();
   if (!prev) throw new UserError("Dominio non trovato");
   check?.(prev);
@@ -174,6 +200,7 @@ function writeDomain(db: Db, id: string, i: z.output<typeof domainInput>, now: D
       .set({
         ...i,
         updatedAt: now,
+        ...(opts.byServiceAccount ? { agentEditedAt: now } : {}),
         ...(renamed
           ? {
               registrar: null,

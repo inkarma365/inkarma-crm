@@ -26,6 +26,8 @@ export type RenewalItem = {
   period: BillingPeriod;
   serviceKind: ServiceKind | null;
   reminderEnabled: boolean;
+  /** An agent (external API) wrote it and no person has confirmed it yet: no reminder email goes out. */
+  agentEdited: boolean;
   autoRenew: boolean;
 };
 
@@ -65,6 +67,7 @@ export function listRenewals(db: Db, f: RenewalFilter = {}): RenewalItem[] {
       period: "annuale",
       serviceKind: null,
       reminderEnabled: d.reminderEnabled,
+      agentEdited: d.agentEditedAt !== null,
       autoRenew: true,
     });
   }
@@ -90,6 +93,7 @@ export function listRenewals(db: Db, f: RenewalFilter = {}): RenewalItem[] {
       period: s.period,
       serviceKind: s.kind,
       reminderEnabled: s.reminderEnabled,
+      agentEdited: s.agentEditedAt !== null,
       autoRenew: s.autoRenew,
     });
   }
