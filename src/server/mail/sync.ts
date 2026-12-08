@@ -12,6 +12,7 @@ import { convert } from "html-to-text";
 import type { Db } from "@/db/client";
 import { mailAccount, mailDraft, mailFeedback, mailFolder, mailMessage, mailRule, user as userTable } from "@/db/schema";
 import { heuristicSignals, SPAM_CERTAIN_SCORE } from "@/domain/mail/heuristics";
+import { htmlTooTangled, stripTags } from "@/domain/mail/html-shape";
 import { matchRules, type MergedActions } from "@/domain/mail/rules";
 import { BODY_TEXT_MAX_BYTES, makeSnippet, truncateUtf8 } from "@/domain/mail/text";
 import {
@@ -640,6 +641,8 @@ async function fetchMessages(r: Round, folder: Folder, uidValidity: number, uids
 type Body = { text: string; truncated: boolean };
 
 export function htmlToPlainText(html: string): string {
+  // hostile nesting would keep the parser busy for seconds; such HTML needs no layout anyway
+  if (htmlTooTangled(html)) return stripTags(html);
   return convert(html, {
     wordwrap: false,
     limits: { maxInputLength: HTML_FETCH_BYTES },
@@ -647,7 +650,6 @@ export function htmlToPlainText(html: string): string {
       { selector: "img", format: "skip" },
       { selector: "a", options: { ignoreHref: true } },
       ...["h1", "h2", "h3", "h4", "h5", "h6"].map((selector) => ({ selector, options: { uppercase: false } })),
-      { selector: "table", format: "dataTable", options: { uppercaseHeaderCells: false } },
     ],
   });
 }
@@ -791,6 +793,7 @@ function storeMessage(
     listUnsubscribe: header("list-unsubscribe")?.slice(0, 2000) ?? null,
     listUnsubscribePost: /one-click/i.test(header("list-unsubscribe-post") ?? ""),
     isBulk: signals.isBulk,
+    isAutomated: signals.isAutomated,
     auth: Object.keys(signals.auth).length ? signals.auth : null,
     // «X-Spam: Yes» counts as certain whatever the score: the triage only sees this column
     spamScore: signals.spamCertain ? Math.max(signals.spamScore ?? 0, SPAM_CERTAIN_SCORE) : signals.spamScore,

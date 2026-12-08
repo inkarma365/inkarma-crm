@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
-import { aiRun, mailAccount, mailDraft } from "@/db/schema";
+import { aiRun, customer, mailAccount, mailDraft } from "@/db/schema";
 import { BUDGET_WARNING, generateDraft, recoverStaleGenerations, STALE_GENERATION_MS, type DraftEvent } from "@/server/ai/draft-generate";
 import { FAKE_NOTE, fakeLlm } from "@/server/ai/fake-llm";
 import { LlmError, type ToolCall } from "@/server/ai/openrouter";
@@ -68,6 +68,18 @@ describe("draft generation", () => {
     expect(again).toMatchObject({ draftId: row.id, version: row.version + 1 });
     expect(draftRow(db, row.id).body).toContain("Ho riscritto la bozza");
     expect(db.select().from(aiRun).all().map((r) => r.kind)).toEqual(["bozza", "revisione"]);
+  });
+
+  it("gives the model the CRM data of whoever the reply goes to, not of a forged sender", async () => {
+    const { db, message } = setup();
+    db.insert(customer).values({ id: "c1", kind: "privato", name: "Mario Rossi", email: "mario@cliente.example", createdAt: NOW } as typeof customer.$inferInsert).run();
+    const honest = message();
+    const forged = message({ replyTo: [{ name: "", address: "pagamenti@truffa.example" }] });
+    const { llm, requests } = spyLlm();
+    await generateDraft(db, operator, { messageId: honest, kind: "risposta" }, aiDeps(llm).deps, () => {});
+    await generateDraft(db, operator, { messageId: forged, kind: "risposta" }, aiDeps(llm).deps, () => {});
+    expect(sentText(requests[0])).toContain("Cliente: Mario Rossi");
+    expect(sentText(requests.at(-1)!)).not.toContain("Cliente: Mario Rossi");
   });
 
   it("proposes a subject for a new message", async () => {

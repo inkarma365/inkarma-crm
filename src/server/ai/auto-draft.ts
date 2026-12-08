@@ -57,6 +57,9 @@ export function wantsAutoDraft(db: Db, messageId: string, now: Date): boolean {
   const m = db.select().from(mailMessage).where(eq(mailMessage.id, messageId)).get();
   if (!m || !m.needsReply || m.answered || m.draft) return false;
   if (m.category === "spam" || m.category === "phishing") return false;
+  if (m.triageSource !== "utente" && (m.triage?.isSpam || m.triage?.isPhishing)) return false;
+  // a person already handled this message by correcting it: they answer it when they want to
+  if (m.triageSource === "utente") return false;
   const account = db.select().from(mailAccount).where(eq(mailAccount.id, m.accountId)).get();
   if (!account?.enabled || !account.aiEnabled || account.autoDraft === "mai") return false;
   if ((m.priority ?? 0) < (account.autoDraft === "importanti" ? 2 : 1)) return false;

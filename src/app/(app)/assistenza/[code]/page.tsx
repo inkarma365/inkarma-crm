@@ -54,7 +54,8 @@ export default async function TicketPage({ params }: { params: Promise<{ code: s
   const locked = !!view && LOCKED.includes(view.status);
   const draft = view && !locked ? toReplyDraft(t, view) : null;
   const canned = listCanned(db, me).map((c) => ({ id: c.id, title: c.title, body: c.body }));
-  const portalUrl = ticketPortalUrl(publicBaseUrl(), t.publicToken);
+  // a never-confirmed request has no portal for staff: no link at all
+  const portalUrl = d.restricted ? "" : ticketPortalUrl(publicBaseUrl(), t.publicToken);
 
   const users = Object.fromEntries(d.assignees.map((a) => [a.id, a.name]));
   const messages: ConvMessage[] = d.messages.map((m) => ({
@@ -117,13 +118,13 @@ export default async function TicketPage({ params }: { params: Promise<{ code: s
           merged,
           blockableDomain: me.role === "admin" && domainOfSender && !PUBLIC_MAIL_DOMAINS.has(domainOfSender) ? domainOfSender : null,
           requesterEmail: t.requesterEmail,
+          restricted: d.restricted,
           assignees: d.assignees,
         }}
       />
       <div className="mb-4 space-y-2 empty:hidden">
         {merged && d.mergedInto && <Alert>Questa richiesta è stata unita a <Link className="underline" href={`/assistenza/${d.mergedInto.code}`}>{d.mergedInto.code}</Link>: lavora su quella.</Alert>}
         {t.status === "spam" && <Alert>Segnata come spam. Dal menu puoi dire che non lo è.</Alert>}
-        {t.status === "da_confermare" && <Alert>Il cliente non ha ancora confermato l&apos;indirizzo email: la richiesta non è visibile nelle liste.</Alert>}
         {d.duplicateOf && <Alert>Possibile doppione di <Link className="underline" href={`/assistenza/${d.duplicateOf.code}`}>{d.duplicateOf.code} · {d.duplicateOf.subject}</Link>. Se è lo stesso problema, uniscile dal menu.</Alert>}
         {d.previous && <Alert>Il cliente ha riaperto un tema già chiuso: <Link className="underline" href={`/assistenza/${d.previous.code}`}>{d.previous.code}</Link>.</Alert>}
         {d.sla.state === "scaduto" && <Alert tone="danger">{slaText(d.sla)}</Alert>}

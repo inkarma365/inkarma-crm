@@ -1,7 +1,7 @@
 import { and, eq, ne, or, isNull, sql, asc, desc } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
-import { user } from "@/db/schema";
+import { mailAccountAccess, user } from "@/db/schema";
 import {
   newUserSchema,
   PASSWORD_LONG,
@@ -201,6 +201,9 @@ export function changeRole(
     if (target.role === role) return target;
     if (role !== "admin") assertKeepsActiveAdmin(db, userId);
     await api.setRole({ userId, role });
+    // an administrator's mailbox rows only hold the notification choice: as an operator they would
+    // grant access to every mailbox the admin ever touched. Access is given again, by hand.
+    if (role !== "admin") db.delete(mailAccountAccess).where(eq(mailAccountAccess.userId, userId)).run();
     return getMember(db, userId);
   });
 }

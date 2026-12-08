@@ -121,6 +121,9 @@ export function updateAccount(
   const { password, ...data } = accountUpdateSchema.parse(patch);
   if (data.email) assertEmailFree(db, data.email, id);
   const reconnect = !!password || CONNECTION_FIELDS.some((k) => data[k] !== undefined && data[k] !== row[k]);
+  // the saved password goes only to the server it was given for
+  const newServer = (["imapHost", "smtpHost"] as const).some((k) => data[k] !== undefined && data[k] !== row[k]);
+  if (newServer && !password) throw new UserError("Hai cambiato il server: inserisci di nuovo la password della casella");
   db.update(mailAccount)
     .set({
       ...data,

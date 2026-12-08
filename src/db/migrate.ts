@@ -4,7 +4,19 @@ import type { Db } from "./client";
 
 type FkRow = { table: string; rowid: number | null; parent: string; fkid: number };
 
-const fkKey = (r: FkRow) => `${r.table}|${r.rowid}|${r.parent}|${r.fkid}`;
+// `fkid` is left out on purpose: it is the position of the constraint in the table and can change in a rebuild
+const fkKey = (r: FkRow) => `${r.table}|${r.rowid}|${r.parent}`;
+
+/** The rows of `after` beyond those already in `before`, counted per key (a row can break two keys to one parent). */
+function newViolations(before: FkRow[], after: FkRow[]): FkRow[] {
+  const known = new Map<string, number>();
+  for (const r of before) known.set(fkKey(r), (known.get(fkKey(r)) ?? 0) + 1);
+  return after.filter((r) => {
+    const left = known.get(fkKey(r)) ?? 0;
+    known.set(fkKey(r), left - 1);
+    return left <= 0;
+  });
+}
 
 /**
  * Applies the pending migrations. `PRAGMA foreign_keys` is a no-op inside a transaction (the
@@ -17,12 +29,12 @@ export function runMigrations(db: Db, folder = path.join(/*turbopackIgnore: true
   const client = db.$client;
   const check = () => client.prepare("PRAGMA foreign_key_check").all() as FkRow[];
   const previous = (client.prepare("PRAGMA foreign_keys").get() as { foreign_keys: number }).foreign_keys;
-  const baseline = new Set(check().map(fkKey));
+  const baseline = check();
   client.exec("PRAGMA foreign_keys=OFF");
   let introduced: FkRow[];
   try {
     migrate(db, { migrationsFolder: folder });
-    introduced = check().filter((r) => !baseline.has(fkKey(r)));
+    introduced = newViolations(baseline, check());
   } finally {
     client.exec(`PRAGMA foreign_keys=${previous ? "ON" : "OFF"}`);
   }

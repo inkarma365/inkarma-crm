@@ -326,7 +326,8 @@ function InlineName({
     );
   }
   return (
-    <form onSubmit={submit} className="flex min-w-0 flex-1 items-center gap-1" onKeyDown={(e) => e.key === "Escape" && close()}>
+    // phones: a whole row of the (flex-wrap) parent, otherwise flex-1 + min-w-0 squeezes the field to nothing
+    <form onSubmit={submit} className="flex min-w-full flex-1 items-center gap-1 md:min-w-0" onKeyDown={(e) => e.key === "Escape" && close()}>
       <Input autoFocus className="h-11 md:h-9" aria-label={`Nuovo nome per ${noun}`} maxLength={max} value={draft} onChange={(e) => setDraft(e.target.value)} />
       <Button type="submit" variant="ghost" className={iconBtn} aria-label="Conferma nome">
         <Check aria-hidden />

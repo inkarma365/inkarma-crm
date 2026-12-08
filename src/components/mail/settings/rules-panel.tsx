@@ -102,7 +102,7 @@ function RuleRow({
         <AlertDialog>
           <AlertDialogTrigger asChild>
             <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal md:min-h-8" disabled={pending || rule.matches === 0}>
-              Applica ora alle email esistenti ({formatInt(rule.matches)} corrispondenti)
+              Applica ora alle email in Arrivo ({formatInt(rule.matches)} corrispondenti)
             </Button>
           </AlertDialogTrigger>
           <AlertDialogContent>

@@ -104,7 +104,7 @@ export function TicketList({ items, assignees, now, empty }: { items: ListItem[]
           return (
             <li key={t.id} className={cn("flex items-start gap-3 px-3 py-3 hover:bg-muted/40", selected.has(t.id) && "bg-muted/60")}>
               <Checkbox className="mt-1" checked={selected.has(t.id)} onCheckedChange={() => toggle(t.id)} aria-label={`Scegli ${t.code}`} />
-              <Link href={`/assistenza/${t.code}`} className="min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <Wrap unconfirmed={t.status === "da_confermare"} href={`/assistenza/${t.code}`}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                   <span className="font-mono">{t.code}</span>
                   <StatusChip status={t.status} className="text-foreground" />
@@ -121,11 +121,21 @@ export function TicketList({ items, assignees, now, empty }: { items: ListItem[]
                   <span>{ago(t.updatedAt, now)}</span>
                   {short && <span className={cn("tabular-nums", slaTone(t.sla.state))}>{short}</span>}
                 </div>
-              </Link>
+              </Wrap>
             </li>
           );
         })}
       </ul>
     </div>
+  );
+}
+
+/** The row's link; an unconfirmed request (double opt-in) is shown but cannot be opened by staff. */
+function Wrap({ unconfirmed, href, children }: { unconfirmed: boolean; href: string; children: React.ReactNode }) {
+  if (unconfirmed) return <div className="min-w-0 flex-1" title="In attesa di conferma del cliente">{children}</div>;
+  return (
+    <Link href={href} className="min-w-0 flex-1 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {children}
+    </Link>
   );
 }

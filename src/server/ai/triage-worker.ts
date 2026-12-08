@@ -28,7 +28,7 @@ export const REQUEUE_SKIPPED_MS = 3 * 24 * 3600_000;
 export function requeueSkipped(db: Db, deps: AiDeps): number {
   const now = deps.now();
   if (!llmOf(deps) || budgetState(db, getSettings(db), now).exceeded) return 0;
-  const accounts = db.select({ id: mailAccount.id }).from(mailAccount).where(eq(mailAccount.aiEnabled, true)).all();
+  const accounts = db.select({ id: mailAccount.id }).from(mailAccount).where(and(eq(mailAccount.aiEnabled, true), eq(mailAccount.enabled, true))).all();
   const inboxes = db.select({ id: mailFolder.id }).from(mailFolder).where(eq(mailFolder.specialUse, "inbox")).all();
   if (!accounts.length || !inboxes.length) return 0;
   const res = db

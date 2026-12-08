@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { createTaskAction, mergeAction, notSpamAction, spamAction, updateTicketAction, type TicketPatchInput } from "@/app/(app)/assistenza/actions";
+import { createTaskAction, mergeAction, mergePreviewAction, notSpamAction, spamAction, updateTicketAction, type TicketPatchInput } from "@/app/(app)/assistenza/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -36,6 +36,8 @@ export type HeaderData = {
   /** The domain of the sender can be blocked (not a public mail provider). */
   blockableDomain: string | null;
   requesterEmail: string;
+  /** Never-confirmed web request seen by an administrator: only spam / not-spam. */
+  restricted?: boolean;
   assignees: { id: string; name: string }[];
 };
 
@@ -89,11 +91,12 @@ export function TicketHeader({ data }: { data: HeaderData }) {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            {!locked && data.status !== "risolto" && data.status !== "chiuso" && (
+            {!data.restricted && !locked && data.status !== "risolto" && data.status !== "chiuso" && (
               <DropdownMenuItem onSelect={() => save({ status: "risolto" }, "Richiesta risolta")}>
                 <CheckCheck aria-hidden /> Segna come risolta
               </DropdownMenuItem>
             )}
+            {!data.restricted && (
             <DropdownMenuItem
               onSelect={() =>
                 start(async () => {
@@ -105,7 +108,8 @@ export function TicketHeader({ data }: { data: HeaderData }) {
             >
               <ListTodo aria-hidden /> Crea attività
             </DropdownMenuItem>
-            {!data.merged && (
+            )}
+            {!data.merged && !data.restricted && (
               <DropdownMenuItem onSelect={() => setDialog("unisci")}>
                 <Merge aria-hidden /> Unisci a un&apos;altra richiesta
               </DropdownMenuItem>
@@ -213,28 +217,75 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
+type Preview = { code: string; subject: string; requesterName: string; requesterEmail: string; messageCount: number; sameRequester: boolean };
+
 function MergeDialog({ open, onClose, code }: { open: boolean; onClose: () => void; code: string }) {
   const router = useRouter();
   const [target, setTarget] = useState("");
+  const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const id = useId();
+  const blocked = !!preview && !preview.sameRequester;
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Unisci a un&apos;altra richiesta</DialogTitle>
           <DialogDescription>
-            I messaggi e gli allegati di {code} passano alla richiesta che scegli; {code} si chiude e porta lì. L&apos;operazione non si annulla.
+            I messaggi e gli allegati di {code} passano alla richiesta che scegli; {code} si chiude e porta lì. Si uniscono solo richieste dello
+            stesso cliente (stesso indirizzo email). L&apos;operazione non si annulla.
           </DialogDescription>
         </DialogHeader>
         <Label htmlFor={id}>Codice della richiesta di destinazione</Label>
-        <Input id={id} value={target} onChange={(e) => setTarget(e.target.value)} placeholder="T-1004" autoComplete="off" aria-invalid={!!error} className="h-11 md:h-9" />
+        <div className="flex gap-2">
+          <Input
+            id={id}
+            value={target}
+            onChange={(e) => {
+              setTarget(e.target.value);
+              setPreview(null);
+              setError(null);
+            }}
+            placeholder="T-1004"
+            autoComplete="off"
+            aria-invalid={!!error || blocked}
+            className="h-11 md:h-9"
+          />
+          <Button
+            variant="outline"
+            disabled={pending || !target.trim()}
+            onClick={() =>
+              start(async () => {
+                setError(null);
+                setPreview(null);
+                const r = await mergePreviewAction(code, target);
+                if (!r.ok) return setError(r.error);
+                setPreview(r.preview);
+              })
+            }
+          >
+            Verifica
+          </Button>
+        </div>
+        {preview && (
+          <div className="rounded-lg border p-3 text-sm" data-testid="merge-preview">
+            <p className="font-medium">{preview.code} · {preview.subject}</p>
+            <p className="text-muted-foreground">
+              {preview.requesterName} &lt;{preview.requesterEmail}&gt; · {preview.messageCount} {preview.messageCount === 1 ? "messaggio" : "messaggi"}
+            </p>
+            {blocked && (
+              <p role="alert" className="mt-2 text-destructive">
+                Indirizzo diverso: si possono unire solo richieste dello stesso cliente (stesso indirizzo email).
+              </p>
+            )}
+          </div>
+        )}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>Annulla</Button>
           <Button
-            disabled={pending || !target.trim()}
+            disabled={pending || !target.trim() || !preview || blocked}
             onClick={() =>
               start(async () => {
                 setError(null);

@@ -6,6 +6,7 @@
  * Policy is the second wall, not the first.
  */
 import sanitizeHtml from "sanitize-html";
+import { htmlTooTangled, stripTags } from "@/domain/mail/html-shape";
 
 export type SanitizeOptions = {
   allowRemoteImages: boolean;
@@ -93,16 +94,17 @@ function cleanCss(css: string, ctx: Context): string {
       return decoded === '"' || decoded === "'" || decoded === "\\" ? match : decoded;
     })
     .replace(/\0|<|\/\*|\*\//g, "")
-    .replace(/@(import|charset|namespace)\b[^;{}]*;?/gi, "")
-    .replace(/@font-face\s*\{[^}]*\}?/gi, "")
+    // a space, not nothing: "@im@import x;port" must not close up into a new "@import"
+    .replace(/@(import|charset|namespace)\b[^;{}]*;?/gi, " ")
+    .replace(/@font-face\s*\{[^}]*\}?/gi, " ")
     .replace(/(javascript|vbscript|livescript)\s*:/gi, "bloccato:")
     .replace(/expression\s*\(|(-webkit-)?image-set\s*\(/gi, "bloccato(")
     .replace(/-moz-binding|behavior\s*:/gi, "bloccato:")
     .replace(
-      /url\(\s*(?:"([^"\n]*)"|'([^'\n]*)'|([^)"'\s]*))\s*\)|url\(/gi,
+      /url\((?:\s*"([^"\n]*)"|\s*'([^'\n]*)'|\s*([^)"'\s]+)|)\s*\)|url\(/gi,
       (match, double?: string, single?: string, bare?: string) => {
         const target = double ?? single ?? bare;
-        if (target === undefined) return "bloccato("; // unterminated or malformed
+        if (target === undefined) return match.endsWith(")") ? "none" : "bloccato("; // empty, or unterminated
         const source = imageSource(target, ctx);
         if (source === "blocked") {
           ctx.blocked++;
@@ -170,11 +172,34 @@ function wrapDocument(body: string, css: string, blockedImages: number): string 
   }</head><body data-immagini-bloccate="${blockedImages}">${body}</body></html>`;
 }
 
+/** Contents of every `<style>` block, found with indexOf (a lazy regex goes quadratic on unclosed blocks). */
+function styleBlocks(html: string): string[] {
+  const lower = html.toLowerCase();
+  const blocks: string[] = [];
+  let at = lower.indexOf("<style");
+  while (at !== -1) {
+    const next = lower[at + 6];
+    const open = lower.indexOf(">", at + 6);
+    if (open === -1) break;
+    if (next !== undefined && /[a-z0-9-]/.test(next)) {
+      at = lower.indexOf("<style", at + 6); // <styles>, not <style>
+      continue;
+    }
+    const close = lower.indexOf("</style", open + 1);
+    blocks.push(html.slice(open + 1, close === -1 ? undefined : close));
+    if (close === -1) break;
+    at = lower.indexOf("<style", close + 7);
+  }
+  return blocks;
+}
+
 export function sanitizeEmailHtml(html: string, opts: SanitizeOptions): SanitizedEmail {
   const ctx: Context = { ...opts, blocked: 0 };
+  // too deep or too broken for the parser in reasonable time: shown as its text
+  if (htmlTooTangled(html)) return { html: plainTextDocument(stripTags(html)), blockedImages: 0 };
   // style blocks are collected apart and cleaned: the sanitizer itself drops every <style>
-  const css = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)(?:<\/style\s*>|$)/gi)]
-    .map((m) => cleanCss(m[1], ctx))
+  const css = styleBlocks(html)
+    .map((block) => cleanCss(block, ctx))
     .join("\n");
   const body = sanitizeHtml(html, {
     allowedTags: TAGS,

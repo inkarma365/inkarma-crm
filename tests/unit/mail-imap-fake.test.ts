@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
-import { mailAccount } from "@/db/schema";
+import { mailAccount, mailMessage } from "@/db/schema";
 import type { AccountCredentials } from "@/server/mail/accounts";
 import { getMessageBody } from "@/server/mail/body";
 import { fakeImapServer, FakeImapServer, openFakeImap, resetFakeImap, type FakeFixture } from "@/server/mail/imap/fake";
@@ -128,6 +128,12 @@ describe("sample mailboxes", () => {
     expect(hidden.html).not.toMatch(/<script|track\.cloudnotizie|cdn\.cloudnotizie/);
     const shown = await getMessageBody(w.db, admin, news.id, { images: true }, w.deps);
     expect(shown.html).toContain("https://cdn.cloudnotizie.example/testata.png");
+    // once it is phishing nothing remote loads, even when asked (print, a typed URL)
+    const triage = { category: "newsletter", priority: "bassa", needsReply: false, isSpam: false, isPhishing: true, confidence: 0.9, summary: "", keyPoints: [] };
+    w.db.update(mailMessage).set({ triage: triage as never }).where(eq(mailMessage.id, news.id)).run();
+    const refused = await getMessageBody(w.db, admin, news.id, { images: true }, w.deps);
+    expect(refused).toMatchObject({ images: false });
+    expect(refused.html).not.toContain("https://cdn.cloudnotizie.example/testata.png");
 
     // an inline image goes through the attachments route
     const broken = bySubject(w.db, id("supporto@example.com"), "Il modulo contatti dà errore");

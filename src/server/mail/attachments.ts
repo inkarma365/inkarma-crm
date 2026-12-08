@@ -24,10 +24,15 @@ export function safeFilename(name: string, fallback = "allegato"): string {
     .replace(/^[.\s]+/, "")
     .trim();
   if (!clean) return fallback;
-  if (clean.length <= 180) return clean;
+  if (clean.length <= 180) return wellFormed(clean);
   const dot = clean.lastIndexOf(".");
   const extension = dot > 0 && clean.length - dot <= 12 ? clean.slice(dot) : "";
-  return clean.slice(0, 180 - extension.length) + extension;
+  return wellFormed(clean.slice(0, 180 - extension.length) + extension);
+}
+
+/** Without half emoji: a cut (or a broken header) can leave a lone surrogate, and encodeURIComponent throws on it. */
+function wellFormed(name: string): string {
+  return name.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
 }
 
 /** Opens a connection, runs `start`, and closes the connection when the stream is over. */

@@ -207,11 +207,15 @@ describe("the iron rule: nothing leaves without a person's approval", () => {
     expect(edited).toMatchObject({ status: "bozza", approvedById: null, sendAt: null });
   });
 
-  it("cannot be cancelled once the time has come", () => {
+  it("can be cancelled past its time while the worker has not taken it, never once it has", () => {
     const { db, draft } = ready();
     approveDraft(db, operator, draft.id, draft.version, at);
+    expect(cancelSend(db, operator, draft.id, { now: later(10_000) }).status).toBe("bozza");
+    const again = draftRow(db, draft.id);
+    approveDraft(db, operator, draft.id, again.version, at);
+    db.update(mailDraft).set({ status: "in_invio" }).where(eq(mailDraft.id, draft.id)).run();
     expect(() => cancelSend(db, operator, draft.id, { now: later(10_000) })).toThrow("Troppo tardi");
-    expect(draftRow(db, draft.id).status).toBe("programmata");
+    expect(draftRow(db, draft.id).status).toBe("in_invio");
   });
 
   it("refuses what cannot be sent", () => {

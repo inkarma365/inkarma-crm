@@ -14,7 +14,7 @@ export function isActive(status: TicketStatus): boolean {
 
 /** Statuses a staff member (or the system) may move to, per current status. `spam` and `chiuso` are added below. */
 const STAFF_TARGETS: Record<TicketStatus, readonly TicketStatus[]> = {
-  da_confermare: ["nuovo", "spam"],
+  da_confermare: ["spam"],
   nuovo: ["in_lavorazione", "in_attesa_cliente", "risolto", "chiuso", "spam"],
   in_lavorazione: ["nuovo", "in_attesa_cliente", "risolto", "chiuso", "spam"],
   in_attesa_cliente: ["nuovo", "in_lavorazione", "risolto", "chiuso", "spam"],
@@ -95,6 +95,8 @@ export type TransitionTicket = {
   priority: number;
   waitingSince: Date | null;
   resolutionDueAt: Date | null;
+  /** Optional: absent counts as «no first reply yet». */
+  firstResponseAt?: Date | null;
   resolvedAt: Date | null;
   closedAt: Date | null;
 };
@@ -143,8 +145,12 @@ export function transitionPatch(
     const shifted = shiftDueForPause(t.resolutionDueAt, t.waitingSince, now, t.priority as TicketPriority, settings);
     if (shifted && t.resolutionDueAt && shifted.getTime() !== t.resolutionDueAt.getTime()) {
       patch.resolutionDueAt = shifted;
-      patch.slaWarnedAt = null;
-      patch.slaBreachedAt = null;
+      // the marks belong to the first-response deadline until the first reply: that one never paused, so
+      // clearing them would warn twice for the same due date
+      if (t.firstResponseAt) {
+        patch.slaWarnedAt = null;
+        patch.slaBreachedAt = null;
+      }
     }
   }
 
@@ -181,4 +187,20 @@ export function shiftDueForPause(
   const cfg: SlaConfig = slaCalendar(priority, settings);
   if (cfg === "24x7") return new Date(dueAt.getTime() + Math.max(0, now.getTime() - waitingSince.getTime()));
   return addBusinessMs(dueAt, businessMsBetween(waitingSince, now, cfg), cfg);
+}
+
+/** A web request never confirmed by the customer is cleaned up after this many hours (see the worker). */
+export const UNCONFIRMED_HOURS = 48;
+
+/**
+ * A web request the customer never confirmed (double opt-in), whatever its status is now (it may have
+ * been marked spam): for staff it is treated like `da_confermare`.
+ */
+export function isNeverConfirmed(t: { channel: string; confirmedAt: Date | null }): boolean {
+  return t.channel === "web" && !t.confirmedAt;
+}
+
+/** Older than the cleanup threshold: the worker deletes it, so it cannot come back from spam. */
+export function isUnconfirmedExpired(t: { createdAt: Date }, now: Date): boolean {
+  return now.getTime() - t.createdAt.getTime() > UNCONFIRMED_HOURS * 3_600_000;
 }

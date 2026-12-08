@@ -98,14 +98,26 @@ export type OpenRouterOptions = {
 };
 
 function errorFor(status: number, model: string, providerMessage = ""): LlmError {
+  // 403 is also the provider's moderation refusing this one input: that is about the email, not the key
+  if (status === 403 && /moderat|flagged/i.test(providerMessage)) {
+    return new LlmError("risposta", `Il modello ${model} ha rifiutato questo contenuto: scegline un altro o scrivi a mano`, status);
+  }
   if (status === 401 || status === 403) return new LlmError("chiave", "Chiave OpenRouter non valida", status);
   if (status === 402) return new LlmError("credito", "Credito OpenRouter esaurito", status);
   if (status === 408 || status === 524) return new LlmError("timeout", "Il modello non ha risposto in tempo: riprova", status);
   if (status === 413 || (status === 400 && /context.{0,20}(length|window)|too (long|large)|maximum.{0,20}tokens/i.test(providerMessage))) {
     return new LlmError("lunghezza", `La richiesta è troppo lunga per il modello ${model}: scegli un modello con più contesto`, status);
   }
-  if (status === 400 || status === 404) {
-    return new LlmError("modello", `Il modello ${model} non è più disponibile: scegline un altro`, status);
+  if (status === 404 && /data.{0,10}polic|no endpoints/i.test(providerMessage)) {
+    return new LlmError(
+      "modello",
+      `Nessun fornitore del modello ${model} accetta di non conservare i dati inviati: scegline un altro`,
+      status,
+    );
+  }
+  if (status === 404) return new LlmError("modello", `Il modello ${model} non è più disponibile: scegline un altro`, status);
+  if (status === 400) {
+    return new LlmError("modello", `OpenRouter ha rifiutato la richiesta per il modello ${model}: prova con un altro modello`, status);
   }
   if (status === 429) {
     return new LlmError("limite", "Troppe richieste a OpenRouter: riprova tra poco", status);

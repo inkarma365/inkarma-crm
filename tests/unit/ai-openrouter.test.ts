@@ -128,7 +128,7 @@ describe("OpenRouter client", () => {
     [401, "chiave", "Chiave OpenRouter non valida"],
     [402, "credito", "Credito OpenRouter esaurito"],
     [404, "modello", "Il modello example/modello non è più disponibile: scegline un altro"],
-    [400, "modello", "Il modello example/modello non è più disponibile: scegline un altro"],
+    [400, "modello", "OpenRouter ha rifiutato la richiesta per il modello example/modello: prova con un altro modello"],
   ])("maps status %i to an Italian message without retrying", async (status, kind, message) => {
     const { llm, calls, waits } = client([new Response('{"error":{"message":"raw provider detail"}}', { status })]);
     const error = await llm.chat(request).catch((e: unknown) => e);
@@ -136,6 +136,16 @@ describe("OpenRouter client", () => {
     expect(error).toMatchObject({ kind, message });
     expect(calls).toHaveLength(1);
     expect(waits).toEqual([]);
+  });
+
+  it("tells moderation and a missing private provider from a bad key or a removed model", async () => {
+    const reply = (status: number, message: string) => new Response(JSON.stringify({ error: { message } }), { status });
+    const moderated = await client([reply(403, "Input was flagged by moderation")]).llm.chat(request).catch((e: unknown) => e);
+    expect(moderated).toMatchObject({ kind: "risposta", message: expect.stringContaining("ha rifiutato questo contenuto") });
+    const policy = await client([reply(404, "No endpoints found matching your data policy")]).llm.chat(request).catch((e: unknown) => e);
+    expect(policy).toMatchObject({ kind: "modello", message: expect.stringContaining("non conservare i dati") });
+    const key = await client([reply(403, "Forbidden")]).llm.chat(request).catch((e: unknown) => e);
+    expect(key).toMatchObject({ kind: "chiave" });
   });
 
   it("tells a network failure from a cancelled request", async () => {

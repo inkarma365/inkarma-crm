@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { Db } from "@/db/client";
-import { mailDraft, ticket, ticketEvent, ticketMessage } from "@/db/schema";
+import { mailDraft, setting, ticket, ticketEvent, ticketMessage } from "@/db/schema";
 import { createTicket } from "@/server/tickets/core";
 import {
   cancelTicketReply,
@@ -174,5 +174,95 @@ describe("reconcileTicketDrafts", () => {
     expect(db.select().from(ticketEvent).where(eq(ticketEvent.type, "email_inviata")).all()).toHaveLength(1);
     expect(reconcileTicketDrafts(db, at(7 * MIN))).toBe(0);
     expect(db.select().from(ticketEvent).where(eq(ticketEvent.type, "email_inviata")).all()).toHaveLength(1);
+  });
+});
+
+describe("openReplyDraft under concurrency (K14)", () => {
+  const competing = (db: Db, ticketId: string) =>
+    db
+      .insert(mailDraft)
+      .values({ id: "rival", accountId: "sup", kind: "nuova", to: [], subject: "Re", body: "x", status: "bozza", ticketId, createdById: "op2", createdAt: NOW, updatedAt: NOW })
+      .run();
+
+  it("the database refuses a second open draft of the same ticket (the real migration has the index)", () => {
+    const { db, t } = setup();
+    openReplyDraft(db, op1, t.id, opts);
+    let cause = "";
+    try {
+      competing(db, t.id);
+    } catch (e) {
+      cause = String((e as { cause?: Error }).cause?.message ?? e);
+    }
+    expect(cause).toMatch(/UNIQUE constraint failed/);
+  });
+
+  it("when the insert loses the race, it returns the draft that won instead of failing", () => {
+    const { db, t } = setup();
+    const racing = new Proxy(db, {
+      get(target, key) {
+        if (key === "transaction") {
+          return () => {
+            competing(target, t.id); // the other request commits first
+            // drizzle wraps the driver error: the check must look at the cause
+            throw new Error("Failed query", { cause: new Error("UNIQUE constraint failed: mail_draft.ticketId") });
+          };
+        }
+        const v = Reflect.get(target, key) as unknown;
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    });
+    const v = openReplyDraft(racing, op1, t.id, opts);
+    expect(v.id).toBe("rival");
+    expect(db.select().from(mailDraft).all()).toHaveLength(1);
+  });
+
+  it("other errors are not swallowed", () => {
+    const { db, t } = setup();
+    const broken = new Proxy(db, {
+      get(target, key) {
+        if (key === "transaction") return () => { throw new Error("disk I/O error"); };
+        const v = Reflect.get(target, key) as unknown;
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    });
+    expect(() => openReplyDraft(broken, op1, t.id, opts)).toThrow(/disk I\/O/);
+  });
+});
+
+describe("ticket_reply metadata (O2) and SLA flags (K5)", () => {
+  const metaRows = (db: Db) => db.select().from(setting).all().filter((r) => r.key.startsWith("ticket_reply:"));
+
+  it("is removed once the reply is sent, and orphans or final drafts are cleaned", () => {
+    const { db, t } = setup();
+    const d = openReplyDraft(db, op1, t.id, opts);
+    const w = write(db, d.id, "Fatto.");
+    sendTicketReply(db, op1, { ticketId: t.id, draftId: d.id, version: w.version, after: "risolto" }, opts);
+    expect(metaRows(db)).toHaveLength(1);
+    // still undoable: the metadata stays through reconciliation
+    reconcileTicketDrafts(db, at(MIN));
+    expect(metaRows(db)).toHaveLength(1);
+    // orphan (draft deleted) and final (scartata) rows
+    db.insert(setting).values([
+      { key: "ticket_reply:gone", value: { from: "nuovo", to: "risolto" } },
+      { key: "ticket_reply:old", value: { from: "nuovo", to: "risolto" } },
+    ]).run();
+    db.insert(mailDraft).values({ id: "old", accountId: "sup", kind: "nuova", to: [], subject: "x", body: "x", status: "scartata", ticketId: t.id, createdAt: NOW, updatedAt: NOW }).run();
+    db.update(mailDraft).set({ status: "inviata", sentAt: at(5 * MIN) }).where(eq(mailDraft.id, d.id)).run();
+    reconcileTicketDrafts(db, at(6 * MIN));
+    expect(metaRows(db)).toHaveLength(0);
+  });
+
+  it("resets the SLA warning flags when the first response is recorded, not on later replies", () => {
+    const { db, t } = setup();
+    db.update(ticket).set({ slaWarnedAt: at(MIN), slaBreachedAt: at(2 * MIN) }).where(eq(ticket.id, t.id)).run();
+    db.insert(mailDraft).values({ id: "d1", accountId: "sup", kind: "nuova", to: [], subject: "Re", body: "R", status: "inviata", ticketId: t.id, approvedById: "op2", approvedAt: at(MIN), sentAt: at(5 * MIN), createdAt: NOW, updatedAt: NOW }).run();
+    reconcileTicketDrafts(db, at(6 * MIN));
+    expect(row(db, t.id)).toMatchObject({ slaWarnedAt: null, slaBreachedAt: null });
+    expect(row(db, t.id).firstResponseAt).not.toBeNull();
+    // the flags of the resolution deadline survive a second reply
+    db.update(ticket).set({ slaWarnedAt: at(7 * MIN) }).where(eq(ticket.id, t.id)).run();
+    db.insert(mailDraft).values({ id: "d2", accountId: "sup", kind: "nuova", to: [], subject: "Re", body: "R2", status: "inviata", ticketId: t.id, approvedById: "op2", approvedAt: at(MIN), sentAt: at(9 * MIN), createdAt: NOW, updatedAt: NOW }).run();
+    reconcileTicketDrafts(db, at(10 * MIN));
+    expect(row(db, t.id).slaWarnedAt?.getTime()).toBe(at(7 * MIN).getTime());
   });
 });

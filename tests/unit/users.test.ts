@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
-import { session, user } from "@/db/schema";
+import { mailAccount, mailAccountAccess, session, user } from "@/db/schema";
 import { generatePassword, newUserSchema, passwordChangeSchema, personNameSchema, PASSWORD_MIN } from "@/domain/users";
 import { createAuth } from "@/lib/auth-core";
 import { getActiveUserIds } from "@/server/active-users";
@@ -136,6 +136,23 @@ describe("users: guards", () => {
     await changeRole(db, api, adminId, { userId: other.id, role: "admin" });
     await setUserActive(db, api, adminId, { userId: other.id, active: false });
     expect(listTeam(db).find((u) => u.id === other.id)).toMatchObject({ role: "admin", active: false });
+  });
+
+  it("a demoted admin loses the mailbox rows that only held notification choices", async () => {
+    const { db, api, adminId } = await setup();
+    const other = await createTeamUser(db, api, { name: "Vice", email: "vice@x.it", password: "Tempor-4567", role: "admin" });
+    const now = new Date();
+    db.insert(mailAccount)
+      .values({
+        id: "a1", name: "Info", email: "info@example.com", color: "indaco", monogram: "In",
+        imapHost: "imap.example.com", imapPort: 993, imapSecurity: "tls",
+        smtpHost: "smtp.example.com", smtpPort: 465, smtpSecurity: "tls",
+        username: "info@example.com", passwordEnc: "x", createdAt: now, updatedAt: now,
+      })
+      .run();
+    db.insert(mailAccountAccess).values({ accountId: "a1", userId: other.id, notify: false }).run();
+    await changeRole(db, api, adminId, { userId: other.id, role: "user" });
+    expect(db.select().from(mailAccountAccess).all()).toEqual([]);
   });
 
   it("rejects an unknown user and an invalid role", async () => {

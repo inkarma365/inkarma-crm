@@ -79,8 +79,12 @@ export function draftMemory(id: string): Memory {
   return entry;
 }
 
-/** The save still running for a draft that was just closed: wait for it before loading the draft. */
-export const pendingFlush = (id: string): Promise<unknown> => flushes.get(id) ?? Promise.resolve();
+/**
+ * The save still running for a draft that was just closed or handed over to a window: wait for it
+ * before loading the draft. Without an id (a reply opened by its email), every running one.
+ */
+export const pendingFlush = (id?: string): Promise<unknown> =>
+  id ? (flushes.get(id) ?? Promise.resolve()) : Promise.all([...flushes.values()]);
 
 export const isEditable = (status: DraftStatus) => status === "bozza" || status === "da_approvare" || status === "errore";
 const isPending = (status: DraftStatus) => status === "programmata" || status === "in_invio" || status === "generazione";
@@ -124,6 +128,8 @@ export class DraftSession {
   private abort: AbortController | null = null;
   private attached = true;
   private invalid = new Map<string, string>();
+  /** An upload failed since the last approval attempt: the person must look before approving. */
+  private uploadFailed = false;
 
   constructor(private options: SessionOptions) {
     this.state = {
@@ -217,12 +223,18 @@ export class DraftSession {
   detach = (): void => {
     this.attached = false;
     this.clearTimers();
+    void this.flush();
+  };
+
+  /** Saves now, and lets another screen opening this draft wait for it (`pendingFlush`). */
+  flush = (): Promise<boolean> => {
     const id = this.state.draft?.id;
-    if (!id || !this.state.dirty || this.state.discarded || this.state.conflict) return;
+    if (!id || !this.state.dirty || this.state.discarded || this.state.conflict) return Promise.resolve(true);
     const flush = this.save().finally(() => {
       if (flushes.get(id) === flush) flushes.delete(id);
     });
     flushes.set(id, flush);
+    return flush;
   };
 
   private clearTimers(): void {
@@ -345,7 +357,7 @@ export class DraftSession {
     await Promise.all(
       files.map((file) =>
         this.enqueue(async () => {
-          await this.changeAttachments((id) => this.options.api.upload(id, file));
+          if (!(await this.changeAttachments((id) => this.options.api.upload(id, file)))) this.uploadFailed = true;
           this.set({ uploading: this.state.uploading - 1 });
         }),
       ),
@@ -363,6 +375,11 @@ export class DraftSession {
   /** «Approva e invia»; `sendAt` for «Invia più tardi». Saves first: a failed save approves nothing. */
   approve = (sendAt?: Date): Promise<boolean> => {
     if (!this.writable() || this.state.conflict) return Promise.resolve(false);
+    // the button is disabled meanwhile; Ctrl+Enter must not approve a letter missing an attachment
+    if (this.state.uploading > 0) {
+      this.set({ error: "Aspetta che gli allegati siano caricati, poi approva." });
+      return Promise.resolve(false);
+    }
     const wrong = this.invalid.values().next().value;
     if (wrong) {
       this.set({ error: `Indirizzo non valido: ${wrong}` });
@@ -372,6 +389,11 @@ export class DraftSession {
     this.set({ busy: "approving", error: null });
     return this.enqueue(async () => {
       try {
+        if (this.uploadFailed) {
+          this.uploadFailed = false;
+          this.set({ error: "Un allegato non è stato caricato: controlla gli allegati e approva di nuovo." });
+          return false;
+        }
         if (!(await this.doSave())) {
           this.set({
             error: `Non ho approvato: le modifiche non sono salvate.${this.state.saveError ? ` ${this.state.saveError}` : ""}`,

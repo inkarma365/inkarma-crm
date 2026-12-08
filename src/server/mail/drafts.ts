@@ -7,7 +7,7 @@
  * or two tabs cannot both win. Changing a draft always drops its approval.
  */
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { aiRun, mailAccount, mailDraft, mailMessage, setting, user as userTable } from "@/db/schema";
 import { dedupeAddresses, isEmailAddress, normalizeEmail } from "@/domain/mail/addresses";
@@ -459,12 +459,16 @@ export function approveDraft(
   return view(db, user, id);
 }
 
-/** «Annulla invio»: only while the time has not come yet. Back to `bozza`, approval gone. */
+/**
+ * «Annulla invio»: while the worker has not taken it (`programmata`), even past its time — a stopped
+ * worker or a slow server must not make an approval impossible to withdraw. The worker's claim and
+ * this update are both atomic on the status: exactly one of them wins. Back to `bozza`, approval gone.
+ */
 export function cancelSend(db: Db, user: MailUser, id: string, opts: { now?: Date } = {}): DraftView {
   const now = opts.now ?? new Date();
   const row = findDraft(db, user, id);
   const set = { status: "bozza" as const, approvedById: null, approvedAt: null, sendAt: null, sentMessageId: null };
-  if (row.status !== "programmata" || !transition(db, row, ["programmata"], set, now, gt(mailDraft.sendAt, now))) {
+  if (row.status !== "programmata" || !transition(db, row, ["programmata"], set, now)) {
     throw new UserError(
       ["in_invio", "inviata", "programmata"].includes(row.status)
         ? "Troppo tardi: l'invio è già partito"

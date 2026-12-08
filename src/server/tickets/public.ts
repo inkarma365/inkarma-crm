@@ -36,8 +36,10 @@ import { getSettings } from "@/server/settings";
 import {
   challengeMessage,
   checkEmailDomain,
+  consumeChallenge,
   DAY,
   emailBucket,
+  hasRoom,
   hit,
   HOUR,
   ipBucket,
@@ -45,10 +47,12 @@ import {
   isBlocked,
   issueChallenge,
   loadTooHigh,
+  powFailBlocked,
+  recordPowFail,
   recordSubmission,
   takeSlot,
   ticketBucket,
-  verifyChallenge,
+  verifyChallengeStateless,
   type DnsResolver,
   type IssuedChallenge,
 } from "./antibot";
@@ -86,6 +90,8 @@ export const UNAVAILABLE = "Il servizio di assistenza online non è al momento d
 const NOT_FOUND = "Richiesta non trovata: il link potrebbe non essere più valido";
 const TOO_MANY = "Troppe richieste: riprovi tra qualche minuto";
 const BUSY = "Troppe richieste in questo momento: riprovi tra qualche minuto";
+const CONFIRM_MAIL_LIMIT = "Abbiamo già inviato diverse email a questo indirizzo: riprovi tra un'ora.";
+const CONFIRM_MAIL_LIMIT_DAY = "Abbiamo già inviato diverse email a questo indirizzo: riprovi più tardi.";
 const CONFIRM_MAIL_FAILED = "Non siamo riusciti a inviarle l'email di conferma: controlli l'indirizzo o riprovi tra qualche minuto";
 
 /** A public flow refused the request: `fieldErrors` under the fields, `error` for the form, `refresh` when the antispam challenge was spent. */
@@ -139,8 +145,12 @@ function discardTicket(db: Db, id: string): void {
  * a day for the address, an address that cannot be written to. Real errors: validation, files,
  * antispam challenge, too many requests (IP or load), unknown mail domain, confirmation email not sent.
  *
- * Order: honeypot, fields, files (neither consumes the challenge), challenge, IP and load limits,
- * mail domain, then the silent drops, the ticket and the confirmation email.
+ * Order: honeypot, fields, the stateless check of the challenge and the failed-challenge limit of
+ * the IP (BEFORE any file is read: a bot never makes us hold 8 MB), the IP limit (looked at, not
+ * taken), files, the real IP and load limits, mail domain, then the single-use consumption of the
+ * challenge (before the silent drops, which spend it like a creation), then the drops and the
+ * ticket: a valid challenge is not burnt by a validation error, a spent one is refused up front. The only «honest» refusal of a confirmation email that
+ * hit its limit is «Abbiamo già inviato diverse email…».
  */
 export async function submitTicket(db: Db, raw: Record<string, unknown>, files: readonly File[], ctx: PublicCtx): Promise<SubmitResult> {
   const now = ctx.now ?? new Date();
@@ -158,11 +168,16 @@ export async function submitTicket(db: Db, raw: Record<string, unknown>, files: 
   const anti = antibotFieldsSchema.safeParse(raw);
   if (!anti.success) return { ok: false, error: challengeMessage("invalida"), refresh: true };
 
+  if (powFailBlocked(db, ctx.ip, now)) return { ok: false, error: TOO_MANY, refresh: true };
+  const pow = verifyChallengeStateless(db, anti.data.challenge, anti.data.nonce, now);
+  if (!pow.ok) {
+    recordPowFail(db, ctx.ip, now);
+    return { ok: false, error: challengeMessage(pow.reason), refresh: true };
+  }
+  if (ctx.ip && !hasRoom(db, ipBucket("submit", ctx.ip), SUBMIT_IP_LIMITS, now)) return { ok: false, error: TOO_MANY, refresh: true };
+
   const read = await readUploads(files, db);
   if (read.error) return { ok: false, fieldErrors: { attachments: read.error } };
-
-  const pow = verifyChallenge(db, anti.data.challenge, anti.data.nonce, now);
-  if (!pow.ok) return { ok: false, error: challengeMessage(pow.reason), refresh: true };
 
   const masked = maskEmail(input.email);
   if (ctx.ip && !takeSlot(db, ipBucket("submit", ctx.ip), SUBMIT_IP_LIMITS, now)) return { ok: false, error: TOO_MANY, refresh: true };
@@ -170,6 +185,14 @@ export async function submitTicket(db: Db, raw: Record<string, unknown>, files: 
 
   if (!(await checkEmailDomain(input.email, ctx.dns, now))) {
     return { ok: false, fieldErrors: { email: "Non risulta che questo indirizzo possa ricevere email: controlli di averlo scritto bene" }, refresh: true };
+  }
+
+  // the challenge is spent here, BEFORE the silent drops: a drop and a creation spend it alike, so a
+  // spent challenge is never an oracle for which addresses are dropped
+  const spent = consumeChallenge(db, pow.id, pow.exp);
+  if (!spent.ok) {
+    recordPowFail(db, ctx.ip, now);
+    return { ok: false, error: challengeMessage(spent.reason), refresh: true };
   }
 
   // silent drops: the answer is the one of a real submission
@@ -216,8 +239,10 @@ export async function submitTicket(db: Db, raw: Record<string, unknown>, files: 
   const sent = await sendConfirmEmail(db, created, { smtp: ctx.smtp, now, baseUrl: ctx.baseUrl });
   if (!sent.sent) {
     discardTicket(db, created.id);
-    // an address we may not write to (automatic, a CRM mailbox, too many emails): same answer as a success
-    if (sent.reason === "limite" || sent.reason === "automatico" || sent.reason === "casella") return { ok: true, maskedEmail: masked };
+    // too many confirmations to this address: say so (the customer would wait for an email that never comes)
+    if (sent.reason === "limite") return { ok: false, error: sent.retry === "giorno" ? CONFIRM_MAIL_LIMIT_DAY : CONFIRM_MAIL_LIMIT, refresh: true };
+    // an address we may not write to (automatic, a CRM mailbox): same answer as a success
+    if (sent.reason === "automatico" || sent.reason === "casella") return { ok: true, maskedEmail: masked };
     return { ok: false, error: CONFIRM_MAIL_FAILED, refresh: true };
   }
   return { ok: true, maskedEmail: masked, ...(read.droppedForQuota ? { attachmentsDropped: true } : {}) };
@@ -433,11 +458,22 @@ export async function customerReply(
     await removeUploads(t0.id, uploads.map((u) => u.id));
     throw e;
   }
+  let movedOk = true;
   if (res.createdNew && res.ticket.id !== t0.id && uploads.length) {
-    await moveTicketUploads(t0.id, res.ticket.id, uploads.map((u) => u.id)).catch((e) => console.error("[tickets] allegati non spostati", e instanceof Error ? e.message : e));
+    try {
+      await moveTicketUploads(t0.id, res.ticket.id, uploads.map((u) => u.id));
+    } catch (e) {
+      // `moveTicketUploads` is all-or-nothing: the files are still under the old ticket, which the
+      // attachment route would not find for the new one. Simplest honest outcome: the new message
+      // loses its attachment references, the leftover files are removed, the customer is told.
+      console.error("[tickets] allegati non spostati", e instanceof Error ? e.message : e);
+      movedOk = false;
+      db.update(ticketMessage).set({ attachments: [] }).where(eq(ticketMessage.id, res.message.id)).run();
+      await removeUploads(t0.id, uploads.map((u) => u.id));
+    }
   }
   await pushAll(db, res.createdNew ? activationNotices(res.ticket) : [{ kind: "messaggio", ticketId: res.ticket.id }], ctx);
-  return { ok: true, token: res.ticket.publicToken, createdNew: res.createdNew, ...(read.droppedForQuota ? { attachmentsDropped: true } : {}) };
+  return { ok: true, token: res.ticket.publicToken, createdNew: res.createdNew, ...(read.droppedForQuota || !movedOk ? { attachmentsDropped: true } : {}) };
 }
 
 /** «Il problema è risolto»: the customer resolves an active ticket (no «resolved» email follows). */
@@ -519,8 +555,17 @@ export async function requestRecovery(
   if (!parsed.success) return { ok: false, fieldErrors: fieldErrorsOf(parsed.error) };
   const anti = antibotFieldsSchema.safeParse(raw);
   if (!anti.success) return { ok: false, error: challengeMessage("invalida"), refresh: true };
-  const pow = verifyChallenge(db, anti.data.challenge, anti.data.nonce, now);
-  if (!pow.ok) return { ok: false, error: challengeMessage(pow.reason), refresh: true };
+  if (powFailBlocked(db, ctx.ip, now)) return { ok: false, error: TOO_MANY, refresh: true };
+  const pow = verifyChallengeStateless(db, anti.data.challenge, anti.data.nonce, now);
+  if (!pow.ok) {
+    recordPowFail(db, ctx.ip, now);
+    return { ok: false, error: challengeMessage(pow.reason), refresh: true };
+  }
+  const spent = consumeChallenge(db, pow.id, pow.exp);
+  if (!spent.ok) {
+    recordPowFail(db, ctx.ip, now);
+    return { ok: false, error: challengeMessage(spent.reason), refresh: true };
+  }
 
   const email = parsed.data.email;
   if (ctx.ip && !takeSlot(db, ipBucket("recovery", ctx.ip), RECOVERY_IP_LIMITS, now)) return done;

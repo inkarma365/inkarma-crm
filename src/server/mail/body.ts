@@ -155,7 +155,9 @@ export async function getMessageBody(
   deps: Partial<MailDeps> = {},
 ): Promise<SanitizedEmail & { images: boolean }> {
   const { message, folder } = requireMessage(db, user, messageId);
-  const images = opts.images ?? showImagesFor(db, message.fromAddress);
+  // a suspicious message never loads anything from outside, whoever asks (reader, print, a typed URL)
+  const suspicious = !!message.triage?.isPhishing || folder.specialUse === "junk";
+  const images = !suspicious && (opts.images ?? showImagesFor(db, message.fromAddress));
   const key = `${messageId}|${images ? 1 : 0}`;
   const cached = caches().documents.get(key);
   if (cached) return { ...cached, images };

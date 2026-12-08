@@ -10,7 +10,7 @@
  * - `reconcileTicketDrafts`: worker; idempotent; also covers a draft approved from the Posta.
  */
 import { randomUUID } from "node:crypto";
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, like, lt, notInArray, or, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { mailDraft, mailMessage, setting, ticket, ticketMessage, user as userTable } from "@/db/schema";
 import type { Address, DraftStatus } from "@/domain/mail/types";
@@ -138,8 +138,37 @@ export function openReplyDraft(db: Db, user: MailUser, ticketId: string, opts: R
     .get();
   const to: Address[] = [{ name: t.requesterName, address: t.requesterEmail }];
   const now = opts.now ?? new Date();
+  try {
+    return createReplyDraft(db, user, t, { accountId, last, to, now, opts });
+  } catch (e) {
+    // two concurrent requests: the partial unique index `mail_draft_ticket_open_uq` let one win
+    if (isUniqueViolation(e)) {
+      const winner = findOpenReplyDraft(db, t.id);
+      if (winner) return getDraft(db, user, winner.id);
+    }
+    throw e;
+  }
+}
+
+function isUniqueViolation(e: unknown): boolean {
+  for (let c: unknown = e; c instanceof Error; c = (c as { cause?: unknown }).cause) {
+    if (/UNIQUE constraint failed/i.test(c.message)) return true;
+  }
+  return false;
+}
+
+function createReplyDraft(
+  db: Db,
+  user: MailUser,
+  t: TicketRow,
+  a: { accountId: string; last: { id: string } | undefined; to: Address[]; now: Date; opts: ReplyOpts & { blank?: boolean } },
+): DraftView {
+  const { accountId, last, to, now, opts } = a;
   return db.transaction((tx) => {
     const d = tx as unknown as Db;
+    // re-check inside the transaction (SQLite serializes writers)
+    const again = findOpenReplyDraft(d, t.id);
+    if (again) return getDraft(d, user, again.id);
     const created = createDraft(
       d,
       user,
@@ -297,6 +326,22 @@ export function ticketReplyStatus(draftStatus: DraftStatus | null): { state: Tic
 const BATCH = 100;
 
 /**
+ * Removes the `ticket_reply:<draftId>` rows whose draft is gone or in a final state (`inviata`,
+ * `scartata`, ...). One cheap statement. Returns the number of rows removed.
+ */
+function cleanReplyMeta(db: Db): number {
+  const live = db.select({ id: mailDraft.id }).from(mailDraft).where(inArray(mailDraft.status, [...OPEN_STATUSES]));
+  const stale = db
+    .select({ key: setting.key })
+    .from(setting)
+    .where(and(like(setting.key, "ticket_reply:%"), notInArray(sql`substr(${setting.key}, 14)`, live)))
+    .all();
+  if (!stale.length) return 0;
+  db.delete(setting).where(inArray(setting.key, stale.map((r) => r.key))).run();
+  return stale.length;
+}
+
+/**
  * Brings the tickets in line with their drafts, idempotently: an approved or sent draft without a
  * `ticket_message` (approved from the Posta's «Da approvare») gets one; a `inviata` draft sets
  * `lastStaffAt`, `firstResponseAt` (when empty) and the `email_inviata` event, once. Returns the
@@ -304,6 +349,7 @@ const BATCH = 100;
  */
 export function reconcileTicketDrafts(db: Db, now: Date): number {
   let changes = 0;
+  changes += cleanReplyMeta(db);
 
   const missing = db
     .select({ draft: mailDraft })
@@ -335,9 +381,16 @@ export function reconcileTicketDrafts(db: Db, now: Date): number {
     db.transaction((tx) => {
       const d = tx as unknown as Db;
       d.update(ticket)
-        .set({ lastStaffAt: sentAt, firstResponseAt: fresh?.firstResponseAt ?? sentAt, updatedAt: now })
+        .set({
+          lastStaffAt: sentAt,
+          firstResponseAt: fresh?.firstResponseAt ?? sentAt,
+          // the first-response deadline is met: warning/breach flags must not hide the resolution's ones
+          ...(fresh?.firstResponseAt ? {} : { slaWarnedAt: null, slaBreachedAt: null }),
+          updatedAt: now,
+        })
         .where(eq(ticket.id, t.id))
         .run();
+      d.delete(setting).where(eq(setting.key, metaKey(draft.id))).run();
       recordEvent(d, t.id, "email_inviata", { kind: "staff", userId: draft.approvedById }, { note: "risposta", to: t.requesterEmail }, { now });
     });
     changes++;

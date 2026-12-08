@@ -141,7 +141,7 @@ describe("guards", () => {
     const results = [];
     for (let i = 0; i < 4; i++) results.push(await sendConfirmEmail(db, t, deps(smtp)));
     expect(results.map((r) => r.sent)).toEqual([true, true, true, false]);
-    expect(results[3]).toEqual({ sent: false, reason: "limite" });
+    expect(results[3]).toMatchObject({ sent: false, reason: "limite", retry: "ora" });
     expect(smtp.sent).toHaveLength(3);
     expect(db.select().from(ticketEvent).where(eq(ticketEvent.ticketId, t.id)).all().filter((e) => e.type === "email_errore")).toHaveLength(1);
   });

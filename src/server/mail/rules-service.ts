@@ -218,7 +218,7 @@ export function recordRuleHits(db: Db, ruleIds: string[], now: Date = new Date()
 
 export type ApplyRuleResult = { matched: number; moved: number; markedRead: number; updated: number; failed: number };
 
-/** «Applica ora alle email esistenti». */
+/** «Applica ora alle email in Arrivo». */
 export async function applyRuleNow(
   db: Db,
   admin: MailUser,

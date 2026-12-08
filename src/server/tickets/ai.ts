@@ -8,9 +8,9 @@
  * nothing the assistant writes ever leaves by itself: a draft waits for a person's approval.
  * Customer text only enters a prompt as data (see `prompts/ticket-triage.ts`).
  */
-import { and, asc, eq, gt, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, like, lt, lte, ne, or, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { customer, mailAccount, mailDraft, ticket, ticketMessage } from "@/db/schema";
+import { customer, mailAccount, mailDraft, setting, ticket, ticketMessage } from "@/db/schema";
 import type { DraftTone } from "@/domain/mail/types";
 import { romeDateKey, romeTime } from "@/domain/rome-time";
 import { ftsQuery } from "@/domain/tickets/match";
@@ -50,11 +50,12 @@ const BACKOFF_MS = [60_000, 5 * 60_000];
 const CONCURRENCY = 2;
 const PER_TICK = 20;
 /** How far back tickets skipped for lack of a key or budget are picked up again. */
-export const TICKET_REQUEUE_MS = 3 * 24 * 3600_000;
+export const TICKET_REQUEUE_MS = 7 * 24 * 3600_000;
 const SPAM_CONFIDENCE = 0.9;
 const DRAFT_TIMEOUT_MS = 60_000;
 const TAGS_MAX = 8;
 const TAG_MAX = 30;
+export const BUDGET_SPENT = "Budget AI del mese esaurito";
 
 export type TicketAiOutcome = "fatto" | "saltato" | "riprova" | "errore" | "occupato";
 
@@ -265,6 +266,11 @@ export function requeueSkippedTickets(db: Db, deps: AiDeps): number {
 export async function runTicketAiTick(db: Db, deps: AiDeps): Promise<number> {
   const now = deps.now();
   requeueSkippedTickets(db, deps);
+  // the retries (at most two model calls) run beside the triage queue, which they must not hold back
+  const retries = retryAutoDrafts(db, deps).catch((e) => {
+    console.error("[tickets:ai]", e instanceof Error ? e.message : "errore");
+    return 0;
+  });
   const due = db
     .select({ id: ticket.id })
     .from(ticket)
@@ -291,7 +297,7 @@ export async function runTicketAiTick(db: Db, deps: AiDeps): Promise<number> {
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, due.length) }, next));
+  await Promise.all([retries, ...Array.from({ length: Math.min(CONCURRENCY, due.length) }, next)]);
   return taken;
 }
 
@@ -350,6 +356,7 @@ async function writeTicketDraft(db: Db, user: MailUser, t: TicketRow, o: WriteOp
   assertAccountAccess(db, user, account.id);
 
   const settings = getSettings(db);
+  if (budgetState(db, settings, deps.now()).exceeded) throw new UserError(BUDGET_SPENT);
   const model = account.draftModel ?? settings.ai.defaultDraftModel;
   const existed = !!findOpenReplyDraft(db, t.id);
   const opened = openReplyDraft(db, user, t.id, { now: deps.now(), blank: o.automatic });
@@ -473,10 +480,25 @@ export async function generateTicketDraft(
 /** Whether the customer wrote last and nobody has answered yet. */
 const waitsForReply = (t: TicketRow) => !!t.lastCustomerAt && (!t.lastStaffAt || t.lastCustomerAt.getTime() > t.lastStaffAt.getTime());
 
+/** Attempts of the automatic draft (the first one included) and the waits before the 2nd and the 3rd. */
+export const AUTO_DRAFT_MAX_ATTEMPTS = 3;
+const AUTO_DRAFT_BACKOFF_MS = [2 * 60_000, 10 * 60_000];
+/** A retry being tried holds its row for this long (a crashed pass is retried after it). */
+const AUTO_DRAFT_LEASE_MS = 15 * 60_000;
+const autoKey = (ticketId: string) => `ticket_autodraft:${ticketId}`;
+type AutoRetry = { attempts: number; retryAt: number };
+
+/** A failure worth another try: network, server, timeout, rate limit or an unreadable answer. Not a key, credit or model problem. */
+function isTemporary(e: unknown): boolean {
+  if (e instanceof LlmError) return ["limite", "timeout", "rete", "server", "risposta"].includes(e.kind);
+  return !(e instanceof UserError);
+}
+
 /**
  * The automatic draft after the triage (`aiAutoDraft`): one per ticket (`aiDraftedAt` is taken
  * atomically before the call), only for an active ticket waiting for an answer and without an open
- * draft. It stays `da_approvare`: nothing approves it but a person. Never throws.
+ * draft. It stays `da_approvare`: nothing approves it but a person. A temporary failure of the model
+ * is tried again (`retryAutoDrafts`, three attempts in all, with a backoff). Never throws.
  */
 async function maybeAutoDraft(db: Db, ticketId: string, deps: AiDeps): Promise<boolean> {
   try {
@@ -492,12 +514,66 @@ async function maybeAutoDraft(db: Db, ticketId: string, deps: AiDeps): Promise<b
       .where(and(eq(ticket.id, ticketId), isNull(ticket.aiDraftedAt)))
       .run().changes;
     if (!Number(took)) return false;
-    await writeTicketDraft(db, SYSTEM_USER, t, { instructions: "", tone: "casella", automatic: true }, deps);
+    try {
+      await writeTicketDraft(db, SYSTEM_USER, t, { instructions: "", tone: "casella", automatic: true }, deps);
+    } catch (e) {
+      scheduleAutoRetry(db, ticketId, e, deps.now());
+      throw e;
+    }
+    db.delete(setting).where(eq(setting.key, autoKey(ticketId))).run();
     return true;
   } catch (e) {
     console.error("[tickets:ai] bozza automatica non riuscita:", e instanceof Error ? e.message : "errore");
     return false;
   }
+}
+
+/** After a failed automatic draft: gives `aiDraftedAt` back and notes when to try again, up to the third attempt. */
+function scheduleAutoRetry(db: Db, ticketId: string, e: unknown, now: Date): void {
+  const key = autoKey(ticketId);
+  const attempts = ((db.select().from(setting).where(eq(setting.key, key)).get()?.value as AutoRetry | undefined)?.attempts ?? 0) + 1;
+  if (!isTemporary(e) || attempts >= AUTO_DRAFT_MAX_ATTEMPTS) {
+    db.delete(setting).where(eq(setting.key, key)).run();
+    return;
+  }
+  const value: AutoRetry = { attempts, retryAt: now.getTime() + AUTO_DRAFT_BACKOFF_MS[attempts - 1] };
+  db.transaction((tx) => {
+    const d = tx as unknown as Db;
+    d.insert(setting).values({ key, value }).onConflictDoUpdate({ target: setting.key, set: { value } }).run();
+    d.update(ticket).set({ aiDraftedAt: null }).where(eq(ticket.id, ticketId)).run();
+  });
+}
+
+/** At most this many automatic drafts are tried again per pass of the worker (each one is a model call). */
+export const AUTO_RETRY_PER_PASS = 2;
+
+/** Tries again (at most `AUTO_RETRY_PER_PASS`) the automatic drafts that failed for a temporary reason, once their wait is over. Returns how many were tried. */
+export async function retryAutoDrafts(db: Db, deps: AiDeps): Promise<number> {
+  const now = deps.now();
+  let tried = 0;
+  const rows = db.select().from(setting).where(like(setting.key, "ticket_autodraft:%")).all();
+  rows.sort((a, b) => (a.value as AutoRetry).retryAt - (b.value as AutoRetry).retryAt);
+  for (const row of rows) {
+    if (tried >= AUTO_RETRY_PER_PASS) break;
+    const state = row.value as AutoRetry;
+    if (state.retryAt > now.getTime()) continue;
+    const id = row.key.slice("ticket_autodraft:".length);
+    // claim the row atomically (a lease on retryAt, compared with the value read): the loser of two
+    // concurrent passes skips it and never touches the row; only the claimer rewrites or deletes it
+    const lease = now.getTime() + AUTO_DRAFT_LEASE_MS;
+    const claimed = db
+      .update(setting)
+      .set({ value: { attempts: state.attempts, retryAt: lease } satisfies AutoRetry })
+      .where(and(eq(setting.key, row.key), sql`json_extract(${setting.value}, '$.retryAt') = ${state.retryAt}`))
+      .run().changes;
+    if (!Number(claimed)) continue;
+    tried++;
+    const ok = await maybeAutoDraft(db, id, deps);
+    // not tried at all (ticket answered, closed, setting off...): nothing left to wait for
+    const after = db.select().from(setting).where(eq(setting.key, row.key)).get()?.value as AutoRetry | undefined;
+    if (!ok && after && after.retryAt === lease) db.delete(setting).where(eq(setting.key, row.key)).run();
+  }
+  return tried;
 }
 
 // ── Similar tickets ──────────────────────────────────────────────────────────────────────────

@@ -1,0 +1,2 @@
+ALTER TABLE `mail_message` ADD `isAutomated` integer DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX `mail_draft_ticket_open_uq` ON `mail_draft` (`ticketId`) WHERE "mail_draft"."ticketId" IS NOT NULL AND "mail_draft"."status" IN ('generazione','bozza','da_approvare','errore','programmata','in_invio');

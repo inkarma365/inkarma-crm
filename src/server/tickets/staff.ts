@@ -27,6 +27,7 @@ import {
 } from "@/db/schema";
 import { parseTicketCode, ticketCode } from "@/domain/tickets/code";
 import { slaInfo, type SlaInfo } from "@/domain/tickets/sla";
+import { isNeverConfirmed, isUnconfirmedExpired } from "@/domain/tickets/status";
 import {
   ACTIVE_STATUSES,
   TICKET_BLOCK_KINDS,
@@ -128,7 +129,7 @@ const ACTIVE = inArray(ticket.status, [...ACTIVE_STATUSES]);
 const NEEDS_REPLY = sql`(${ticket.lastCustomerAt} IS NOT NULL AND (${ticket.lastStaffAt} IS NULL OR ${ticket.lastCustomerAt} > ${ticket.lastStaffAt}))`;
 const NOT_MERGED = sql`${ticket.mergedIntoId} IS NULL`;
 
-function viewCondition(view: TicketView, userId: string): SQL {
+function viewCondition(view: TicketView, userId: string, admin = true): SQL {
   switch (view) {
     case "da_gestire":
       return and(NOT_MERGED, or(eq(ticket.status, "nuovo"), and(ACTIVE, NEEDS_REPLY)))!;
@@ -143,7 +144,8 @@ function viewCondition(view: TicketView, userId: string): SQL {
     case "tutti":
       return inArray(ticket.status, ["nuovo", "in_lavorazione", "in_attesa_cliente", "risolto", "chiuso"]);
     case "spam":
-      return eq(ticket.status, "spam");
+      // a never-confirmed web request is «da confermare» for staff even when it is spam: administrators only
+      return admin ? eq(ticket.status, "spam") : and(eq(ticket.status, "spam"), sql`NOT (${ticket.channel} = 'web' AND ${ticket.confirmedAt} IS NULL)`)!;
     case "da_confermare":
       return eq(ticket.status, "da_confermare");
   }
@@ -177,20 +179,20 @@ function textCondition(raw: string): SQL | undefined {
   return or(...conds);
 }
 
-function filterConditions(f: TicketFilter, userId: string): SQL[] {
-  const out: SQL[] = [viewCondition(f.view, userId)];
+function filterConditions(f: TicketFilter, userId: string, admin: boolean): SQL[] {
+  const out: SQL[] = [viewCondition(f.view, userId, admin)];
   if (f.category) out.push(eq(ticket.category, f.category));
   if (f.priority !== undefined) out.push(eq(ticket.priority, f.priority));
   if (f.assignee === "nessuno") out.push(sql`${ticket.assigneeId} IS NULL`);
   else if (f.assignee) out.push(eq(ticket.assigneeId, f.assignee));
-  if (f.sla) out.push(ACTIVE, ne(ticket.status, "in_attesa_cliente"));
+  if (f.sla) out.push(ACTIVE);
   const text = textCondition(f.q ?? "");
   if (text) out.push(text);
   return out;
 }
 
-/** The deadline that matters now: first reply until it is given, then resolution; none while waiting. */
-const DUE = sql`CASE WHEN ${ticket.status} NOT IN ('nuovo','in_lavorazione') THEN NULL WHEN ${ticket.firstResponseAt} IS NULL AND ${ticket.firstResponseDueAt} IS NOT NULL THEN ${ticket.firstResponseDueAt} ELSE ${ticket.resolutionDueAt} END`;
+/** The deadline that matters now: first reply until it is given (also while waiting), then resolution; none while waiting. */
+const DUE = sql`CASE WHEN ${ticket.status} NOT IN ('nuovo','in_lavorazione','in_attesa_cliente') THEN NULL WHEN ${ticket.firstResponseAt} IS NULL AND ${ticket.firstResponseDueAt} IS NOT NULL THEN ${ticket.firstResponseDueAt} WHEN ${ticket.status} = 'in_attesa_cliente' THEN NULL ELSE ${ticket.resolutionDueAt} END`;
 
 function orderFor(view: TicketView): SQL[] {
   if (view === "risolti" || view === "spam" || view === "da_confermare") return [desc(ticket.updatedAt)];
@@ -281,7 +283,7 @@ function viewCounts(db: Db, user: MailUser): Record<TicketView, number> {
       out[v] = 0;
       continue;
     }
-    out[v] = Number(db.select({ n: sql<number>`count(*)` }).from(ticket).where(viewCondition(v, user.id)).get()?.n ?? 0);
+    out[v] = Number(db.select({ n: sql<number>`count(*)` }).from(ticket).where(viewCondition(v, user.id, user.role === "admin")).get()?.n ?? 0);
   }
   return out;
 }
@@ -298,7 +300,7 @@ export function listTickets(db: Db, user: MailUser, filter: TicketFilter, page =
   if (filter.view === "da_confermare" && user.role !== "admin") throw new UserError("Vista riservata agli amministratori");
   const now = opts.now ?? new Date();
   const settings = getSettings(db).tickets;
-  const where = and(...filterConditions(filter, user.id));
+  const where = and(...filterConditions(filter, user.id, user.role === "admin"));
   const order = orderFor(filter.view);
   const counts = viewCounts(db, user);
   const wanted = Math.max(1, Math.floor(page) || 1);
@@ -343,6 +345,8 @@ export type TicketLite = { id: string; number: number; code: string; subject: st
 
 export type TicketDetail = {
   ticket: TicketRow;
+  /** A never-confirmed web request seen by an administrator: no portal token, only spam / not-spam actions. */
+  restricted: boolean;
   code: string;
   messages: DetailMessage[];
   events: DetailEvent[];
@@ -398,6 +402,12 @@ export function getTicketDetail(db: Db, user: MailUser, idOrCode: string, opts: 
   assertTicketStaff(db, user);
   const now = opts.now ?? new Date();
   const t = load(db, idOrCode);
+  // double opt-in: the content of an unconfirmed request is not shown to anybody (it looks like a missing one)
+  if (t.status === "da_confermare") throw new UserError(TICKET_NOT_FOUND);
+  // the same for a never-confirmed web request marked as spam: operators do not see it; administrators
+  // see it without the portal link and with only the spam / not-spam actions (`restricted`)
+  const restricted = isNeverConfirmed(t);
+  if (restricted && user.role !== "admin") throw new UserError(TICKET_NOT_FOUND);
   const settings = getSettings(db).tickets;
 
   const rows = db
@@ -447,7 +457,8 @@ export function getTicketDetail(db: Db, user: MailUser, idOrCode: string, opts: 
   const lastMail = [...rows].reverse().find((r) => r.m.kind === "cliente" && r.m.mailMessageId)?.m.mailMessageId ?? null;
 
   return {
-    ticket: t,
+    ticket: restricted ? { ...t, publicToken: "" } : t,
+    restricted,
     code: ticketCode(t.number),
     messages,
     events,
@@ -471,8 +482,19 @@ export function getTicketDetail(db: Db, user: MailUser, idOrCode: string, opts: 
 export type FieldsPatch = StaffTicketPatch & { status?: TicketStatus };
 export type ChangeResult = { ticket: TicketRow; notices: TicketNotice[] };
 
-function assertWorkable(t: TicketRow): void {
+function assertWorkable(t: TicketRow, user: MailUser): void {
   if (t.mergedIntoId) throw new UserError("Questa richiesta è stata unita a un'altra: lavora su quella");
+  assertConfirmed(t, user);
+}
+
+/** Operators must not learn that an unconfirmed request exists; administrators are told why they cannot work on it. */
+function unconfirmedError(user: MailUser): UserError {
+  return new UserError(user.role === "admin" ? "In attesa di conferma del cliente: la richiesta non è ancora disponibile" : TICKET_NOT_FOUND);
+}
+
+/** A web request the customer has not confirmed yet is not for staff: no opening, no changes. */
+function assertConfirmed(t: Pick<TicketRow, "status" | "channel" | "confirmedAt">, user: MailUser): void {
+  if (t.status === "da_confermare" || isNeverConfirmed(t)) throw unconfirmedError(user);
 }
 
 /**
@@ -492,7 +514,7 @@ export function updateTicketFields(db: Db, user: MailUser, idOrCode: string, pat
 
   const updated = run(db, (tx) => {
     const t0 = load(tx, idOrCode);
-    assertWorkable(t0);
+    assertWorkable(t0, user);
     const id = t0.id;
     const direct: Partial<typeof ticket.$inferInsert> = {};
 
@@ -560,7 +582,7 @@ export function addNote(db: Db, user: MailUser, idOrCode: string, body: string, 
   const parsed = ticketNoteSchema.parse({ body });
   return run(db, (tx) => {
     const t = load(tx, idOrCode);
-    assertWorkable(t);
+    assertWorkable(t, user);
     const row = tx
       .insert(ticketMessage)
       .values({
@@ -586,25 +608,107 @@ export function addNote(db: Db, user: MailUser, idOrCode: string, body: string, 
 const OPEN_DRAFTS = ["bozza", "da_approvare", "errore", "generazione"] as const;
 const SENT_DRAFTS = ["programmata", "in_invio", "inviata"] as const;
 
+const normEmail = (e: string) => e.trim().toLowerCase();
+const MERGE_OTHER_REQUESTER = "Si possono unire solo richieste dello stesso cliente (stesso indirizzo email)";
+
+export type MergePreview = {
+  code: string;
+  subject: string;
+  status: TicketStatus;
+  requesterName: string;
+  requesterEmail: string;
+  messageCount: number;
+  /** Same requester address as the ticket it would be merged with. */
+  sameRequester: boolean;
+};
+
+/** What the merge dialog shows for the target: requester, subject, messages; `sameRequester` gates the button. */
+export function mergePreview(db: Db, user: MailUser, sourceId: string, targetIdOrCode: string): MergePreview {
+  assertTicketStaff(db, user);
+  const source = load(db, sourceId);
+  const target = load(db, targetIdOrCode);
+  // the source gets the same checks as in `mergeTickets`: what the staff cannot open does not exist for them
+  if (source.mergedIntoId) throw new UserError(TICKET_NOT_FOUND);
+  assertConfirmed(source, user);
+  assertConfirmed(target, user);
+  const n = db.select({ n: sql<number>`count(*)` }).from(ticketMessage).where(eq(ticketMessage.ticketId, target.id)).get();
+  return {
+    code: ticketCode(target.number),
+    subject: target.subject,
+    status: target.status,
+    requesterName: target.requesterName,
+    requesterEmail: target.requesterEmail,
+    messageCount: Number(n?.n ?? 0),
+    sameRequester: normEmail(source.requesterEmail) === normEmail(target.requesterEmail),
+  };
+}
+
+const MERGE_BUSY = "Unione già in corso su questa richiesta, riprova tra poco";
+/** Ids of the tickets being merged right now (the production runs one process). */
+const MERGING = new Set<string>();
+
+const MERGE_WAIT_SEND = "Attendi l'invio della risposta in corso prima di unire";
+
+/**
+ * Every check a merge needs, run before the files move and again inside the transaction (two merges
+ * or a status change may have happened in between).
+ */
+function assertMergeable(db: Db, user: MailUser, source: TicketRow, target: TicketRow): void {
+  if (source.id === target.id) throw new UserError("Non puoi unire una richiesta a se stessa");
+  if (source.mergedIntoId) throw new UserError("Questa richiesta è già stata unita a un'altra");
+  if (target.mergedIntoId) throw new UserError("La richiesta di destinazione è stata unita a un'altra: scegli quella");
+  for (const t of [source, target]) {
+    if (t.status === "da_confermare" || isNeverConfirmed(t)) throw unconfirmedError(user);
+    if (t.status === "spam") {
+      throw new UserError("Non si possono unire richieste spam");
+    }
+  }
+  if (normEmail(source.requesterEmail) !== normEmail(target.requesterEmail)) throw new UserError(MERGE_OTHER_REQUESTER);
+  if (target.status === "chiuso") throw new UserError("Scegli una richiesta ancora aperta o risolta");
+  // a reply being sent (or scheduled) would count as an «open» draft of the target for `mail_draft_ticket_open_uq`
+  const pending = db
+    .select({ id: mailDraft.id })
+    .from(mailDraft)
+    .where(and(eq(mailDraft.ticketId, source.id), inArray(mailDraft.status, ["programmata", "in_invio"])))
+    .get();
+  if (pending) throw new UserError(MERGE_WAIT_SEND);
+}
+
+/** The unique index on open drafts per ticket is the last guard: its violation reads as a plain message. */
+function isOpenDraftConflict(e: unknown): boolean {
+  for (let x: unknown = e, i = 0; x instanceof Error && i < 4; x = (x as { cause?: unknown }).cause, i++) {
+    if (/UNIQUE constraint failed: mail_draft\.ticketId|mail_draft_ticket_open_uq/.test(x.message)) return true;
+  }
+  return false;
+}
+
 /**
  * Merges `sourceId` into `targetId`: messages, uploaded files and sent/scheduled replies move to the
- * target; the source becomes `chiuso` with `mergedIntoId` and its open drafts are discarded; both
- * get an `unito` event. Refused: into itself, a source already merged, a target that was merged
- * elsewhere (no chains), spam / unconfirmed / closed tickets.
+ * target; the source becomes `chiuso` with `mergedIntoId` and its open drafts are discarded (only
+ * after a successful merge); both get an `unito` event. Refused: into itself, tickets of different
+ * requesters (the portal would show one customer the other's conversation), a source already merged,
+ * a target that was merged elsewhere (no chains), spam / unconfirmed / closed tickets. The files move
+ * first and go back if the database transaction fails.
  */
 export async function mergeTickets(db: Db, user: MailUser, sourceId: string, targetId: string, opts: Opts = {}): Promise<{ target: TicketRow }> {
   assertTicketStaff(db, user);
   const now = opts.now ?? new Date();
   const source = load(db, sourceId);
   const target = load(db, targetId);
-  if (source.id === target.id) throw new UserError("Non puoi unire una richiesta a se stessa");
-  if (source.mergedIntoId) throw new UserError("Questa richiesta è già stata unita a un'altra");
-  if (target.mergedIntoId) throw new UserError("La richiesta di destinazione è stata unita a un'altra: scegli quella");
-  for (const t of [source, target]) {
-    if (t.status === "spam" || t.status === "da_confermare") throw new UserError("Non si possono unire richieste spam o da confermare");
+  assertMergeable(db, user, source, target);
+  // two merges touching the same ticket would interleave their file moves (one process: a set is enough)
+  if (MERGING.has(source.id) || MERGING.has(target.id)) throw new UserError(MERGE_BUSY);
+  MERGING.add(source.id);
+  MERGING.add(target.id);
+  try {
+    return await mergeLocked(db, user, source, target, now);
+  } finally {
+    MERGING.delete(source.id);
+    MERGING.delete(target.id);
   }
-  if (target.status === "chiuso") throw new UserError("Scegli una richiesta ancora aperta o risolta");
+}
 
+async function mergeLocked(db: Db, user: MailUser, source: TicketRow, target: TicketRow, now: Date): Promise<{ target: TicketRow }> {
   const uploadIds = db
     .select({ attachments: ticketMessage.attachments })
     .from(ticketMessage)
@@ -613,19 +717,19 @@ export async function mergeTickets(db: Db, user: MailUser, sourceId: string, tar
     .flatMap((r) => r.attachments.map((a) => a.id))
     .filter(isUploadId);
 
-  // drafts still being written have nowhere to go: discard them (sent and scheduled ones move)
-  const open = db
-    .select({ id: mailDraft.id })
-    .from(mailDraft)
-    .where(and(eq(mailDraft.ticketId, source.id), inArray(mailDraft.status, [...OPEN_DRAFTS])))
-    .all();
-  for (const d of open) await discardDraft(db, user, d.id, { now });
-
-  const moved = await moveTicketUploads(source.id, target.id, uploadIds);
+  // files first: `moveTicketUploads` throws (and puts back what it moved) when one cannot move
+  let moved: string[];
+  try {
+    moved = await moveTicketUploads(source.id, target.id, uploadIds);
+  } catch (e) {
+    console.error("[assistenza:unisci] spostamento allegati non riuscito", e instanceof Error ? e.message : e);
+    throw new UserError("Non riesco a spostare gli allegati: l'unione non è stata fatta");
+  }
   try {
     run(db, (tx) => {
       const s = load(tx, source.id);
       const t = load(tx, target.id);
+      assertMergeable(tx, user, s, t);
       tx.update(ticketMessage).set({ ticketId: t.id }).where(eq(ticketMessage.ticketId, s.id)).run();
       tx.update(mailDraft).set({ ticketId: t.id }).where(and(eq(mailDraft.ticketId, s.id), inArray(mailDraft.status, [...SENT_DRAFTS]))).run();
       // tickets merged into the source before now point at the target (no chains)
@@ -650,8 +754,23 @@ export async function mergeTickets(db: Db, user: MailUser, sourceId: string, tar
     });
   } catch (e) {
     // the database is the truth: put the files back where it still expects them
-    if (moved.length) await moveTicketUploads(target.id, source.id, moved).catch(() => []);
+    if (moved.length) await moveTicketUploads(target.id, source.id, moved).catch((err) => console.error("[assistenza:unisci] ripristino allegati non riuscito", err));
+    if (isOpenDraftConflict(e)) throw new UserError(MERGE_WAIT_SEND);
     throw e;
+  }
+
+  // drafts still being written have nowhere to go (sent and scheduled ones moved): discard them now that the merge is done
+  const open = db
+    .select({ id: mailDraft.id })
+    .from(mailDraft)
+    .where(and(eq(mailDraft.ticketId, source.id), inArray(mailDraft.status, [...OPEN_DRAFTS])))
+    .all();
+  for (const d of open) {
+    try {
+      await discardDraft(db, user, d.id, { now });
+    } catch (e) {
+      console.error("[assistenza:unisci] bozza non scartata", e instanceof Error ? e.message : e);
+    }
   }
   return { target: load(db, target.id) };
 }
@@ -669,6 +788,13 @@ function emailDomain(email: string): string {
   return email.slice(email.lastIndexOf("@") + 1).toLowerCase();
 }
 
+/** A merged ticket stays closed: spam and «non spam» would make it active again without its target. */
+function assertMergedFree(db: Db, t: Pick<TicketRow, "mergedIntoId">): void {
+  if (!t.mergedIntoId) return;
+  const target = db.select({ number: ticket.number }).from(ticket).where(eq(ticket.id, t.mergedIntoId)).get();
+  throw new UserError(target ? `Richiesta unita a ${ticketCode(target.number)}: lavora su quella` : "Richiesta unita a un'altra: lavora su quella");
+}
+
 export type SpamOptions = { block?: TicketBlockKind };
 
 /**
@@ -684,6 +810,8 @@ export function markSpam(db: Db, user: MailUser, idOrCode: string, options: Spam
   if (block !== undefined && !TICKET_BLOCK_KINDS.includes(block)) throw new UserError("Tipo di blocco non valido");
   return run(db, (tx) => {
     const t = load(tx, idOrCode);
+    assertMergedFree(tx, t);
+    if ((t.status === "da_confermare" || isNeverConfirmed(t)) && user.role !== "admin") throw new UserError(TICKET_NOT_FOUND);
     if (block === "dominio") {
       if (user.role !== "admin") throw new UserError("Solo un amministratore può bloccare un dominio");
       const domain = emailDomain(t.requesterEmail);
@@ -716,7 +844,15 @@ export function markSpam(db: Db, user: MailUser, idOrCode: string, options: Spam
 export function notSpam(db: Db, user: MailUser, idOrCode: string, opts: Opts = {}): TicketRow {
   assertTicketStaff(db, user);
   const t = load(db, idOrCode);
+  assertMergedFree(db, t);
   if (t.status !== "spam") throw new UserError("Questa richiesta non è spam");
+  if (isNeverConfirmed(t)) {
+    // a request the customer never confirmed is not for operators; and it would be deleted by the cleanup
+    if (user.role !== "admin") throw new UserError(TICKET_NOT_FOUND);
+    if (isUnconfirmedExpired(t, opts.now ?? new Date())) {
+      throw new UserError("Richiesta mai confermata dal cliente e scaduta: non si può ripristinare");
+    }
+  }
   return setStatus(db, t.id, "nuovo", staffActor(user), opts);
 }
 
@@ -741,7 +877,7 @@ export function bulkUpdate(db: Db, user: MailUser, ids: string[], action: BulkAc
       if (action.kind === "spam") markSpam(db, user, id, {}, opts);
       else if (action.kind === "stato") {
         const t = load(db, id);
-        assertWorkable(t);
+        assertWorkable(t, user);
         changeTicketStatus(db, user, id, action.status, opts);
       } else out.notices.push(...updateTicketFields(db, user, id, { assigneeId: action.userId }, opts).notices);
       out.done.push(id);
@@ -795,7 +931,7 @@ export function todayTickets(db: Db, user: MailUser, opts: Opts = {}): TodayTick
 
   const mine = rows(and(ACTIVE, eq(ticket.assigneeId, user.id), NEEDS_REPLY)!, 100);
   const unassigned = rows(and(eq(ticket.status, "nuovo"), sql`${ticket.assigneeId} IS NULL`)!, 100);
-  const atRisk = rows(and(inArray(ticket.status, ["nuovo", "in_lavorazione"]), or(eq(ticket.assigneeId, user.id), sql`${ticket.assigneeId} IS NULL`))!, SLA_SCAN_MAX).filter(
+  const atRisk = rows(and(inArray(ticket.status, ["nuovo", "in_lavorazione", "in_attesa_cliente"]), or(eq(ticket.assigneeId, user.id), sql`${ticket.assigneeId} IS NULL`))!, SLA_SCAN_MAX).filter(
     (r) => r.sla.state === "scaduto" || r.sla.state === "a_rischio",
   );
   return {
@@ -856,6 +992,7 @@ export function searchTickets(db: Db, user: MailUser, rawQ: string, limit = 5): 
 export function createTicketTask(db: Db, user: MailUser, idOrCode: string, deps: Deps): Task {
   assertTicketStaff(db, user);
   const t = load(db, idOrCode);
+  assertConfirmed(t, user);
   const title = `${ticketCode(t.number)} · ${t.subject}`.slice(0, 200);
   const withJob = { title, jobId: t.jobId, assigneeId: user.id };
   try {

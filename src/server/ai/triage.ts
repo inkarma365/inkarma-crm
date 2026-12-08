@@ -22,13 +22,27 @@ import { maybeAutoDraft, ruleSubject, SYSTEM_USER } from "./auto-draft";
 import { customerSummary, ownAddresses, promptMessage, triageSignals, type MessageRow } from "./context";
 import { llmOf, type AiDeps } from "./deps";
 import { AI_OFF, AI_OFF_FOR_ACCOUNT } from "./draft-generate";
-import { ZERO_USAGE, type LlmPort } from "./openrouter";
+import { LlmError, ZERO_USAGE, type LlmErrorKind, type LlmPort } from "./openrouter";
 import { buildTriageRequest, parseTriage, TRIAGE_CORRECTIONS_MAX } from "./prompts/triage";
 import { budgetState, recordRun } from "./usage";
 
 export const TRIAGE_MAX_ATTEMPTS = 3;
 const CLAIM_MS = 5 * 60_000;
 const BACKOFF_MS = [60_000, 5 * 60_000];
+/**
+ * Failures of OpenRouter itself, not of this email: they use no attempt, the message waits (and
+ * with it the whole queue, since every message hits the same wall) until the service is back.
+ */
+const OUTAGE_PAUSE_MS: Partial<Record<LlmErrorKind, number>> = {
+  chiave: 30 * 60_000,
+  credito: 30 * 60_000,
+  limite: 5 * 60_000,
+  rete: 5 * 60_000,
+  server: 5 * 60_000,
+  timeout: 5 * 60_000,
+};
+/** Mail older than this when OpenRouter comes back is no longer worth a triage. */
+const OUTAGE_KEEP_MS = 3 * 24 * 60 * 60_000;
 /** Older messages (first synchronisation, a long stop) are triaged without notifying. */
 const NOTIFY_MAX_AGE_MS = 24 * 60 * 60_000;
 const SPAM_MOVE_CONFIDENCE = 0.9;
@@ -173,16 +187,19 @@ function save(db: Db, messageId: string, triage: Triage, source: "ai" | "euristi
   category = after.setCategory ?? category;
   let priority: Priority = after.setPriority ?? triage.priority;
   let triageSource: TriageSource = after.setCategory || after.setPriority !== undefined ? "regola" : source;
+  let needsReply = triage.needsReply;
   if (m.triageSource === "utente") {
     category = m.category ?? category;
     priority = m.priority ?? priority;
     triageSource = "utente";
+    // «Riprova» after a correction: the model fills the summary, it does not reopen the question
+    if (m.triagedAt) needsReply = m.needsReply;
   }
   db.update(mailMessage)
     .set({
       category,
       priority,
-      needsReply: triage.needsReply,
+      needsReply,
       summary: triage.summary,
       triage,
       triageStatus: "fatto",
@@ -298,7 +315,9 @@ async function effects(
 ): Promise<void> {
   const { row, actions, lateActions } = saved;
   const byUser = row.triageSource === "utente";
-  const unwanted = row.category === "spam" || row.category === "phishing";
+  // the model may flag phishing while filing it under another category (a fake IBAN change as
+  // «amministrazione»): that is unwanted too, unless a person said otherwise
+  const unwanted = row.category === "spam" || row.category === "phishing" || (!byUser && (triage.isSpam || triage.isPhishing));
   if (account.spamAction === "sposta" && !byUser && triage.isSpam && triage.confidence >= SPAM_MOVE_CONFIDENCE) {
     if (await moveSpam(db, account, row, deps)) return;
   }
@@ -377,6 +396,14 @@ export async function triageMessage(
     return "fatto";
   } catch (e) {
     console.error("[ai:smistamento]", e instanceof Error ? e.message : "errore");
+    const pause = !manual && e instanceof LlmError ? OUTAGE_PAUSE_MS[e.kind] : undefined;
+    if (pause && deps.now().getTime() - m.receivedAt.getTime() < OUTAGE_KEEP_MS) {
+      db.update(mailMessage)
+        .set({ triageStatus: "da_fare", triageRetryAt: new Date(deps.now().getTime() + pause), triageAttempts: Math.max(0, m.triageAttempts - 1) })
+        .where(and(eq(mailMessage.id, m.id), eq(mailMessage.triageStatus, "in_corso")))
+        .run();
+      return "riprova";
+    }
     if (m.triageAttempts >= TRIAGE_MAX_ATTEMPTS) {
       finish(db, m, "errore");
       if (!manual) await notifyUntriaged(db, account, m, deps);

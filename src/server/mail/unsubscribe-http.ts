@@ -18,7 +18,6 @@ export const UNKNOWN_HOST = "Sito di disiscrizione non trovato";
 const BODY = "List-Unsubscribe=One-Click";
 const USER_AGENT = "unsubscribe-client/1.0";
 const TIMEOUT_MS = 10_000;
-const DISCARD_MAX_BYTES = 64 * 1024;
 
 const blocked4 = new BlockList();
 for (const [network, prefix] of [
@@ -98,13 +97,11 @@ export function pinnedHttpsFetch(request: Requester = httpsRequest): PinnedFetch
           signal,
         },
         (res) => {
-          let received = 0;
-          res.on("data", (chunk: Buffer) => {
-            received += chunk.length;
-            if (received > DISCARD_MAX_BYTES) res.destroy();
-          });
+          // only the status matters: the body is never read, and a server that keeps it coming
+          // (or never ends it) must not hold the socket open
           res.on("error", () => {});
           resolve({ status: res.statusCode ?? 0 });
+          res.destroy();
         },
       );
       req.on("error", reject);

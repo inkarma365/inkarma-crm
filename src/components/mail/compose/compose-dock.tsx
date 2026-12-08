@@ -53,12 +53,34 @@ export function ComposeDockHost() {
     }
   }, []);
 
+  /**
+   * Saves what the window still holds before it goes. A failed save keeps the window open (the text
+   * would be lost with it); closing it once more gives up those changes.
+   */
+  const refused = useRef(new Set<string>());
+  const saveBeforeClosing = useCallback(async (key: string): Promise<boolean> => {
+    const entry = opened.current.get(key);
+    const state = entry?.session.getSnapshot();
+    if (!entry || !state || state.discarded || (!state.dirty && !state.conflict) || refused.current.has(key)) return true;
+    if (!state.conflict && (await entry.session.save())) return true;
+    refused.current.add(key);
+    const after = entry.session.getSnapshot();
+    toast.error(
+      after.conflict
+        ? "La bozza è stata cambiata altrove: scegli quale versione tenere. Chiudi di nuovo per lasciare le tue modifiche."
+        : `Bozza non salvata${after.saveError ? `: ${after.saveError}` : ""}. Chiudi di nuovo per lasciare le modifiche.`,
+    );
+    return false;
+  }, []);
+
   const close = useCallback(
-    (key: string) => {
+    async (key: string) => {
+      if (!(await saveBeforeClosing(key))) return;
+      refused.current.delete(key);
       release(key, true);
       update(closeWindow(windowsRef.current, key));
     },
-    [release, update],
+    [release, update, saveBeforeClosing],
   );
 
   useEffect(() => {
@@ -69,12 +91,20 @@ export function ComposeDockHost() {
         return;
       }
       const result = openWindow(windowsRef.current, request, `w${++counter.current}`);
-      if (result.closed) release(result.closed.key, true);
-      update(result.windows);
+      const open = () => {
+        if (result.closed) {
+          refused.current.delete(result.closed.key);
+          release(result.closed.key, true);
+        }
+        update(result.windows);
+      };
+      // the oldest window makes room only once its text is saved
+      if (!result.closed) open();
+      else void saveBeforeClosing(result.closed.key).then((saved) => saved && open());
     };
     window.addEventListener(COMPOSE_EVENT, onCompose);
     return () => window.removeEventListener(COMPOSE_EVENT, onCompose);
-  }, [router, release, update]);
+  }, [router, release, update, saveBeforeClosing]);
 
   // leaving the mail area closes the windows (their text is saved on the way out)
   useEffect(() => {
@@ -92,7 +122,7 @@ export function ComposeDockHost() {
           key={w.key}
           window={w}
           onChange={(patch) => update(updateWindow(windowsRef.current, w.key, patch))}
-          onClose={() => close(w.key)}
+          onClose={() => void close(w.key)}
           onOpened={(entry) => {
             opened.current.set(w.key, entry);
             setDockDraft(w.key, entry.draft.id);

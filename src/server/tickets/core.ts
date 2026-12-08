@@ -16,7 +16,7 @@ import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { customer, domainName, mailAccount, ticket, ticketEvent, ticketMessage, user as userTable } from "@/db/schema";
 import { isSimilarSubject, DUPLICATE_DAYS } from "@/domain/tickets/match";
-import { slaDueDates } from "@/domain/tickets/sla";
+import { resolutionDueAfterPriorityChange, slaDueDates } from "@/domain/tickets/sla";
 import {
   canTransition,
   isActive,
@@ -460,7 +460,17 @@ export function setStatus(db: Db, ticketId: string, to: TicketStatus, actor: Tic
     const t = load(tx, ticketId);
     if (t.status === to) return t;
     if (!canTransition(t.status, to, actor.kind)) throw new UserError("Questo cambio di stato non è consentito");
-    if (t.status === "da_confermare" && to === "nuovo") return confirmTicket(tx, ticketId, { now }) ?? load(tx, ticketId);
+    if (t.status === "da_confermare" && to === "nuovo") {
+      // the double opt-in is the customer's: staff (or the system) never confirm for them
+      if (actor.kind !== "cliente") throw new UserError("Questo cambio di stato non è consentito");
+      return confirmTicket(tx, ticketId, { now }) ?? load(tx, ticketId);
+    }
+    if (t.status === "spam" && to === "nuovo" && t.channel === "web" && !t.confirmedAt) {
+      // never confirmed by the customer: back to waiting for the confirmation, not activated
+      tx.update(ticket).set({ status: "da_confermare", updatedAt: now }).where(eq(ticket.id, ticketId)).run();
+      recordEvent(tx, ticketId, "non_spam", actor, { from: t.status, to: "da_confermare" }, { now });
+      return load(tx, ticketId);
+    }
     const patch: Partial<typeof ticket.$inferInsert> = transitionPatch(t, to, actor.kind, now, settings);
     if (t.status === "spam" && to === "nuovo" && !t.firstResponseDueAt) {
       const due = slaDueDates(t.priority, now, settings);
@@ -481,8 +491,9 @@ export function setStatus(db: Db, ticketId: string, to: TicketStatus, actor: Tic
 
 /**
  * New priority. A staff actor sets `priorityLocked`; the AI/system leave a locked priority alone
- * (no-op). While the ticket is active: before the first reply both SLA due dates are recomputed from
- * the start (`confirmedAt`/`createdAt`), afterwards only `resolutionDueAt`; the SLA warnings reset.
+ * (no-op). While the ticket is active: before the first reply the first-response due date is
+ * recomputed from the start (`confirmedAt`/`createdAt`); `resolutionDueAt` takes the budget of the
+ * new priority but keeps the shift of the pauses already finished; the SLA warnings reset.
  */
 export function setPriority(db: Db, ticketId: string, priority: TicketPriority, actor: TicketActor, opts: CoreOpts = {}): TicketRow {
   const now = opts.now ?? new Date();
@@ -496,9 +507,11 @@ export function setPriority(db: Db, ticketId: string, priority: TicketPriority, 
     if (priority !== t.priority) {
       patch.priority = priority;
       if (isActive(t.status)) {
-        const due = slaDueDates(priority, t.confirmedAt ?? t.createdAt, settings);
+        const start = t.confirmedAt ?? t.createdAt;
+        const due = slaDueDates(priority, start, settings);
         if (!t.firstResponseAt) patch.firstResponseDueAt = due.firstResponseDueAt;
-        patch.resolutionDueAt = due.resolutionDueAt;
+        // the shift of the pauses already finished stays in the resolution deadline
+        patch.resolutionDueAt = resolutionDueAfterPriorityChange(t.resolutionDueAt, t.priority, priority, start, settings);
         patch.slaWarnedAt = null;
         patch.slaBreachedAt = null;
       }

@@ -253,7 +253,7 @@ desktop ≥ 1280 px
   `.zip` con `SKILL.md` + file di riferimento) con anteprima di frontmatter e file prima di salvare;
   «Scrivi skill» (editor come la knowledge base); assegnazione alle caselle con modalità.
 - **Regole:** elenco ordinabile (trascina), «Quando [mittente contiene ▾] [….] e … allora [sposta in
-  ▾] …», contatore «applicata 34 volte», «Applica ora alle email esistenti (12 corrispondenti)».
+  ▾] …», contatore «applicata 34 volte», «Applica ora alle email in Arrivo (12 corrispondenti)».
 
 ### Navigazione e scorciatoie globali
 

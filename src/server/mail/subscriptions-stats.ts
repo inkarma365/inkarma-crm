@@ -65,7 +65,8 @@ export function subscriptionStats(
     .where(
       and(
         inArray(mailMessage.accountId, accounts),
-        notInArray(mailFolder.specialUse, ["sent", "drafts"]),
+        // what went to spam or the bin is not something you are subscribed to
+        notInArray(mailFolder.specialUse, ["sent", "drafts", "junk", "trash"]),
         gte(mailMessage.receivedAt, new Date(now - 90 * DAY_MS)),
         or(isNotNull(mailMessage.listUnsubscribe), isNotNull(mailMessage.listId), eq(mailMessage.isBulk, true)),
       ),

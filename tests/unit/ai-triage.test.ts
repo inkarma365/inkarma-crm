@@ -193,7 +193,7 @@ describe("triage", () => {
 
   it("tries three times with a growing pause, then gives up", async () => {
     const { db, id, row, runs } = queued();
-    const { llm } = spyLlm(() => new LlmError("server", "OpenRouter non risponde: riprova tra poco", 503));
+    const { llm } = spyLlm(() => new LlmError("risposta", "Il modello ha risposto in un formato inatteso"));
     const at = (ms: number) => aiDeps(llm, { now: () => later(ms) }).deps;
     await expect(triageMessage(db, id, at(0))).resolves.toBe("riprova");
     expect(row()).toMatchObject({ triageStatus: "da_fare", triageAttempts: 1, triageRetryAt: later(60_000) });
@@ -201,7 +201,19 @@ describe("triage", () => {
     await expect(triageMessage(db, id, at(61_000))).resolves.toBe("riprova");
     await expect(triageMessage(db, id, at(61_000 + 5 * 60_000))).resolves.toBe("errore");
     expect(row().triageStatus).toBe("errore");
-    expect(runs().map((r) => [r.status, r.error])).toEqual(Array(3).fill(["errore", "OpenRouter non risponde: riprova tra poco"]));
+    expect(runs().map((r) => [r.status, r.error])).toEqual(Array(3).fill(["errore", "Il modello ha risposto in un formato inatteso"]));
+  });
+
+  it("waits out an OpenRouter outage without using up the attempts", async () => {
+    const { db, id, row } = queued();
+    const { llm } = spyLlm(() => new LlmError("server", "OpenRouter non risponde: riprova tra poco", 503));
+    for (let round = 0; round < 5; round++) {
+      const now = later(round * 5 * 60_000);
+      await expect(triageMessage(db, id, aiDeps(llm, { now: () => now }).deps)).resolves.toBe("riprova");
+      expect(row()).toMatchObject({ triageStatus: "da_fare", triageAttempts: 0, triageRetryAt: new Date(now.getTime() + 5 * 60_000) });
+    }
+    // back online: triaged as usual
+    await expect(triageMessage(db, id, aiDeps(verdict().llm, { now: () => later(30 * 60_000) }).deps)).resolves.toBe("fatto");
   });
 
   it("takes an abandoned claim again, and each message once", async () => {
@@ -233,6 +245,13 @@ describe("triage", () => {
     await runTriageTick(ruled.db, aiDeps(verdict().llm).deps);
     expect(ruled.row().triageStatus).toBe("saltato");
     expect(ruled.db.select().from(mailMessage).where(eq(mailMessage.id, old)).get()?.triageStatus).toBe("saltato");
+
+    // a mailbox switched off is not triaged in the background: nobody would see the result
+    const off = queued();
+    await triageMessage(off.db, off.id, aiDeps(null).deps);
+    off.account({ enabled: false });
+    await runTriageTick(off.db, aiDeps(verdict().llm).deps);
+    expect(off.row().triageStatus).toBe("saltato");
   });
 
   it("does not start the worker with MAIL_SYNC=off", () => {
@@ -260,6 +279,31 @@ describe("triage", () => {
     const next = message({ triageStatus: "da_fare", threadId });
     await triageMessage(db, next, deps);
     expect(db.select().from(mailDraft).all()).toHaveLength(1);
+  });
+
+  it("prepares no draft for a phishing attempt filed under another category", async () => {
+    const { db, id, account } = queued();
+    account({ autoDraft: "da_rispondere" });
+    const { deps } = aiDeps(verdict({ category: "amministrazione", priority: 3, needsReply: true, isPhishing: true }).llm);
+    await triageMessage(db, id, deps);
+    expect(db.select().from(mailMessage).where(eq(mailMessage.id, id)).get()!.triage?.isPhishing).toBe(true);
+    expect(db.select().from(mailDraft).all()).toEqual([]);
+  });
+
+  it("«Riprova» after a person's correction neither reopens the reply nor drafts one", async () => {
+    const { db, id, row, account } = queued({
+      category: "newsletter",
+      priority: 2,
+      needsReply: false,
+      triageSource: "utente",
+      triageStatus: "errore",
+      triageAttempts: 3,
+      triagedAt: later(-60_000),
+    });
+    account({ autoDraft: "da_rispondere" });
+    await expect(retriage(db, admin, id, aiDeps(verdict({ category: "cliente", priority: 3, needsReply: true }).llm).deps)).resolves.toBe("fatto");
+    expect(row()).toMatchObject({ category: "newsletter", priority: 2, needsReply: false, triageSource: "utente", summary: "Chiede un preventivo" });
+    expect(db.select().from(mailDraft).all()).toEqual([]);
   });
 
   it("can be asked again by who sees the mailbox", async () => {
