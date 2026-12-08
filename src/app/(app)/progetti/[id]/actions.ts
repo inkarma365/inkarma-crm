@@ -10,10 +10,10 @@ import { getDeps } from "@/server/deps";
 import { userMessage } from "@/server/errors";
 import { addNote } from "@/server/notes";
 import { parseEuro } from "@/domain/money";
-import { manualStatusError, recordQuoteResponse, sendQuote, type QuoteChannel, type QuoteDecision } from "@/server/quote";
+import { changeStatusManually, recordQuoteResponse, sendQuote, type QuoteChannel, type QuoteDecision } from "@/server/quote";
 import { sendReceiptEmail } from "@/server/receipt-email";
 import { createSignLink, markPaperSignedWithScan, saveScreenSignature } from "@/server/signature";
-import { changeStatus, markWhatsAppClicked, type EmailStatus } from "@/server/status";
+import { markWhatsAppClicked, type EmailStatus } from "@/server/status";
 
 /** Every action re-checks the session (the layout is not a data boundary). */
 
@@ -57,11 +57,9 @@ export async function changeStatusAction(
   const user = await requireUser();
   if (!isId(jobId) || !isStatus(to) || !isStatus(expectedFrom)) return { ok: false, error: "Richiesta non valida" };
   // "Proposta inviata" only through sendQuoteAction; approvato/rifiutato from it only through
-  // recordQuoteResponseAction / the customer link. expectedFrom is enforced by changeStatus.
-  const blocked = manualStatusError(to, expectedFrom);
-  if (blocked) return { ok: false, error: blocked };
+  // recordQuoteResponseAction / the customer link (changeStatusManually). expectedFrom is enforced by changeStatus.
   try {
-    const r = await changeStatus(
+    const r = await changeStatusManually(
       getDb(),
       { jobId, to, expectedFrom, byUserId: user.id, sendEmail: sendEmail === true },
       getDeps(),

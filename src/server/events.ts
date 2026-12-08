@@ -32,6 +32,7 @@ export type CalendarEvent = {
   createdById: string;
 };
 export const EVENT_NOT_FOUND = "Appuntamento non trovato";
+export const EVENT_ASSIGNEE_INVALID = "Persona non trovata o disattivata";
 const TITLE_MAX = 120;
 
 const timeField = z.string({ error: "Ora non valida" }).refine(isTime, "Ora non valida");
@@ -112,7 +113,7 @@ function assertAssignees(tx: Db, ids: string[]) {
     .from(user)
     .where(and(inArray(user.id, ids), sql`coalesce(${user.banned}, 0) = 0`))
     .all();
-  if (ok.length !== ids.length) throw new UserError("Persona non trovata o disattivata");
+  if (ok.length !== ids.length) throw new UserError(EVENT_ASSIGNEE_INVALID);
 }
 
 function jobOf(tx: Db, jobId: string): { closed: boolean } {
@@ -212,13 +213,22 @@ export function createEvent(db: Db, raw: EventInput, byUserId: string, deps: Dep
  * never the editor: newly assigned people ("Nuovo appuntamento"), and on a time change the people
  * who were already assigned ("Appuntamento spostato").
  */
-export function updateEvent(db: Db, id: string, raw: EventInput, byUserId: string, deps: Deps): CalendarEvent {
+export function updateEvent(
+  db: Db,
+  id: string,
+  raw: EventInput,
+  byUserId: string,
+  deps: Deps,
+  /** Runs inside the transaction on the stored event, before anything is written; it may throw to refuse (the API's If-Match). */
+  check?: (tx: Db, stored: typeof event.$inferSelect) => void,
+): CalendarEvent {
   const v = eventInput.parse(raw);
   const assigneeIds = [...new Set(v.assigneeIds)];
   const { before, oldIds } = db.transaction((txn) => {
     const tx = asDb(txn);
     const prev = tx.select().from(event).where(eq(event.id, id)).get();
     if (!prev) throw new UserError(EVENT_NOT_FOUND);
+    check?.(tx, prev);
     const prevIds = tx
       .select({ userId: eventAssignee.userId })
       .from(eventAssignee)
