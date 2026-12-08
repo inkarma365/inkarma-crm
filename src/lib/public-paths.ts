@@ -1,6 +1,9 @@
 const EXACT_OR_CHILD = [
   "/login",
   "/api/auth",
+  // external API: the key is checked by its own wrapper, never a session cookie
+  "/api/v1",
+  "/api/mcp",
   "/api/healthz",
   "/health",
   "/manifest.webmanifest",
@@ -74,4 +77,41 @@ export function publicPostTooLarge(method: string, pathname: string, contentLeng
   if (!capped) return false;
   if (contentLength === null || !/^\d+$/.test(contentLength)) return true;
   return Number(contentLength) > PUBLIC_POST_MAX;
+}
+
+/** Largest JSON body of the external API (`/api/v1/*`, `/api/mcp`). */
+export const API_JSON_MAX = 1024 * 1024;
+/** Largest body of an upload route, aligned with nginx (10 MB) and the attachment service (8 MB photos). */
+export const API_UPLOAD_MAX = 9 * 1024 * 1024;
+
+const API_UPLOAD_PATH = /^\/api\/v1\/(files\/upload|jobs\/[^/]+\/attachments)\/?$/;
+
+/** True for the paths of the external API (REST and MCP). */
+export function isApiPath(pathname: string): boolean {
+  return pathname === "/api/v1" || pathname.startsWith("/api/v1/") || pathname === "/api/mcp" || pathname.startsWith("/api/mcp/");
+}
+
+/** Body cap of an external API path. */
+export function apiBodyMax(pathname: string): number {
+  return API_UPLOAD_PATH.test(pathname) ? API_UPLOAD_MAX : API_JSON_MAX;
+}
+
+export type ApiBodyProblem = { status: 411 | 413; code: "length_required" | "payload_too_large"; message: string };
+
+/**
+ * Transport checks for an external API mutation, before the body is read (docs/api/DESIGN.md §5):
+ * POST, PUT and PATCH need a `Content-Length` (411), a chunked body is refused on every mutation
+ * (411), and the declared size must fit the cap of the route (413). A DELETE without a body sends
+ * no length, so it passes. Returns null when the request may go on.
+ */
+export function apiBodyProblem(method: string, pathname: string, headers: { get(name: string): string | null }): ApiBodyProblem | null {
+  if (!isApiPath(pathname)) return null;
+  if (method !== "POST" && method !== "PUT" && method !== "PATCH" && method !== "DELETE") return null;
+  const length = headers.get("content-length");
+  const lengthRequired: ApiBodyProblem = { status: 411, code: "length_required", message: "Content-Length is required: chunked bodies are not accepted" };
+  if (headers.get("transfer-encoding") !== null) return lengthRequired;
+  if (length === null) return method === "DELETE" ? null : lengthRequired;
+  if (!/^\d+$/.test(length)) return lengthRequired;
+  if (Number(length) > apiBodyMax(pathname)) return { status: 413, code: "payload_too_large", message: "Request body too large" };
+  return null;
 }
