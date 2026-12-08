@@ -4,7 +4,6 @@ import { CalendarPlus } from "lucide-react";
 import Link from "next/link";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import type { Workspace } from "@/domain/catalog";
 import { dayLabel, eventDayKeys, eventTimeLabel, type EventKind } from "@/domain/calendar";
 import { romeDateKey, romeTime } from "@/domain/rome-time";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -26,7 +25,7 @@ export function useJobEvents(): JobEventsApi | null {
 }
 
 /**
- * Wraps the job page: one event dialog prefilled with the job, its workspace and its assignees
+ * Wraps the job page: one event dialog prefilled with the job and its assignees
  * (the current user when nobody is assigned).
  */
 export function JobEventsProvider({
@@ -36,7 +35,7 @@ export function JobEventsProvider({
   meId,
   children,
 }: {
-  job: { id: string; code: string; workspace: Workspace };
+  job: { id: string; code: string };
   assigneeIds: string[];
   users: CalendarUser[];
   meId: string;
@@ -99,7 +98,7 @@ export function JobEventsList({ events, today, closed = false }: { events: Calen
                   <div
                     className={cn(
                       "flex min-h-12 items-center gap-3 rounded-lg border-l-4 px-3 py-2 text-sm",
-                      EVENT_TONE[toneOf(e.workspace)],
+                      EVENT_TONE[toneOf(e.categories)],
                       isPast && "opacity-60",
                     )}
                   >
@@ -119,7 +118,7 @@ export function JobEventsList({ events, today, closed = false }: { events: Calen
                     disabled={!hydrated}
                     className={cn(
                       "flex min-h-12 w-full items-center gap-3 rounded-lg border-l-4 px-3 py-2 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                      EVENT_TONE[toneOf(e.workspace)],
+                      EVENT_TONE[toneOf(e.categories)],
                       isPast && "opacity-60",
                     )}
                   >

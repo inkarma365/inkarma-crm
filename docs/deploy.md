@@ -158,6 +158,10 @@ MAIL_FROM=
 # --- indirizzi (senza: l'indirizzo si scrive a mano), vedi «Autocompletamento indirizzi» ---
 GOOGLE_PLACES_API_KEY=
 
+# --- sincronizzazione Google Calendar (senza: sezione del profilo «non configurato»), vedi «Google Calendar» ---
+GOOGLE_CALENDAR_CLIENT_ID=
+GOOGLE_CALENDAR_CLIENT_SECRET=
+
 # TRUSTED_PROXY_HOPS=   # vuota con nginx di CloudPanel: vedi sotto
 ```
 
@@ -176,6 +180,7 @@ GOOGLE_PLACES_API_KEY=
 | `TRUSTED_PROXY_HOPS` | no | da dove leggere l'IP del cliente, vedi sotto |
 | `AUTH_RATE_LIMIT_DISABLED` | no | solo test e2e: in produzione il controllo la rifiuta |
 | `GOOGLE_PLACES_API_KEY` | no | autocompletamento degli indirizzi, vedi [sotto](#autocompletamento-indirizzi-google-places). Mai con prefisso `NEXT_PUBLIC_` (il controllo la rifiuta) |
+| `GOOGLE_CALENDAR_CLIENT_ID`, `GOOGLE_CALENDAR_CLIENT_SECRET` | no | sincronizzazione con Google Calendar, vedi [sotto](#google-calendar-sincronizzazione). Vanno impostate **insieme** (una sola dà errore al controllo); senza, la sezione del profilo dice «Non configurato» |
 | `PLACES_TRANSPORT` | no | **non** impostarla: `fake` dà risposte finte ed è rifiutato dal controllo |
 
 `TRUSTED_PROXY_HOPS` sceglie **una** fonte per l'IP del cliente (limite ai tentativi di login,
@@ -426,6 +431,75 @@ suggerimenti con la scritta «Google Maps». Se compare «Suggerimenti non dispo
 inkarma-crm` mostra `[places] Google Places HTTP <codice>` (403: restrizioni della chiave, API non
 abilitata o fatturazione; 429: quota esaurita). Senza chiave, Impostazioni › Azienda lo segnala.
 
+## Assistenza (ticket)
+
+Modulo facoltativo: i clienti aprono richieste da `https://<dominio>/tickets`, le email della casella di supporto diventano
+richieste e lo staff lavora da `/assistenza` (progetto in [assistenza/DESIGN.md](assistenza/DESIGN.md)).
+
+1. **Casella**: crea in Posta (Posta › Impostazioni › Caselle) la casella di supporto, per esempio `supporto@<dominio-agenzia>`, e
+   dai l'accesso a chi deve rispondere (chi ha accesso alla casella lavora sui ticket).
+2. **Attivazione**: Impostazioni › Assistenza: scegli la casella, accendi «Assistenza attiva» e, se vuoi che le email nuove diventino
+   richieste, «Le email nuove della casella diventano richieste» (il CRM importa solo la posta arrivata **dopo** l'accensione).
+3. **nginx**: serve `proxy_set_header X-Real-IP $remote_addr;` (già nel vhost del punto 6). I limiti anti-abuso sono per IP:
+   senza, tutti i clienti condividono lo stesso limite. `client_max_body_size 10m;` basta per i 9 MB del modulo.
+4. **`TICKET_WORKER`**: lasciala vuota. Il worker gira nello stesso processo del sito (ingresso email ogni 20 s, SLA e pulizie ogni
+   5 min); `TICKET_WORKER=off` lo spegne (utile solo su una seconda copia del sito che non deve leggere la casella).
+   `TICKET_DNS=fake` è solo per i test e il controllo di deploy la rifiuta in produzione.
+5. **Non indicizzato**: tutto il dominio manda `X-Robots-Tag: noindex, nofollow, noarchive, nosnippet` e `/robots.txt` vieta tutto,
+   pagine pubbliche dei ticket comprese. È voluto: le richieste dei clienti non devono comparire nei motori di ricerca. I clienti
+   arrivano al modulo da un link che metti tu sul sito dell'agenzia.
+6. **Allegati**: i file dei ticket stanno in `$DATA_DIR/ticket-uploads/`, quindi sono già nel backup della cartella dati.
+7. **Verifica**: apri `/tickets`, invia una richiesta di prova (la prova di lavoro richiede qualche secondo), conferma dal link
+   ricevuto, rispondi da `/assistenza` e controlla che l'email arrivi con `[T-n]` nell'oggetto.
+
+## Google Calendar (sincronizzazione)
+
+Facoltativo. Ogni persona collega dal Profilo il proprio account Google: il CRM crea lì un calendario
+«inKarma CRM» con gli appuntamenti assegnati e i promemoria, e le modifiche fatte da Google Calendar
+in quel calendario tornano nel CRM (progetto in [google-calendar/design.md](google-calendar/design.md)).
+Senza le due variabili la funzione è spenta: il profilo dice «Non configurato» e il worker non fa nulla.
+
+Il CRM chiede un solo permesso, `calendar.app.created`: vede e modifica **solo i calendari che ha
+creato lui**, mai il resto del calendario della persona. I token sono cifrati con `SECRETS_KEY`.
+
+Nella console Google Cloud (account che resterà il proprietario del progetto, meglio aziendale):
+
+1. Crea (o scegli) un progetto e abilita **Google Calendar API** (**API e servizi → Libreria**).
+2. **Schermata di consenso OAuth** (in alcune versioni «Google Auth Platform → Branding / Pubblico»):
+   - tipo di utente **Esterno**; scegli **Interno** solo se tutto il team è in un'organizzazione Google
+     Workspace (allora non servono né verifica né avviso);
+   - nome app, email di assistenza e dominio del CRM;
+   - **Ambiti (scope)**: aggiungi `https://www.googleapis.com/auth/calendar.app.created` (più `openid` e
+     `email`, che sono già di base);
+   - pubblica l'app (vedi le trappole sotto).
+3. **Credenziali → Crea credenziali → ID client OAuth**, tipo **Applicazione web**:
+   - **URI di reindirizzamento autorizzati**: `https://<dominio>/api/google-calendar/callback`, **identico**
+     a `PUBLIC_BASE_URL` più quel percorso (stesso schema, nessuno slash finale);
+   - non servono «Origini JavaScript autorizzate».
+4. Copia ID client e segreto client nel `.env` del server (`GOOGLE_CALENDAR_CLIENT_ID`,
+   `GOOGLE_CALENDAR_CLIENT_SECRET`), poi `pm2 reload ecosystem.config.cjs --update-env`.
+
+Trappole:
+
+- **Refresh token a 7 giorni.** Con la schermata di consenso in stato **Testing** (e tipo Esterno) Google fa
+  scadere i refresh token dopo **7 giorni**: dopo una settimana ogni collegamento passa a «Scollegato da
+  Google: ricollega». Porta lo stato a **In production** (**Pubblica app**). Gli utenti di prova elencati in
+  Testing servono solo per i primi tentativi.
+- **«App non verificata».** Senza la verifica di Google, a ogni collegamento compare l'avviso «Google non ha
+  verificato questa app»: si prosegue con **Avanzate → Vai a … (non sicura)**. Va bene per un team interno.
+  Un'app non verificata ha un tetto di **100 utenti** complessivi.
+- **Spunta del permesso.** Google permette di togliere la spunta di Google Calendar nella schermata di
+  consenso: il CRM lo rileva e chiede di riprovare lasciandola attiva.
+- **Redirect URI.** Se Google mostra `redirect_uri_mismatch`, l'indirizzo registrato non coincide con
+  `PUBLIC_BASE_URL` + `/api/google-calendar/callback`.
+- **Calendario ICS.** Chi collega Google deve togliere da Google Calendar l'iscrizione al link ICS del
+  profilo, altrimenti vede ogni appuntamento due volte (la sezione del profilo lo ricorda).
+- **Rotazione di `SECRETS_KEY`** rende illeggibili i token salvati: tutti devono ricollegare Google.
+
+Prova: dal Profilo → **Collega Google Calendar**, scegli l'account e concedi il permesso: si torna al
+profilo con «Google Calendar collegato», e entro un paio di minuti il calendario «inKarma CRM» compare sul
+telefono. `pm2 logs inkarma-crm` riporta gli errori con il prefisso `[google-calendar`; mai token o codici.
+
 ## Rotazione delle chiavi
 
 Si modifica il `.env`, poi `pm2 reload ecosystem.config.cjs --update-env` nella cartella dell'app.
@@ -433,9 +507,10 @@ Si modifica il `.env`, poi `pm2 reload ecosystem.config.cjs --update-env` nella 
 | Chiave | Conseguenze | Cosa fare |
 | --- | --- | --- |
 | `BETTER_AUTH_SECRET` | tutti gli utenti escono e rifanno il login. **Tutti i link ICS del calendario smettono di funzionare**: sono firmati con questa chiave | ognuno copia il nuovo link da Profilo e rifà l'iscrizione in Google/Apple Calendar, togliendo la vecchia |
-| `SECRETS_KEY` | **le password e le chiavi di cifratura dei clienti già salvate non si possono più leggere**, nemmeno dai backup. Non esiste uno strumento di ricifratura | non cambiarla. Se è compromessa, avvisa i clienti interessati. Conservala nel gestore di password |
+| `SECRETS_KEY` | **le password e le chiavi di cifratura dei clienti già salvate non si possono più leggere** (e i collegamenti Google Calendar vanno rifatti), nemmeno dai backup. Non esiste uno strumento di ricifratura | non cambiarla. Se è compromessa, avvisa i clienti interessati. Conservala nel gestore di password |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | le iscrizioni push esistenti non valgono più: al primo invio il server le riconosce e le **cancella** | ogni utente riattiva le notifiche da Profilo su ogni dispositivo. Lascia vuota `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, oppure aggiornala allo stesso valore |
 | `SMTP_PASS` | nessuna | aggiorna e ricarica |
+| `GOOGLE_CALENDAR_CLIENT_SECRET` | nessuna | in Google Cloud crea un nuovo segreto per lo stesso client, aggiorna, ricarica, poi elimina il vecchio |
 | `GOOGLE_PLACES_API_KEY` | nessuna | crea la nuova chiave con le stesse restrizioni, aggiorna, ricarica, poi elimina la vecchia |
 | `PUBLIC_BASE_URL` / dominio | i QR e i link già stampati o inviati puntano al vecchio indirizzo | non cambiarlo. Se proprio serve, tieni un redirect permanente dal vecchio dominio |
 

@@ -6,7 +6,7 @@ import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { editJobAction } from "@/app/(app)/progetti/[id]/edit-actions";
 import { URGENCY_ON } from "@/components/intake/field-styles";
-import { WS_DOT } from "@/components/shell/nav-items";
+import { CategoryServicePicker } from "@/components/intake/project-fields";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -14,17 +14,19 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { PROJECT_TYPES } from "@/domain/catalog";
 import { DESCRIPTION_MIN, TITLE_MAX, URGENCY_OPTIONS, type DomainOption } from "@/domain/intake";
 import { STATUS_LABELS } from "@/domain/status";
 import { cn } from "@/lib/utils";
+import type { CategoryRow } from "@/server/categories";
 import type { EditableJob, JobEditPatch, LinkCandidate } from "@/server/job-edit";
+import { categoryColorClass } from "@/domain/categories";
 
 export type { EditableJob };
 
 type Form = {
   title: string;
-  category: string;
+  categoryIds: string[];
+  serviceIds: string[];
   description: string;
   urgency: EditableJob["urgency"];
   /** `YYYY-MM-DD`, "" = none. */
@@ -37,7 +39,8 @@ const NONE = "nessuna";
 
 const toForm = (j: EditableJob): Form => ({
   title: j.title,
-  category: j.category ?? "",
+  categoryIds: j.categoryIds,
+  serviceIds: j.serviceIds,
   description: j.description,
   urgency: j.urgency,
   deadline: j.deadline ?? "",
@@ -60,7 +63,7 @@ function mergeEdits(form: Form, started: EditableJob, current: EditableJob): For
 }
 
 /**
- * "Modifica progetto": title, type, brief, urgency, expected delivery, domain of the customer and
+ * "Modifica progetto": title, categories and services, brief, urgency, expected delivery, domain of the customer and
  * the linked project (same customer). The form is filled from the page data when the dialog opens;
  * if someone else saved meanwhile, "Aggiorna e riprova" loads the current data, keeps the user's own
  * changes and saves again. Not rendered on closed projects.
@@ -69,10 +72,13 @@ export function EditJobDialog({
   job,
   candidates,
   domains,
+  catalog,
 }: {
   job: EditableJob;
   candidates: LinkCandidate[];
   domains: DomainOption[];
+  /** Categories the picker offers: the active ones plus those the project already has. */
+  catalog: CategoryRow[];
 }) {
   const [open, setOpen] = useState(false);
   const [gen, setGen] = useState(0);
@@ -91,7 +97,7 @@ export function EditJobDialog({
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
-        <JobForm key={gen} job={job} candidates={candidates} domains={domains} onDone={() => setOpen(false)} />
+        <JobForm key={gen} job={job} candidates={candidates} domains={domains} catalog={catalog} onDone={() => setOpen(false)} />
       </DialogContent>
     </Dialog>
   );
@@ -101,11 +107,13 @@ function JobForm({
   job,
   candidates,
   domains,
+  catalog,
   onDone,
 }: {
   job: EditableJob;
   candidates: LinkCandidate[];
   domains: DomainOption[];
+  catalog: CategoryRow[];
   onDone: () => void;
 }) {
   const router = useRouter();
@@ -124,7 +132,8 @@ function JobForm({
   function patchOf(form: Form): JobEditPatch {
     return {
       title: form.title,
-      category: form.category,
+      categoryIds: form.categoryIds,
+      serviceIds: form.serviceIds,
       description: form.description,
       urgency: form.urgency,
       deadline: form.deadline || null,
@@ -156,6 +165,10 @@ function JobForm({
       document.getElementById(id("title"))?.focus();
       return;
     }
+    if (f.categoryIds.length === 0) {
+      setError("Scegli almeno una categoria");
+      return;
+    }
     if (f.description.trim().length < DESCRIPTION_MIN) {
       setError(`Descrivi il brief (almeno ${DESCRIPTION_MIN} caratteri)`);
       document.getElementById(id("description"))?.focus();
@@ -172,7 +185,6 @@ function JobForm({
     save(merged, fresh.updatedAt);
   }
 
-  const types = PROJECT_TYPES[job.workspace];
   // a domain no longer listed (removed meanwhile) still has to be shown so the select is not blank
   const domainValue = f.domainId && domains.some((d) => d.id === f.domainId) ? f.domainId : NONE;
 
@@ -197,28 +209,13 @@ function JobForm({
       </div>
 
       <div className="grid gap-2">
-        <Label id={id("type-label")}>Tipo di progetto</Label>
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          spacing={2}
-          value={f.category}
-          onValueChange={(v) => v && set("category", v)}
-          aria-labelledby={id("type-label")}
-          className="flex w-full flex-wrap justify-start"
-          disabled={pending}
-        >
-          {types.map((t) => (
-            <ToggleGroupItem
-              key={t.key}
-              value={t.key}
-              className="h-11 px-3 text-sm text-muted-foreground data-[state=on]:bg-muted data-[state=on]:font-semibold data-[state=on]:text-foreground md:h-9"
-            >
-              {t.label}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <p className="text-xs text-muted-foreground">Cambiando il tipo le regole di assegnazione vengono rivalutate.</p>
+        <CategoryServicePicker
+          catalog={catalog}
+          categoryIds={f.categoryIds}
+          serviceIds={f.serviceIds}
+          onChange={(categoryIds, serviceIds) => setF((p) => ({ ...p, categoryIds, serviceIds }))}
+        />
+        <p className="text-xs text-muted-foreground">Cambiando le categorie o i servizi le regole di assegnazione vengono rivalutate.</p>
       </div>
 
       <div className="grid gap-2">
@@ -312,7 +309,7 @@ function JobForm({
             </ToggleGroupItem>
             {candidates.map((c) => (
               <ToggleGroupItem key={c.id} value={c.id} className="h-11 justify-start gap-2 px-3 data-[state=on]:bg-muted data-[state=on]:font-semibold md:h-9">
-                <span className={cn("size-2 shrink-0 rounded-full", WS_DOT[c.workspace])} aria-hidden />
+                <span className={cn("size-2 shrink-0 rounded-full", categoryColorClass(c.categories[0]?.color ?? "grigio").dot)} aria-hidden />
                 <span className="font-mono">{c.code}</span>
                 <span className="truncate text-xs font-normal text-muted-foreground">{c.title} · {STATUS_LABELS[c.status]}</span>
               </ToggleGroupItem>

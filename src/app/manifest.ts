@@ -25,8 +25,7 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icons/maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
     shortcuts: [
-      { name: "Nuovo progetto web", short_name: "Nuovo web", url: "/w/web/nuova", icons: shortcutIcon },
-      { name: "Nuovo progetto marketing", short_name: "Nuovo marketing", url: "/w/mkt/nuova", icons: shortcutIcon },
+      { name: "Nuovo progetto", url: "/progetti/nuovo", icons: shortcutIcon },
       { name: "Calendario", url: "/calendario", icons: shortcutIcon },
     ],
   };

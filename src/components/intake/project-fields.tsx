@@ -2,60 +2,83 @@
 
 import { Check, ChevronsUpDown, Link2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { customerDomainsAction, linkableJobsAction } from "@/app/(app)/w/[ws]/nuova/actions";
+import { customerDomainsAction, linkableJobsAction } from "@/app/(app)/progetti/nuovo/actions";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { PROJECT_TYPES, type Workspace } from "@/domain/catalog";
+import { categoryColorClass } from "@/domain/categories";
+import type { CategoryRow } from "@/server/categories";
 import type { DomainOption, LinkableJob } from "@/domain/intake";
 import { STATUS_LABELS, type Status } from "@/domain/status";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const SELECTED: Record<Workspace, string> = {
-  web: "data-[state=on]:border-ws-web data-[state=on]:bg-ws-web/10 data-[state=on]:text-foreground data-[state=on]:ring-1 data-[state=on]:ring-ws-web",
-  mkt: "data-[state=on]:border-ws-mkt data-[state=on]:bg-ws-mkt/10 data-[state=on]:text-foreground data-[state=on]:ring-1 data-[state=on]:ring-ws-mkt",
-};
-
-/** Project type as a segmented choice of chips (one type per project). */
-export function ProjectTypePicker({
-  ws,
-  value,
+/**
+ * Categories (at least one) as toggle chips, then for each selected category its optional
+ * services. Deselecting a category drops its services.
+ */
+export function CategoryServicePicker({
+  catalog,
+  categoryIds,
+  serviceIds,
   onChange,
   error,
 }: {
-  ws: Workspace;
-  value: string;
-  onChange: (type: string) => void;
+  catalog: CategoryRow[];
+  categoryIds: string[];
+  serviceIds: string[];
+  onChange: (categoryIds: string[], serviceIds: string[]) => void;
   error?: string;
 }) {
+  const toggleCategory = (c: CategoryRow) => {
+    if (categoryIds.includes(c.id)) {
+      const own = new Set(c.services.map((s) => s.id));
+      onChange(
+        categoryIds.filter((x) => x !== c.id),
+        serviceIds.filter((x) => !own.has(x)),
+      );
+    } else onChange([...categoryIds, c.id], serviceIds);
+  };
+  const toggleService = (id: string) =>
+    onChange(categoryIds, serviceIds.includes(id) ? serviceIds.filter((x) => x !== id) : [...serviceIds, id]);
+  const chip = "inline-flex h-11 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors hover:bg-muted md:h-9";
   return (
     <Field data-invalid={!!error || undefined}>
-      <FieldLabel id="project-type-label">Tipo di progetto *</FieldLabel>
-      <ToggleGroup
-        type="single"
-        variant="outline"
-        spacing={2}
-        value={value}
-        onValueChange={(v) => v && onChange(v)}
-        aria-labelledby="project-type-label"
-        aria-invalid={!!error || undefined}
-        className="flex w-full flex-wrap items-stretch justify-start"
-      >
-        {PROJECT_TYPES[ws].map((t) => (
-          <ToggleGroupItem
-            key={t.key}
-            value={t.key}
-            className={cn("h-11 px-3 text-sm font-medium text-muted-foreground hover:text-foreground md:h-9", SELECTED[ws])}
-          >
-            {t.label}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+      <FieldLabel id="project-category-label">Categorie *</FieldLabel>
+      <div role="group" aria-labelledby="project-category-label" className="flex flex-wrap gap-2">
+        {catalog.map((c) => {
+          const on = categoryIds.includes(c.id);
+          // an archived category stays visible (and removable) on the projects that have it, never addable
+          if (c.archived && !on) return null;
+          const cls = categoryColorClass(c.color);
+          return (
+            <button key={c.id} type="button" aria-pressed={on} onClick={() => toggleCategory(c)} className={cn(chip, on ? cls.selected : "text-muted-foreground")}>
+              <span className={cn("size-2 rounded-full", cls.dot)} aria-hidden />
+              {c.label}
+              {c.archived && <span className="text-xs font-normal text-muted-foreground">(archiviata)</span>}
+            </button>
+          );
+        })}
+      </div>
+      <FieldDescription>Scegline una o più. I servizi sono facoltativi.</FieldDescription>
       <FieldError>{error}</FieldError>
+      {catalog
+        .filter((c) => categoryIds.includes(c.id) && c.services.some((s) => !s.archived || serviceIds.includes(s.id)))
+        .map((c) => (
+          <div key={c.id} role="group" aria-label={`Servizi · ${c.label}`} className="mt-2">
+            <p className="mb-1.5 text-xs font-medium text-muted-foreground">Servizi · {c.label}</p>
+            <div className="flex flex-wrap gap-2">
+              {c.services.filter((s) => !s.archived || serviceIds.includes(s.id)).map((s) => (
+                <button key={s.id} type="button" aria-pressed={serviceIds.includes(s.id)} onClick={() => toggleService(s.id)} className={cn(chip, serviceIds.includes(s.id) ? categoryColorClass(c.color).selected : "text-muted-foreground")}>
+                  {s.label}
+                  {s.archived && <span className="text-xs font-normal text-muted-foreground">(archiviato)</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
     </Field>
   );
 }

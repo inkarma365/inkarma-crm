@@ -27,12 +27,14 @@ describe("db", () => {
     expect(tables).not.toContain("job_device");
     expect(tables).not.toContain("secret_reveal");
     const cols = (db.$client.prepare("pragma table_info(job)").all() as { name: string }[]).map((r) => r.name);
-    expect(cols).toEqual(expect.arrayContaining(["title", "deadline", "domainId", "category"]));
+    expect(cols).toEqual(expect.arrayContaining(["title", "deadline", "domainId", "category", "workspace"]));
     for (const gone of ["symptoms", "priorityData", "secretEnc", "destinationMedia", "accessories", "visualCondition", "intakeMode", "tracking"]) {
       expect(cols).not.toContain(gone);
     }
     const rule = (db.$client.prepare("pragma table_info(assignment_rule)").all() as { name: string }[]).map((r) => r.name);
-    expect(rule).toContain("projectType");
+    expect(rule).toEqual(expect.arrayContaining(["categoryId", "serviceId"]));
+    expect(rule).not.toContain("workspace");
+    expect(rule).not.toContain("projectType");
     expect(rule).not.toContain("deviceType");
     expect(rule).not.toContain("category");
   });

@@ -1,15 +1,70 @@
 import { sql } from "drizzle-orm";
 import {
   type AnySQLiteColumn,
+  blob,
   customType,
   index,
   integer,
   primaryKey,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import type { AddressParts } from "../domain/address.ts";
+import {
+  type Address,
+  AI_RUN_KINDS,
+  AI_RUN_STATUSES,
+  type AttachmentMeta,
+  type AuthResults,
+  AUTO_DRAFT_MODES,
+  BODY_STATES,
+  CATEGORIES,
+  DRAFT_KINDS,
+  DRAFT_ORIGINS,
+  DRAFT_STATUSES,
+  type DraftAttachment,
+  type DraftTone,
+  KB_SCOPES,
+  MAIL_SECURITIES,
+  MAILBOX_COLOR_KEYS,
+  NOTIFY_LEVELS,
+  type Priority,
+  RULE_ORIGINS,
+  type RuleActions,
+  type RuleConditions,
+  type SkillFile,
+  SKILL_MODES,
+  SKILL_SOURCES,
+  SPAM_ACTIONS,
+  SPECIAL_USES,
+  SUBSCRIPTION_STATUSES,
+  type SyncState,
+  type Triage,
+  type TriageSnapshot,
+  TRIAGE_SOURCES,
+  TRIAGE_STATUSES,
+  UNSUBSCRIBE_METHODS,
+  type UnsubscribeMethods,
+} from "../domain/mail/types.ts";
+import {
+  TICKET_AI_STATUSES,
+  TICKET_BLOCK_KINDS,
+  TICKET_CATEGORIES,
+  TICKET_CHANNELS,
+  TICKET_CUSTOMER_MATCHES,
+  TICKET_EVENT_ACTORS,
+  TICKET_EVENT_TYPES,
+  TICKET_MAIL_OUTCOMES,
+  TICKET_MESSAGE_KINDS,
+  TICKET_MESSAGE_SOURCES,
+  TICKET_SENTIMENTS,
+  TICKET_STATUSES,
+  type TicketEventData,
+  type TicketTriage,
+  type TicketUpload,
+} from "../domain/tickets/types.ts";
 import { deepStripControls } from "./sanitize.ts";
 
 export const STATUSES = [
@@ -107,8 +162,8 @@ export type JobSignature = {
    */
   conditionsSnapshot?: ConditionsSnapshot;
 };
-/** Conditions as signed: workspace, rendered text, its sha256 (hex) and the time of the snapshot (epoch ms). */
-export type ConditionsSnapshot = { workspace: "web" | "mkt"; text: string; hash: string; at: number };
+/** Conditions as signed: (legacy) workspace, rendered text, its sha256 (hex) and the time of the snapshot (epoch ms). */
+export type ConditionsSnapshot = { workspace?: "web" | "mkt"; text: string; hash: string; at: number };
 export const QUOTE_RESPONSE_CHANNELS = ["link", "telefono", "email", "di_persona"] as const;
 /** The customer's answer to quote `version` (JSON column: adding fields needs no migration). */
 export type QuoteResponse = {
@@ -123,14 +178,45 @@ export type QuoteResponse = {
   userAgent?: string;
   /** Operator who recorded a telefono / email / di_persona answer. */
   byUserId?: string;
+  /** The customer answered on the link after the printed validity ended. */
+  afterExpiry?: boolean;
 };
+
+/** Macro category of a project (Siti web, Marketing…); editable in Impostazioni › Categorie. */
+export const projectCategory = sqliteTable("project_category", {
+  /** Slug generated from the label (`siti_web`). */
+  id: text("id").primaryKey(),
+  label: text("label").notNull(),
+  /** Palette key (`CATEGORY_COLORS` in domain/categories.ts). */
+  color: text("color").notNull(),
+  position: integer("position").notNull(),
+  archivedAt: ts("archivedAt"),
+  createdAt: ts("createdAt").notNull(),
+});
+
+/** Optional specific service of a category (E-commerce, SEO…). */
+export const projectService = sqliteTable(
+  "project_service",
+  {
+    id: text("id").primaryKey(),
+    categoryId: text("categoryId")
+      .notNull()
+      .references(() => projectCategory.id),
+    label: text("label").notNull(),
+    position: integer("position").notNull(),
+    archivedAt: ts("archivedAt"),
+    createdAt: ts("createdAt").notNull(),
+  },
+  (t) => [index("project_service_categoryId_idx").on(t.categoryId)],
+);
 
 export const job = sqliteTable(
   "job",
   {
     id: text("id").primaryKey(),
     code: text("code").notNull().unique(),
-    workspace: text("workspace", { enum: ["web", "mkt"] }).notNull(),
+    /** Legacy work line (web/mkt): kept for history, no longer written (see `jobCategory`). */
+    workspace: text("workspace", { enum: ["web", "mkt"] }),
     customerId: text("customerId")
       .notNull()
       .references(() => customer.id),
@@ -138,7 +224,7 @@ export const job = sqliteTable(
     urgency: text("urgency", { enum: URGENCIES }).notNull(),
     /** Project name (max 120), shown wherever the old code showed the devices. */
     title: text("title").notNull(),
-    /** Project type key (`PROJECT_TYPES` in domain/catalog.ts). */
+    /** Legacy project type key: kept for history, unused (see `jobService`). */
     category: text("category"),
     /** The brief: goals and requests. */
     description: text("description").notNull(),
@@ -169,6 +255,32 @@ export const job = sqliteTable(
     // "already signed" lookups of used sign links (server/signature.ts jobSignedWithLink)
     index("job_signature_linkHash_idx").on(sql`json_extract(${t.signature}, '$.linkHash')`),
   ],
+);
+
+export const jobCategory = sqliteTable(
+  "job_category",
+  {
+    jobId: text("jobId")
+      .notNull()
+      .references(() => job.id, { onDelete: "cascade" }),
+    categoryId: text("categoryId")
+      .notNull()
+      .references(() => projectCategory.id),
+  },
+  (t) => [primaryKey({ columns: [t.jobId, t.categoryId] }), index("job_category_categoryId_idx").on(t.categoryId)],
+);
+
+export const jobService = sqliteTable(
+  "job_service",
+  {
+    jobId: text("jobId")
+      .notNull()
+      .references(() => job.id, { onDelete: "cascade" }),
+    serviceId: text("serviceId")
+      .notNull()
+      .references(() => projectService.id),
+  },
+  (t) => [primaryKey({ columns: [t.jobId, t.serviceId] }), index("job_service_serviceId_idx").on(t.serviceId)],
 );
 
 export const jobAssignee = sqliteTable(
@@ -242,6 +354,7 @@ export const event = sqliteTable(
     startsAt: ts("startsAt").notNull(),
     endsAt: ts("endsAt"),
     allDay: integer("allDay", { mode: "boolean" }).notNull().default(false),
+    /** Legacy: no longer written or read (the category comes from the linked project). */
     workspace: text("workspace", { enum: ["web", "mkt"] }),
     jobId: text("jobId").references(() => job.id),
     notes: text("notes"),
@@ -259,6 +372,46 @@ export const eventAssignee = sqliteTable(
     userId: text("userId").notNull(),
   },
   (t) => [primaryKey({ columns: [t.eventId, t.userId] })],
+);
+
+/** Google Calendar connection, one per user (no FK, like event_assignee). */
+export const googleCalendarLink = sqliteTable("google_calendar_link", {
+  userId: text("userId").primaryKey(),
+  googleEmail: text("googleEmail").notNull(),
+  /** encryptSecret(token, SECRETS_KEY, "google-calendar:<userId>") */
+  refreshTokenEnc: text("refreshTokenEnc").notNull(),
+  /** null until the "inKarma CRM" calendar is created */
+  calendarId: text("calendarId"),
+  /** nextSyncToken of events.list; null = full sync */
+  syncToken: text("syncToken"),
+  status: text("status", { enum: ["active", "error", "revoked"] }).notNull().default("active"),
+  /** Short Italian message for the UI, never a token */
+  lastError: text("lastError"),
+  lastSyncAt: ts("lastSyncAt"),
+  /** null = no reminder */
+  timedReminderMin: integer("timedReminderMin").default(30),
+  /** Minutes before the start midnight; 900 = 9:00 of the previous day */
+  allDayReminderMin: integer("allDayReminderMin").default(900),
+  connectedAt: ts("connectedAt").notNull(),
+});
+
+/** CRM event <-> Google event map, per user. No FK on eventId: the row outlives the event so Google can be cleaned. */
+export const googleEventLink = sqliteTable(
+  "google_event_link",
+  {
+    userId: text("userId").notNull(),
+    eventId: text("eventId").notNull(),
+    googleEventId: text("googleEventId").notNull(),
+    /** etag of the last version written or read by us */
+    etag: text("etag"),
+    /** sha256 of the payload last sent; null = to be re-sent */
+    hash: text("hash"),
+    updatedAt: ts("updatedAt").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.eventId] }),
+    uniqueIndex("google_event_link_gid_idx").on(t.userId, t.googleEventId),
+  ],
 );
 
 /**
@@ -320,8 +473,10 @@ export const newsSeen = sqliteTable("news_seen", {
 
 export const assignmentRule = sqliteTable("assignment_rule", {
   id: text("id").primaryKey(),
-  workspace: text("workspace", { enum: ["web", "mkt"] }).notNull(),
-  projectType: text("projectType"),
+  /** null = any category. */
+  categoryId: text("categoryId").references(() => projectCategory.id),
+  /** null = any service. */
+  serviceId: text("serviceId").references(() => projectService.id),
   urgency: text("urgency", { enum: URGENCIES }),
   userIds: json<string[]>("userIds").notNull(),
   position: integer("position").notNull(),
@@ -341,6 +496,69 @@ export const setting = sqliteTable("setting", {
   key: text("key").primaryKey(),
   value: json<unknown>("value").notNull(),
 });
+
+/** Brand assets edited from Impostazioni › Logo (one row per kind; only the logo for now). */
+export const brandAsset = sqliteTable("brand_asset", {
+  kind: text("kind", { enum: ["logo"] }).primaryKey(),
+  /** image/png | image/jpeg. */
+  mime: text("mime").notNull(),
+  bytes: blob("bytes", { mode: "buffer" }).notNull(),
+  /** Hex digest, used as the version in the public URL. */
+  sha256: text("sha256").notNull(),
+  width: integer("width").notNull(),
+  height: integer("height").notNull(),
+  originalName: text("originalName").notNull(),
+  updatedAt: ts("updatedAt").notNull(),
+  updatedById: text("updatedById"),
+});
+
+/**
+ * One sent quote version, reachable at `/preventivo-<token>`. The amount and description are a
+ * snapshot (job.quote* is overwritten by every revision); the counters only count real opens
+ * (see server/quote-link.ts).
+ */
+export const quoteLink = sqliteTable(
+  "quote_link",
+  {
+    id: text("id").primaryKey(),
+    jobId: text("jobId")
+      .notNull()
+      .references(() => job.id, { onDelete: "cascade" }),
+    /** job.quoteVersion at the time of sending. */
+    version: integer("version").notNull(),
+    /** 26 chars [a-z0-9] (newQuoteToken); backfilled rows carry 26 hex chars. */
+    token: text("token").notNull().unique(),
+    amountCents: integer("amountCents").notNull(),
+    description: text("description").notNull(),
+    sentAt: ts("sentAt").notNull(),
+    sentById: text("sentById"),
+    pdfAttached: integer("pdfAttached", { mode: "boolean" }).notNull().default(false),
+    firstOpenedAt: ts("firstOpenedAt"),
+    lastOpenedAt: ts("lastOpenedAt"),
+    openCount: integer("openCount").notNull().default(0),
+    pdfDownloadCount: integer("pdfDownloadCount").notNull().default(0),
+  },
+  (t) => [uniqueIndex("quote_link_job_version").on(t.jobId, t.version)],
+);
+
+/** Raw visit log of a quote link: `fetch` = server GET (possibly a scanner), `open` = JS beacon, `pdf` = PDF download. */
+export const quoteView = sqliteTable(
+  "quote_view",
+  {
+    id: text("id").primaryKey(),
+    quoteLinkId: text("quoteLinkId")
+      .notNull()
+      .references(() => quoteLink.id, { onDelete: "cascade" }),
+    at: ts("at").notNull(),
+    kind: text("kind", { enum: ["fetch", "open", "pdf"] }).notNull(),
+    /** `/preventivo-…` or `/s/…`. */
+    source: text("source", { enum: ["preventivo", "progetto"] }).notNull(),
+    bot: integer("bot", { mode: "boolean" }).notNull().default(false),
+    ip: text("ip"),
+    userAgent: text("userAgent"),
+  },
+  (t) => [index("quote_view_link_at").on(t.quoteLinkId, t.at)],
+);
 
 export const sequence = sqliteTable("sequence", {
   name: text("name").primaryKey(),
@@ -782,3 +1000,565 @@ export const fileShareDownload = sqliteTable(
   },
   (t) => [index("file_share_download_shareId_idx").on(t.shareId, t.at)],
 );
+
+// ---------------------------------------------------------------------------
+// Posta: mailboxes, messages, drafts, rules, AI. Design: docs/posta/DESIGN.md (read it before
+// changing these tables). The full-text table `mail_message_fts` and its triggers are hand-written
+// at the end of the `posta` migration: drizzle does not know them.
+// ---------------------------------------------------------------------------
+
+const bool = (name: string) => integer(name, { mode: "boolean" });
+
+/** A mailbox. `passwordEnc`: encryptSecret with aad `mail_account:<id>`; never leaves the server. */
+export const mailAccount = sqliteTable("mail_account", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  displayName: text("displayName").notNull().default(""),
+  /** What the mailbox is for, in words: part of every AI prompt. */
+  purpose: text("purpose").notNull().default(""),
+  color: text("color", { enum: MAILBOX_COLOR_KEYS }).notNull(),
+  monogram: text("monogram").notNull(),
+  imapHost: text("imapHost").notNull(),
+  imapPort: integer("imapPort").notNull(),
+  imapSecurity: text("imapSecurity", { enum: MAIL_SECURITIES }).notNull(),
+  smtpHost: text("smtpHost").notNull(),
+  smtpPort: integer("smtpPort").notNull(),
+  smtpSecurity: text("smtpSecurity", { enum: MAIL_SECURITIES }).notNull(),
+  username: text("username").notNull(),
+  passwordEnc: text("passwordEnc").notNull(),
+  signature: text("signature").notNull().default(""),
+  syncDays: integer("syncDays").notNull().default(60),
+  enabled: bool("enabled").notNull().default(true),
+  /** false = nothing of this mailbox is ever sent to the AI. */
+  aiEnabled: bool("aiEnabled").notNull().default(true),
+  /** null = the default model of the AI settings. */
+  draftModel: text("draftModel"),
+  triageModel: text("triageModel"),
+  autoDraft: text("autoDraft", { enum: AUTO_DRAFT_MODES }).notNull().default("importanti"),
+  spamAction: text("spamAction", { enum: SPAM_ACTIONS }).notNull().default("etichetta"),
+  tone: text("tone").notNull().default(""),
+  language: text("language").notNull().default("it"),
+  notifyLevel: text("notifyLevel", { enum: NOTIFY_LEVELS }).notNull().default("importanti"),
+  sortOrder: integer("sortOrder").notNull().default(0),
+  syncState: json<SyncState>("syncState").notNull().$defaultFn((): SyncState => ({ status: "mai" })),
+  /** Lease against two processes syncing at once (pm2 reload). */
+  syncLeaseUntil: ts("syncLeaseUntil"),
+  syncLeaseOwner: text("syncLeaseOwner"),
+  createdAt: ts("createdAt").notNull(),
+  updatedAt: ts("updatedAt").notNull(),
+});
+
+/** Which operators see a mailbox (administrators see all of them without a row). */
+export const mailAccountAccess = sqliteTable(
+  "mail_account_access",
+  {
+    accountId: text("accountId")
+      .notNull()
+      .references(() => mailAccount.id, { onDelete: "cascade" }),
+    userId: text("userId").notNull(),
+    notify: bool("notify").notNull().default(true),
+  },
+  (t) => [primaryKey({ columns: [t.accountId, t.userId] }), index("mail_account_access_userId_idx").on(t.userId)],
+);
+
+export const mailFolder = sqliteTable(
+  "mail_folder",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("accountId")
+      .notNull()
+      .references(() => mailAccount.id, { onDelete: "cascade" }),
+    /** IMAP path as the server names it; `name` is the readable (UTF-7 decoded) last segment. */
+    path: text("path").notNull(),
+    name: text("name").notNull(),
+    delimiter: text("delimiter").notNull().default("/"),
+    specialUse: text("specialUse", { enum: SPECIAL_USES }).notNull().default("altro"),
+    uidValidity: integer("uidValidity"),
+    uidNext: integer("uidNext"),
+    /** CONDSTORE modseq, a bigint kept as a string. */
+    highestModseq: text("highestModseq"),
+    total: integer("total").notNull().default(0),
+    unread: integer("unread").notNull().default(0),
+    syncEnabled: bool("syncEnabled").notNull().default(true),
+    lastSyncAt: ts("lastSyncAt"),
+  },
+  (t) => [uniqueIndex("mail_folder_account_path_uq").on(t.accountId, t.path)],
+);
+
+/**
+ * A message in a folder (one row per folder). Headers and truncated text only: HTML and attachments
+ * stay on the IMAP server. NEVER write it with `INSERT OR REPLACE` (the search triggers would not
+ * see the replaced row): use onConflictDoNothing / onConflictDoUpdate.
+ */
+export const mailMessage = sqliteTable(
+  "mail_message",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("accountId")
+      .notNull()
+      .references(() => mailAccount.id, { onDelete: "cascade" }),
+    folderId: text("folderId")
+      .notNull()
+      .references(() => mailFolder.id, { onDelete: "cascade" }),
+    uid: integer("uid").notNull(),
+    uidValidity: integer("uidValidity").notNull(),
+    // headers
+    messageId: text("messageId"),
+    inReplyTo: text("inReplyTo"),
+    references: json<string[]>("references").notNull().$defaultFn(() => []),
+    threadId: text("threadId").notNull(),
+    subject: text("subject").notNull().default(""),
+    fromName: text("fromName").notNull().default(""),
+    /** Lowercase. */
+    fromAddress: text("fromAddress").notNull().default(""),
+    to: json<Address[]>("to").notNull().$defaultFn(() => []),
+    cc: json<Address[]>("cc").notNull().$defaultFn(() => []),
+    replyTo: json<Address[]>("replyTo").notNull().$defaultFn(() => []),
+    date: ts("date").notNull(),
+    receivedAt: ts("receivedAt").notNull(),
+    // flags
+    seen: bool("seen").notNull().default(false),
+    flagged: bool("flagged").notNull().default(false),
+    answered: bool("answered").notNull().default(false),
+    draft: bool("draft").notNull().default(false),
+    // content
+    size: integer("size").notNull().default(0),
+    snippet: text("snippet").notNull().default(""),
+    hasAttachments: bool("hasAttachments").notNull().default(false),
+    attachments: json<AttachmentMeta[]>("attachments").notNull().$defaultFn(() => []),
+    /** ≤ 32 KB; null until downloaded. */
+    bodyText: text("bodyText"),
+    bodyState: text("bodyState", { enum: BODY_STATES }).notNull().default("nessuno"),
+    // mass mail and authentication
+    listId: text("listId"),
+    /** Raw header, ≤ 2000 characters. */
+    listUnsubscribe: text("listUnsubscribe"),
+    listUnsubscribePost: bool("listUnsubscribePost").notNull().default(false),
+    isBulk: bool("isBulk").notNull().default(false),
+    auth: json<AuthResults>("auth"),
+    spamScore: real("spamScore"),
+    // triage
+    category: text("category", { enum: CATEGORIES }),
+    /** 0–3; null = not decided yet. */
+    priority: integer("priority").$type<Priority>(),
+    needsReply: bool("needsReply").notNull().default(false),
+    summary: text("summary"),
+    triage: json<Triage>("triage"),
+    /** `saltato` unless the sync puts a new INBOX message in the queue (`da_fare`). */
+    triageStatus: text("triageStatus", { enum: TRIAGE_STATUSES }).notNull().default("saltato"),
+    triageSource: text("triageSource", { enum: TRIAGE_SOURCES }),
+    triagedAt: ts("triagedAt"),
+    triageAttempts: integer("triageAttempts").notNull().default(0),
+    /** `da_fare`: not before this time (backoff). `in_corso`: the claim expires at this time. */
+    triageRetryAt: ts("triageRetryAt"),
+    // local state
+    snoozedUntil: ts("snoozedUntil"),
+    /** Set when a snooze ends (`snoozedUntil` back to null): the list sorts by it, if present. */
+    wokeAt: ts("wokeAt"),
+    createdAt: ts("createdAt").notNull(),
+  },
+  (t) => [
+    uniqueIndex("mail_message_folder_uid_uq").on(t.folderId, t.uidValidity, t.uid),
+    index("mail_message_account_folder_received_idx").on(t.accountId, t.folderId, t.receivedAt),
+    index("mail_message_threadId_idx").on(t.threadId),
+    index("mail_message_messageId_idx").on(t.messageId),
+    index("mail_message_fromAddress_idx").on(t.fromAddress),
+    index("mail_message_listId_idx").on(t.listId),
+    index("mail_message_triageStatus_idx").on(t.triageStatus),
+    index("mail_message_snoozedUntil_idx").on(t.snoozedUntil),
+    index("mail_message_priority_received_idx").on(t.priority, t.receivedAt),
+  ],
+);
+
+/**
+ * Drafts and sends. The only way to `programmata` is `approveDraft`; the worker sends only
+ * `programmata` rows with `approvedById` set (DESIGN «Regola di ferro»).
+ */
+export const mailDraft = sqliteTable(
+  "mail_draft",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("accountId")
+      .notNull()
+      .references(() => mailAccount.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: DRAFT_KINDS }).notNull(),
+    replyToMessageId: text("replyToMessageId").references(() => mailMessage.id, { onDelete: "set null" }),
+    threadId: text("threadId"),
+    to: json<Address[]>("to").notNull().$defaultFn(() => []),
+    cc: json<Address[]>("cc").notNull().$defaultFn(() => []),
+    bcc: json<Address[]>("bcc").notNull().$defaultFn(() => []),
+    subject: text("subject").notNull().default(""),
+    body: text("body").notNull().default(""),
+    attachments: json<DraftAttachment[]>("attachments").notNull().$defaultFn(() => []),
+    status: text("status", { enum: DRAFT_STATUSES }).notNull().default("bozza"),
+    origin: text("origin", { enum: DRAFT_ORIGINS }).notNull().default("manuale"),
+    instructions: text("instructions").notNull().default(""),
+    tone: text("tone").$type<DraftTone>(),
+    aiNotes: json<string[]>("aiNotes").notNull().$defaultFn(() => []),
+    aiRunId: text("aiRunId"),
+    model: text("model"),
+    skillsUsed: json<string[]>("skillsUsed").notNull().$defaultFn(() => []),
+    kbHash: text("kbHash"),
+    version: integer("version").notNull().default(1),
+    /** null = prepared automatically by the assistant. */
+    createdById: text("createdById"),
+    approvedById: text("approvedById"),
+    approvedAt: ts("approvedAt"),
+    sendAt: ts("sendAt"),
+    sentAt: ts("sentAt"),
+    sentMessageId: text("sentMessageId"),
+    error: text("error"),
+    attempts: integer("attempts").notNull().default(0),
+    /** Assistenza: the ticket this reply belongs to (no FK; null for ordinary mail). */
+    ticketId: text("ticketId"),
+    createdAt: ts("createdAt").notNull(),
+    updatedAt: ts("updatedAt").notNull(),
+  },
+  (t) => [
+    index("mail_draft_ticketId_idx").on(t.ticketId),
+    index("mail_draft_status_sendAt_idx").on(t.status, t.sendAt),
+    index("mail_draft_account_status_idx").on(t.accountId, t.status),
+    index("mail_draft_replyToMessageId_idx").on(t.replyToMessageId),
+    index("mail_draft_threadId_idx").on(t.threadId),
+  ],
+);
+
+export const mailSubscription = sqliteTable(
+  "mail_subscription",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("accountId")
+      .notNull()
+      .references(() => mailAccount.id, { onDelete: "cascade" }),
+    /** The List-Id, else `from:<address>`. */
+    key: text("key").notNull(),
+    fromName: text("fromName").notNull().default(""),
+    fromAddress: text("fromAddress").notNull(),
+    listId: text("listId"),
+    methods: json<UnsubscribeMethods>("methods").notNull().$defaultFn(() => ({})),
+    status: text("status", { enum: SUBSCRIPTION_STATUSES }).notNull().default("attiva"),
+    actedAt: ts("actedAt"),
+    actedById: text("actedById"),
+    method: text("method", { enum: UNSUBSCRIBE_METHODS }),
+    error: text("error"),
+    /** Last email received after unsubscribing. */
+    seenAfterAt: ts("seenAfterAt"),
+  },
+  (t) => [uniqueIndex("mail_subscription_account_key_uq").on(t.accountId, t.key)],
+);
+
+export const mailRule = sqliteTable(
+  "mail_rule",
+  {
+    id: text("id").primaryKey(),
+    /** null = every mailbox. */
+    accountId: text("accountId").references(() => mailAccount.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    enabled: bool("enabled").notNull().default(true),
+    sortOrder: integer("sortOrder").notNull().default(0),
+    conditions: json<RuleConditions>("conditions").notNull(),
+    actions: json<RuleActions>("actions").notNull(),
+    origin: text("origin", { enum: RULE_ORIGINS }).notNull().default("utente"),
+    hits: integer("hits").notNull().default(0),
+    lastHitAt: ts("lastHitAt"),
+    createdAt: ts("createdAt").notNull(),
+  },
+  (t) => [index("mail_rule_accountId_idx").on(t.accountId)],
+);
+
+/** «Always show the images from this sender». */
+export const mailSenderPref = sqliteTable("mail_sender_pref", {
+  address: text("address").primaryKey(),
+  showImages: bool("showImages").notNull().default(false),
+});
+
+/** Corrections of the triage: the latest of a mailbox go into the prompt as examples. */
+export const mailFeedback = sqliteTable(
+  "mail_feedback",
+  {
+    id: text("id").primaryKey(),
+    accountId: text("accountId")
+      .notNull()
+      .references(() => mailAccount.id, { onDelete: "cascade" }),
+    messageId: text("messageId").references(() => mailMessage.id, { onDelete: "set null" }),
+    fromAddress: text("fromAddress").notNull(),
+    subject: text("subject").notNull().default(""),
+    before: json<TriageSnapshot>("before").notNull(),
+    after: json<TriageSnapshot>("after").notNull(),
+    userId: text("userId").notNull(),
+    createdAt: ts("createdAt").notNull(),
+  },
+  (t) => [
+    index("mail_feedback_account_createdAt_idx").on(t.accountId, t.createdAt),
+    index("mail_feedback_messageId_idx").on(t.messageId),
+    index("mail_feedback_fromAddress_idx").on(t.fromAddress),
+  ],
+);
+
+/** A knowledge-base document (markdown): read before every draft. */
+export const aiKbDoc = sqliteTable("ai_kb_doc", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  scope: text("scope", { enum: KB_SCOPES }).notNull().default("globale"),
+  enabled: bool("enabled").notNull().default(true),
+  sortOrder: integer("sortOrder").notNull().default(0),
+  updatedById: text("updatedById"),
+  createdAt: ts("createdAt").notNull(),
+  updatedAt: ts("updatedAt").notNull(),
+});
+
+/** Documents of scope `caselle` assigned to a mailbox. */
+export const mailAccountKb = sqliteTable(
+  "mail_account_kb",
+  {
+    accountId: text("accountId")
+      .notNull()
+      .references(() => mailAccount.id, { onDelete: "cascade" }),
+    docId: text("docId")
+      .notNull()
+      .references(() => aiKbDoc.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.accountId, t.docId] }), index("mail_account_kb_docId_idx").on(t.docId)],
+);
+
+export const aiSkill = sqliteTable("ai_skill", {
+  id: text("id").primaryKey(),
+  /** Slug from the SKILL.md frontmatter. */
+  name: text("name").notNull().unique(),
+  title: text("title").notNull().default(""),
+  description: text("description").notNull(),
+  /** SKILL.md without the frontmatter. */
+  body: text("body").notNull(),
+  files: json<SkillFile[]>("files").notNull().$defaultFn(() => []),
+  source: text("source", { enum: SKILL_SOURCES }).notNull(),
+  enabled: bool("enabled").notNull().default(true),
+  version: integer("version").notNull().default(1),
+  createdAt: ts("createdAt").notNull(),
+  updatedAt: ts("updatedAt").notNull(),
+});
+
+export const mailAccountSkill = sqliteTable(
+  "mail_account_skill",
+  {
+    accountId: text("accountId")
+      .notNull()
+      .references(() => mailAccount.id, { onDelete: "cascade" }),
+    skillId: text("skillId")
+      .notNull()
+      .references(() => aiSkill.id, { onDelete: "cascade" }),
+    mode: text("mode", { enum: SKILL_MODES }).notNull().default("su_richiesta"),
+  },
+  (t) => [primaryKey({ columns: [t.accountId, t.skillId] }), index("mail_account_skill_skillId_idx").on(t.skillId)],
+);
+
+/**
+ * One call to OpenRouter, kept 180 days. No foreign keys: deleting a mailbox or a draft must not
+ * change what was spent this month.
+ */
+export const aiRun = sqliteTable(
+  "ai_run",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind", { enum: AI_RUN_KINDS }).notNull(),
+    accountId: text("accountId"),
+    messageId: text("messageId"),
+    draftId: text("draftId"),
+    userId: text("userId"),
+    model: text("model").notNull(),
+    status: text("status", { enum: AI_RUN_STATUSES }).notNull(),
+    promptTokens: integer("promptTokens").notNull().default(0),
+    completionTokens: integer("completionTokens").notNull().default(0),
+    cachedTokens: integer("cachedTokens").notNull().default(0),
+    costUsd: real("costUsd").notNull().default(0),
+    durationMs: integer("durationMs").notNull().default(0),
+    error: text("error"),
+    createdAt: ts("createdAt").notNull(),
+  },
+  (t) => [index("ai_run_createdAt_idx").on(t.createdAt), index("ai_run_account_createdAt_idx").on(t.accountId, t.createdAt)],
+);
+
+// ---------------------------------------------------------------------------
+// Assistenza: support tickets. Design: docs/assistenza/DESIGN.md. The full-text table
+// `ticket_message_fts` and its triggers are hand-written at the end of the `assistenza` migration.
+// ---------------------------------------------------------------------------
+
+export const ticket = sqliteTable(
+  "ticket",
+  {
+    id: text("id").primaryKey(),
+    /** Code `T-<number>`; the first is 1000. */
+    number: integer("number").notNull().unique(),
+    /** 32 random bytes base64url (43 chars): the only key to the public portal. */
+    publicToken: text("publicToken").notNull().unique(),
+    status: text("status", { enum: TICKET_STATUSES }).notNull().default("nuovo"),
+    channel: text("channel", { enum: TICKET_CHANNELS }).notNull(),
+    category: text("category", { enum: TICKET_CATEGORIES }).notNull().default("altro"),
+    /** true once staff set it by hand: the AI no longer touches it. */
+    categoryLocked: bool("categoryLocked").notNull().default(false),
+    priorityLocked: bool("priorityLocked").notNull().default(false),
+    priority: integer("priority").notNull().default(1),
+    subject: text("subject").notNull(),
+    requesterName: text("requesterName").notNull(),
+    requesterEmail: text("requesterEmail").notNull(),
+    requesterPhone: text("requesterPhone"),
+    requesterCompany: text("requesterCompany"),
+    customerId: text("customerId").references(() => customer.id, { onDelete: "set null" }),
+    customerMatch: text("customerMatch", { enum: TICKET_CUSTOMER_MATCHES }),
+    jobId: text("jobId").references(() => job.id, { onDelete: "set null" }),
+    /** Site or domain named by the customer: normalized, lowercase, no scheme. */
+    domain: text("domain"),
+    assigneeId: text("assigneeId").references(() => user.id, { onDelete: "set null" }),
+    tags: json<string[]>("tags").notNull().$defaultFn(() => []),
+    /** The customer said the problem blocks their work. */
+    blocking: bool("blocking").notNull().default(false),
+    language: text("language"),
+    sentiment: text("sentiment", { enum: TICKET_SENTIMENTS }),
+    aiSummary: text("aiSummary"),
+    aiTriage: json<TicketTriage>("aiTriage"),
+    aiStatus: text("aiStatus", { enum: TICKET_AI_STATUSES }).notNull().default("saltato"),
+    aiAttempts: integer("aiAttempts").notNull().default(0),
+    aiRetryAt: ts("aiRetryAt"),
+    aiDraftedAt: ts("aiDraftedAt"),
+    possibleDuplicateOfId: text("possibleDuplicateOfId"),
+    mergedIntoId: text("mergedIntoId"),
+    previousTicketId: text("previousTicketId"),
+    firstResponseDueAt: ts("firstResponseDueAt"),
+    firstResponseAt: ts("firstResponseAt"),
+    resolutionDueAt: ts("resolutionDueAt"),
+    /** Start of the current `in_attesa_cliente` (pauses the resolution SLA). */
+    waitingSince: ts("waitingSince"),
+    slaWarnedAt: ts("slaWarnedAt"),
+    slaBreachedAt: ts("slaBreachedAt"),
+    lastCustomerAt: ts("lastCustomerAt"),
+    lastStaffAt: ts("lastStaffAt"),
+    confirmedAt: ts("confirmedAt"),
+    resolvedAt: ts("resolvedAt"),
+    closedAt: ts("closedAt"),
+    /** Acknowledgement sent (or not due: set without sending). Sent by the worker. */
+    ackSentAt: ts("ackSentAt"),
+    /** «Resolved + rating» email sent or not due. Sent by the worker; reset on reopen. */
+    resolvedNoticeAt: ts("resolvedNoticeAt"),
+    /** Failed attempts of the automatic email in progress (ack or resolved). */
+    noticeAttempts: integer("noticeAttempts").notNull().default(0),
+    csatRating: integer("csatRating"),
+    csatComment: text("csatComment"),
+    csatAt: ts("csatAt"),
+    /** HMAC of the IP of whoever opened it from the web: never the IP itself. */
+    ipHash: text("ipHash"),
+    createdAt: ts("createdAt").notNull(),
+    updatedAt: ts("updatedAt").notNull(),
+  },
+  (t) => [
+    index("ticket_status_idx").on(t.status),
+    index("ticket_status_updatedAt_idx").on(t.status, t.updatedAt),
+    index("ticket_assigneeId_idx").on(t.assigneeId),
+    index("ticket_customerId_idx").on(t.customerId),
+    index("ticket_requesterEmail_idx").on(t.requesterEmail),
+    index("ticket_aiStatus_idx").on(t.aiStatus),
+    index("ticket_firstResponseDueAt_idx").on(t.firstResponseDueAt),
+    index("ticket_resolutionDueAt_idx").on(t.resolutionDueAt),
+    index("ticket_mergedIntoId_idx").on(t.mergedIntoId),
+  ],
+);
+
+export const ticketMessage = sqliteTable(
+  "ticket_message",
+  {
+    id: text("id").primaryKey(),
+    ticketId: text("ticketId")
+      .notNull()
+      .references(() => ticket.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: TICKET_MESSAGE_KINDS }).notNull(),
+    source: text("source", { enum: TICKET_MESSAGE_SOURCES }).notNull(),
+    authorUserId: text("authorUserId"),
+    /** Snapshot of the displayed name. */
+    authorName: text("authorName").notNull().default(""),
+    body: text("body").notNull(),
+    /** Received email: unique when set (a mail is linked once). */
+    mailMessageId: text("mailMessageId")
+      .unique()
+      .references(() => mailMessage.id, { onDelete: "set null" }),
+    /** Message-ID header, kept after the `mail_message` row is gone. */
+    emailMessageId: text("emailMessageId"),
+    /** Staff reply: the Posta draft that carries it; unique when set. */
+    mailDraftId: text("mailDraftId")
+      .unique()
+      .references(() => mailDraft.id, { onDelete: "set null" }),
+    attachments: json<TicketUpload[]>("attachments").notNull().$defaultFn(() => []),
+    /** Arrived from an address other than the requester. */
+    foreignSender: bool("foreignSender").notNull().default(false),
+    createdAt: ts("createdAt").notNull(),
+  },
+  (t) => [
+    index("ticket_message_ticketId_createdAt_idx").on(t.ticketId, t.createdAt),
+    index("ticket_message_emailMessageId_idx").on(t.emailMessageId),
+  ],
+);
+
+export const ticketEvent = sqliteTable(
+  "ticket_event",
+  {
+    id: text("id").primaryKey(),
+    ticketId: text("ticketId")
+      .notNull()
+      .references(() => ticket.id, { onDelete: "cascade" }),
+    type: text("type", { enum: TICKET_EVENT_TYPES }).notNull(),
+    data: json<TicketEventData>("data").notNull().$defaultFn(() => ({})),
+    actor: text("actor", { enum: TICKET_EVENT_ACTORS }).notNull(),
+    userId: text("userId"),
+    createdAt: ts("createdAt").notNull(),
+  },
+  (t) => [index("ticket_event_ticketId_createdAt_idx").on(t.ticketId, t.createdAt)],
+);
+
+/** One row per examined mail of the support mailbox; no FK: it must outlive the message. */
+export const ticketMailLink = sqliteTable("ticket_mail_link", {
+  mailMessageId: text("mailMessageId").primaryKey(),
+  ticketId: text("ticketId"),
+  outcome: text("outcome", { enum: TICKET_MAIL_OUTCOMES }).notNull(),
+  reason: text("reason"),
+  processedAt: ts("processedAt").notNull(),
+});
+
+export const ticketCanned = sqliteTable("ticket_canned", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  category: text("category", { enum: TICKET_CATEGORIES }),
+  sortOrder: integer("sortOrder").notNull().default(0),
+  createdAt: ts("createdAt").notNull(),
+  updatedAt: ts("updatedAt").notNull(),
+});
+
+export const ticketBlock = sqliteTable(
+  "ticket_block",
+  {
+    id: text("id").primaryKey(),
+    kind: text("kind", { enum: TICKET_BLOCK_KINDS }).notNull(),
+    /** Lowercase address or domain. */
+    value: text("value").notNull(),
+    note: text("note").notNull().default(""),
+    createdById: text("createdById"),
+    createdAt: ts("createdAt").notNull(),
+  },
+  (t) => [uniqueIndex("ticket_block_kind_value_uq").on(t.kind, t.value)],
+);
+
+/** Rate-limit events shared across processes; the worker deletes rows older than 2 days. */
+export const ticketRate = sqliteTable(
+  "ticket_rate",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    bucket: text("bucket").notNull(),
+    at: ts("at").notNull(),
+  },
+  (t) => [index("ticket_rate_bucket_at_idx").on(t.bucket, t.at)],
+);
+
+/** Proof-of-work challenges already redeemed. */
+export const ticketPowUsed = sqliteTable("ticket_pow_used", {
+  id: text("id").primaryKey(),
+  expiresAt: ts("expiresAt").notNull(),
+});

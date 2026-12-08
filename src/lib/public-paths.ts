@@ -5,16 +5,21 @@ const EXACT_OR_CHILD = [
   "/health",
   "/manifest.webmanifest",
   "/~offline",
+  "/tickets",
 ];
 const PREFIXES = [
   "/s/",
   "/firma/",
   "/t/",
+  "/preventivo-",
+  "/preventivo/",
   "/api/t/",
+  "/api/preventivo/",
   "/api/calendar/",
   "/api/health/",
   "/serwist/",
   "/icons/",
+  "/brand/",
   "/_next/",
 ];
 
@@ -47,18 +52,24 @@ export function answersUnauthorizedJson(method: string, pathname: string): boole
 export const PUBLIC_POST_MAX = 512 * 1024;
 /** @deprecated name kept for the T12 tests: same value as PUBLIC_POST_MAX. */
 export const PUBLIC_SIGN_POST_MAX = PUBLIC_POST_MAX;
+/** Largest POST to `/tickets/*`: the public form takes up to 8 MB of attachments plus multipart overhead. */
+export const TICKET_POST_MAX = 9 * 1024 * 1024;
 
 /** Public pages whose POSTs (server actions) are capped. Server actions read the token from the form, not the URL. */
-const CAPPED_PUBLIC_POST = ["/firma/", "/s/", "/t/", "/api/t/"];
+const CAPPED_PUBLIC_POST = ["/firma/", "/s/", "/t/", "/api/t/", "/preventivo-", "/preventivo/", "/api/preventivo/"];
 
 /**
- * True when a POST to a public page (/firma/*, /s/*, /t/*, /login) must be refused with 413: no
+ * True when a POST to a public page (/firma/*, /s/*, /t/*, /login, /tickets/* up to TICKET_POST_MAX) must be refused with 413: no
  * Content-Length (chunked), a malformed one, or more than PUBLIC_POST_MAX. Whatever the path
  * looks like (`/firma/x.png` reaches the same page worker). The declared length is the received
  * length: Node's HTTP parser frames the body by Content-Length, and a chunked body is refused here.
  */
 export function publicPostTooLarge(method: string, pathname: string, contentLength: string | null): boolean {
   if (method !== "POST") return false;
+  if (pathname === "/tickets" || pathname.startsWith("/tickets/")) {
+    if (contentLength === null || !/^\d+$/.test(contentLength)) return true;
+    return Number(contentLength) > TICKET_POST_MAX;
+  }
   const capped = pathname === "/login" || pathname.startsWith("/login/") || CAPPED_PUBLIC_POST.some((p) => pathname.startsWith(p));
   if (!capped) return false;
   if (contentLength === null || !/^\d+$/.test(contentLength)) return true;

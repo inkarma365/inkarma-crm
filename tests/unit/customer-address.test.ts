@@ -152,11 +152,11 @@ describe("intake draft keeps the customer's address", () => {
   const option = { id: "c1", kind: "privato" as const, name: "Mario", companyName: null, phone: "333", email: null, addressParts: giovecca, addressText: "x" };
 
   it("round-trips a valid address and drops an invalid one", () => {
-    const d = { ...emptyDraft("web"), customer: option };
-    expect(parseDraft(serializeDraft(d, new Date()), "web")?.draft.customer).toMatchObject({ addressParts: { city: "Ferrara" }, addressText: "x" });
+    const d = { ...emptyDraft(), customer: option };
+    expect(parseDraft(serializeDraft(d, new Date()))?.draft.customer).toMatchObject({ addressParts: { city: "Ferrara" }, addressText: "x" });
     const bad = { ...d, customer: { ...option, addressParts: { ...giovecca, lat: 1 } } };
-    expect(parseDraft(serializeDraft(bad as never, new Date()), "web")?.draft.customer?.addressParts).toBeNull();
+    expect(parseDraft(serializeDraft(bad as never, new Date()))?.draft.customer?.addressParts).toBeNull();
     const old = { ...d, customer: { id: "c1", kind: "privato", name: "Mario" } };
-    expect(parseDraft(serializeDraft(old as never, new Date()), "web")?.draft.customer).toMatchObject({ addressParts: null, addressText: null });
+    expect(parseDraft(serializeDraft(old as never, new Date()))?.draft.customer).toMatchObject({ addressParts: null, addressText: null });
   });
 });

@@ -18,13 +18,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { WORKSPACES, type Workspace } from "@/domain/catalog";
 import { projectHref } from "@/domain/paths";
 import { EVENT_KIND_LABELS, EVENT_KINDS, KIND_DURATION, dayLabel, type EventKind } from "@/domain/calendar";
 import { romeDateKey, romeTime } from "@/domain/rome-time";
 import { cn, HIT_44 } from "@/lib/utils";
 import type { CalendarEvent } from "@/server/events";
-import { EVENT_DOT, KIND_ICON } from "./event-style";
+import { KIND_ICON } from "./event-style";
 
 /** What the dialog edits. `id` set = existing event. */
 export type EventDraft = {
@@ -35,7 +34,6 @@ export type EventDraft = {
   date: string;
   startTime: string;
   endTime: string;
-  workspace: Workspace | null;
   job: { id: string; code: string } | null;
   assigneeIds: string[];
 };
@@ -58,7 +56,7 @@ export function newDraft(o: {
   kind?: EventKind;
   today?: string;
   nowTime?: string;
-  job?: { id: string; code: string; workspace: Workspace } | null;
+  job?: { id: string; code: string } | null;
   assigneeIds: string[];
 }): EventDraft {
   const kind = o.kind ?? "appuntamento";
@@ -75,7 +73,6 @@ export function newDraft(o: {
     date: o.date,
     startTime: start,
     endTime: addMinutes(start, duration === "allDay" ? 60 : duration),
-    workspace: o.job?.workspace ?? null,
     job: o.job ? { id: o.job.id, code: o.job.code } : null,
     assigneeIds: o.assigneeIds,
   };
@@ -91,7 +88,6 @@ export function draftFromEvent(e: CalendarEvent): EventDraft {
     date: romeDateKey(e.startsAt),
     startTime: start,
     endTime: e.endsAt && !e.allDay ? romeTime(e.endsAt) : addMinutes(start, 60),
-    workspace: e.workspace,
     job: e.job ? { id: e.job.id, code: e.job.code } : null,
     assigneeIds: e.assignees.map((a) => a.id),
   };
@@ -153,7 +149,6 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
     end: useId(),
     allDay: useId(),
     kind: useId(),
-    ws: useId(),
     people: useId(),
     error: useId(),
   };
@@ -211,7 +206,6 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
       date: v.date,
       startTime: v.allDay ? undefined : v.startTime,
       endTime: v.allDay ? undefined : v.endTime,
-      workspace: v.job ? null : v.workspace,
       jobId: v.job?.id ?? null,
       assigneeIds: v.assigneeIds,
     };
@@ -393,35 +387,6 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
           </div>
         )}
       </fieldset>
-
-      {!v.job && (
-        <div className="grid gap-2">
-          <span id={ids.ws} className="text-sm leading-none font-medium">
-            Linea di lavoro
-          </span>
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            spacing={0}
-            value={v.workspace ?? "both"}
-            onValueChange={(w) => w && set("workspace", w === "both" ? null : (w as Workspace))}
-            aria-labelledby={ids.ws}
-            className="w-full"
-            disabled={pending}
-          >
-            {(["both", "web", "mkt"] as const).map((w) => (
-              <ToggleGroupItem
-                key={w}
-                value={w}
-                className="h-11 flex-1 text-muted-foreground data-[state=on]:font-semibold data-[state=on]:text-foreground md:h-8"
-              >
-                <span className={cn("size-2 rounded-full", EVENT_DOT[w === "both" ? "none" : w])} aria-hidden />
-                {w === "both" ? "Entrambi" : WORKSPACES[w].prefix}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
-      )}
 
       <div className="grid gap-2">
         <span id={ids.people} tabIndex={-1} className="text-sm leading-none font-medium outline-none">

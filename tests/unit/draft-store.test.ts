@@ -23,14 +23,14 @@ function memory(): DraftStorage & { m: Map<string, string> } {
     removeItem: (k) => void m.delete(k),
   };
 }
-const draft = (description: string): IntakeDraft => ({ ...emptyDraft("web"), description });
-const descOf = (s: DraftStorage, k: string) => parseDraft(s.getItem(k), "web")?.draft.description ?? null;
+const draft = (description: string): IntakeDraft => ({ ...emptyDraft(), description });
+const descOf = (s: DraftStorage, k: string) => parseDraft(s.getItem(k))?.draft.description ?? null;
 
 /** Old draft stored, form opened again: the old draft is on offer. */
 function withOffer() {
   const s = memory();
   s.setItem(KEY, serializeDraft(draft("Bozza vecchia"), AT));
-  const { offer, work } = openDrafts(s, KEY, "web");
+  const { offer, work } = openDrafts(s, KEY);
   expect(offer?.draft.description).toBe("Bozza vecchia");
   expect(work).toBeNull();
   return { s, offer: offer! };
@@ -47,7 +47,7 @@ describe("intake draft storage (I1)", () => {
   it("a reload restores the new work and still offers the old draft", () => {
     const { s } = withOffer();
     autosaveDraft(s, KEY, draft("Lavoro nuovo"), true, AT);
-    const again = openDrafts(s, KEY, "web");
+    const again = openDrafts(s, KEY);
     expect(again.offer?.draft.description).toBe("Bozza vecchia");
     expect(again.work?.description).toBe("Lavoro nuovo");
   });
@@ -77,7 +77,7 @@ describe("intake draft storage (I1)", () => {
     autosaveDraft(s, KEY, draft("Unico lavoro"), false, AT);
     expect(descOf(s, KEY)).toBe("Unico lavoro");
     expect(s.getItem(NEW)).toBeNull();
-    autosaveDraft(s, KEY, emptyDraft("web"), false, AT);
+    autosaveDraft(s, KEY, emptyDraft(), false, AT);
     expect(s.getItem(KEY)).toBeNull();
   });
 
@@ -93,20 +93,20 @@ describe("intake draft storage (I1)", () => {
     autosaveDraft(s, KEY, draft("Progetto salvato"), true, AT);
     afterSave(s, KEY, offer);
     expect(s.getItem(NEW)).toBeNull();
-    const next = openDrafts(s, KEY, "web");
+    const next = openDrafts(s, KEY);
     expect(next.offer?.draft.description).toBe("Bozza vecchia");
     expect(next.offer?.ignoredOnce).toBe(true);
     expect(next.offer?.draft.intakeId).toBe(offer.draft.intakeId);
     // ignored a second time: gone
     afterSave(s, KEY, next.offer);
     expect(s.m.size).toBe(0);
-    expect(openDrafts(s, KEY, "web").offer).toBeNull();
+    expect(openDrafts(s, KEY).offer).toBeNull();
   });
 
   it("a lone key:new (its old draft gone) becomes the stored draft on the next open", () => {
     const s = memory();
     s.setItem(NEW, serializeDraft(draft("Rimasta sola"), AT));
-    const { offer, work } = openDrafts(s, KEY, "web");
+    const { offer, work } = openDrafts(s, KEY);
     expect(offer?.draft.description).toBe("Rimasta sola");
     expect(work).toBeNull();
     expect(descOf(s, KEY)).toBe("Rimasta sola");
@@ -115,9 +115,9 @@ describe("intake draft storage (I1)", () => {
 
   it("empty or corrupt drafts are never offered or restored", () => {
     const s = memory();
-    s.setItem(KEY, serializeDraft(emptyDraft("web"), AT));
+    s.setItem(KEY, serializeDraft(emptyDraft(), AT));
     s.setItem(NEW, "{nope");
-    expect(openDrafts(s, KEY, "web")).toEqual({ offer: null, work: null });
+    expect(openDrafts(s, KEY)).toEqual({ offer: null, work: null });
     expect(s.getItem(NEW)).toBeNull();
   });
 });

@@ -13,6 +13,7 @@ export type EmailParts = { subject: string; content: EmailContent };
 
 export const BUTTON_FOLLOW = "Segui il progetto";
 export const BUTTON_PROPOSAL = "Vedi e approva la proposta";
+export const BUTTON_PROPOSAL_QUOTE = "Apri il preventivo";
 export const BUTTON_SIGN = "Firma la scheda progetto";
 export const BUTTON_OPEN_CRM = "Apri nel CRM";
 export const BUTTON_DOWNLOAD = "Scarica i file";

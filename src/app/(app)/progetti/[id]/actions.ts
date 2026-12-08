@@ -127,6 +127,8 @@ export async function sendQuoteAction(
   expectedFrom: string,
   /** Quote version the dialog showed (0 = first quote): a double submit of a revision is refused. */
   expectedVersion?: number,
+  /** Attach the quote PDF to the email (default: no). */
+  attachPdf?: boolean,
 ): Promise<ActionResult<StatusChangeOk & { version: number }>> {
   const user = await requireUser();
   if (!isId(jobId) || !isStatus(expectedFrom) || typeof amount !== "string" || typeof description !== "string") {
@@ -140,7 +142,7 @@ export async function sendQuoteAction(
   try {
     const r = await sendQuote(
       getDb(),
-      { jobId, amountCents: cents, description, byUserId: user.id, expectedFrom, expectedVersion },
+      { jobId, amountCents: cents, description, byUserId: user.id, expectedFrom, expectedVersion, attachPdf: attachPdf === true },
       getDeps(),
     );
     revalidatePath(projectHref(jobId));

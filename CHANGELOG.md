@@ -13,6 +13,315 @@ Regole:
 
 ## Non ancora pubblicato
 
+### Assistenza: ticket di supporto collegati alla casella di supporto (`/tickets`, `/assistenza`)
+
+Specifica in [docs/assistenza/DESIGN.md](docs/assistenza/DESIGN.md); resoconti dei sotto-agenti in `docs/assistenza/reports/`.
+Migrazione `20261208123009_assistenza`: tabelle `ticket`, `ticket_message`, `ticket_event`, `ticket_mail_link`, `ticket_canned`,
+`ticket_block`, `ticket_rate`, `ticket_pow_used`, tabella virtuale FTS5 `ticket_message_fts` (con trigger ai/au/ad scritti a mano
+nel file SQL) e colonna `mail_draft.ticketId`. Novità n. 12. Nessuna nuova dipendenza.
+
+- **Rotte pubbliche** (senza login, in `src/lib/public-paths.ts`): `/tickets` (modulo con prova di lavoro), `/tickets/[token]`
+  (portale: conferma, risposta, risolvi, riapri, voto), `/tickets/recupera`. POST fino a 9 MB (`TICKET_POST_MAX`; nginx ha già
+  `client_max_body_size 10m`), risposte `Cache-Control: private, no-store`.
+- **Rotte interne**: `/assistenza`, `/assistenza/[code]`, `/impostazioni/assistenza`, `/api/assistenza/allegati/[ticketId]/[fileId]`,
+  `/api/assistenza/conteggio` (badge del menu). Voce «Assistenza» nel menu, carte in «Oggi» e nella scheda cliente, ricerca globale.
+- **Impostazioni**: blocco `tickets` (strict, `ticketSettingsSchema`). `intakeSince` lo imposta il server quando si accende l'ingresso
+  email o cambia la casella: senza, l'ingresso aggancia solo le risposte a ticket esistenti e non crea ticket.
+- **Variabili**: `TICKET_WORKER=off` non avvia il worker (ingresso email, coda AI, SLA, pulizie); `TICKET_DNS=fake` sostituisce il
+  controllo MX del modulo (solo test ed e2e, rifiutata in produzione da `src/lib/deploy-env.ts`). Allegati dei ticket in
+  `$DATA_DIR/ticket-uploads/<ticket>/`: stanno nel backup della cartella dati.
+- **Non indicizzato**: `X-Robots-Tag: noindex, nofollow, noarchive, nosnippet` su tutto il dominio (`next.config.ts`), meta robots nel
+  layout, `/robots.txt` con `Disallow: /`.
+- **Worker** (`src/server/tickets/worker.ts`, avviato da `src/instrumentation.ts`): ogni 20 s ingresso dalla casella di supporto,
+  bozze, coda AI, email automatiche; ogni 5 min SLA, risoluzione/chiusura automatica, pulizia dei non confermati (48 h) e
+  `purgeAntibot`. Nessuna risposta al cliente parte da sola: passa dalle bozze della Posta (finestra per annullare compresa).
+- **Antibot**: prova di lavoro SHA-256 firmata (17/19 bit, +3 sotto carico), trappola, tempo minimo 3 s, limiti per IP/indirizzo/ticket
+  in `ticket_rate`, controllo DNS del dominio, blocchi, tetto di 3 email automatiche/ora per indirizzo.
+- **Trappole**: i file Posta `src/server/mail/send/{compose,smtp}.ts` hanno ora `ComposeInput.headers` (`Auto-Submitted`, ecc.) e
+  `ComposeAttachment.cid`. Posta non salva `Auto-Submitted` in ingresso: le email automatiche si riconoscono da indirizzo, bulk,
+  punteggio spam e categoria. `ticket_pow_used` e `ticket_rate` si scrivono solo dal codice dei ticket. Dietro nginx serve `X-Real-IP`
+  (vedi docs/deploy.md): senza, tutti i clienti condividono lo stesso limite per IP.
+- **Test**: unit `tests/unit/tickets-*.test.ts`, e2e `tests/e2e/tickets.spec.ts` (usa `TICKET_DNS=fake` da `playwright.config.ts`).
+  `vitest.config.ts`: `testTimeout` 30 s, perché la prova di lavoro e i grafi di import delle rotte superano 5 s sotto carico.
+
+### Croato, fase 0: fondamenta i18n (nulla di visibile nel CRM)
+
+Piano in [docs/i18n/PIANO.md](docs/i18n/PIANO.md), termini in [docs/i18n/GLOSSARIO.md](docs/i18n/GLOSSARIO.md). Solo file nuovi:
+`src/i18n/**` (catalogo tipizzato it/hr, formati, Novità 1–11 ed etichette in croato), `scripts/i18n-scan.ts` (testi italiani
+rimasti nel codice), `tests/unit/i18n-*.test.ts`. Nessuna pagina li usa ancora, nessuna migrazione.
+
+- **Trappola per chi lavora ora**: `src/i18n/messages/labels.ts` importa le mappe `*_LABELS`. Se aggiungi o togli una voce in una
+  di quelle mappe e `tsc`/`next build` fallisce lì, aggiorna anche il lato `hr` nello stesso file.
+- **In attesa** che i lavori in corso siano chiusi e committati: collegamento (`user.locale`, proxy, layout, utenti/profilo) ed
+  estrazione dei testi.
+
+### Posta: client email multi-casella con assistente AI (`/posta`)
+
+Specifica in [docs/posta/DESIGN.md](docs/posta/DESIGN.md) (dati, flussi, sicurezza) e [docs/posta/UX.md](docs/posta/UX.md)
+(schermate, linguaggio visivo); resoconti dei sotto-agenti in `docs/posta/reports/`. Migrazione `20261208112021_posta` (tabelle
+`mail_account`, `mail_account_access`, `mail_folder`, `mail_message`, `mail_draft`, `mail_rule`, `mail_sender_pref`,
+`mail_subscription`, `mail_feedback`, `ai_kb_doc`, `ai_skill`, `mail_account_kb`, `mail_account_skill`, `ai_run`). Novità n. 11.
+
+- **Dipendenze** (tutte JS puro, nessun modulo nativo): `imapflow`, `sanitize-html`, `html-to-text`, `fflate` (zip delle skill).
+- **Variabili**: `OPENROUTER_API_KEY` (vuota: client email funzionante, assistente spento); per test ed e2e `OPENROUTER_TRANSPORT=fake`,
+  `MAIL_IMAP_TRANSPORT=fake` (caselle da `tests/fixtures/mail/<indirizzo>.json`), entrambe rifiutate in produzione da
+  `src/lib/deploy-env.ts`; `MAIL_SYNC=off` non avvia sincronizzazione, IDLE, smistamento e invii programmati. `MAIL_TRANSPORT=outbox`
+  vale anche per la posta inviata dalle caselle.
+- **Caselle**: password IMAP/SMTP cifrate con `SECRETS_KEY`, mai al client né nei log. Procedura guidata in 3 passi con «Prova
+  connessione» (`/posta/impostazioni/caselle/nuova`); colore (10 «francobolli»), scopo, firma, modello OpenRouter, knowledge base e
+  skill per casella; accesso degli operatori per casella (`mail_account_access`, ogni route riverifica e risponde 404).
+- **Sincronizzazione** (`src/server/mail/sync*.ts`, `idle.ts`): worker nel processo (instrumentation), IDLE sulla INBOX, rilettura
+  periodica delle altre cartelle; claim atomici perché `pm2 reload` tiene due processi per qualche secondo. Corpi e allegati letti su
+  richiesta dal server IMAP; HTML sanitizzato e mostrato in iframe sandbox senza script, immagini remote solo su richiesta.
+- **Smistamento AI** (`src/server/ai/triage*.ts`): correzione della persona → regole → euristiche → LLM (JSON strutturato:
+  priorità 0-3, categoria, spam/phishing, riassunto, azione suggerita). Coda ogni 20 s dopo 30 s di avvio, 3 alla volta, budget
+  mensile (`monthlyBudgetUsd`, spesa in `ai_run`). I messaggi `saltato` per errore del modello tornano in coda (ultimi 3 giorni) quando
+  il modello è di nuovo disponibile. Le regole con condizione sulla categoria applicano «sposta»/«segna letto» dopo lo smistamento.
+- **Bozze AI** (`src/server/ai/draft-generate.ts`, prompt in `src/server/ai/prompts/`): il prompt di sistema contiene sempre la
+  knowledge base della casella, poi le skill (sempre attive o «su richiesta» lette via tool di sola lettura), lo scopo e la firma;
+  l'email è passata come dato tra delimitatori. Streaming via SSE (`/api/posta/bozze/genera`), bozze automatiche per le email che
+  lo richiedono.
+- **Regola di ferro**: solo `approveDraft` porta una bozza a `programmata`; il worker (`drafts-worker.ts`) la reclama in modo atomico
+  (`in_invio`) e la invia via SMTP con copia in «Inviata»; nessun nuovo tentativo automatico (errore → `errore`, la persona decide).
+  Finestra di annullamento (`cancelSend` → `bozza`). Le bozze vuote di email nuove si cancellano dopo un giorno.
+- **Viste** (`MAIL_VIEWS`): tutte le caselle, «Da approvare» (scrivania di approvazione), «Bozze e programmate» (`/posta/bozze`),
+  importanti, da rispondere, in attesa di risposta, con stella, rimandate, newsletter, spam sospetto, più casella/cartella; ricerca con operatori (`src/domain/mail/search-query.ts`), scorciatoie da
+  tastiera, composizione in finestre (max 2) su desktop e a pagina intera (`/posta/scrivi`) su telefono. Eventi in tempo reale via SSE
+  (`/api/posta/eventi`), badge «Posta» nel menu e scheda in «Oggi».
+- **Iscrizioni** (`/posta/iscrizioni`): newsletter e invii massivi raggruppati per mittente da `List-Unsubscribe`; disiscrizione
+  one-click RFC 8058 (unica richiesta verso URL di terzi, con guardia anti-SSRF), `mailto:` inviato dalla casella, altrimenti link;
+  «Blocca» crea una regola sul mittente esatto (nuova condizione `fromAddress`).
+- **Regole** (`/posta/impostazioni/regole`): condizioni su mittente (esatto, contiene, dominio), destinatario, oggetto, `List-Id`,
+  categoria; azioni sposta, segna letto, categoria, priorità, salta l'AI, niente bozza automatica, avviso. Suggerite quando la
+  persona corregge almeno due volte allo stesso modo lo stesso mittente.
+- **Allegati**: max 25 MB per email (`maxAttachmentsMb` 1-25), `proxyClientMaxBodySize: "26mb"` in `next.config.ts`; mai
+  `text/html`/SVG inline, `nosniff`.
+- **Menu**: «Posta» entra in `MAIN_NAV`; la barra in basso del telefono ora divide `MAIN_NAV` a metà attorno al pulsante «+» invece di
+  aspettarsi esattamente 4 voci.
+- **Test**: unitari `tests/unit/mail-*.test.ts`, `ai-*.test.ts`; e2e `tests/e2e/posta.spec.ts` (caselle, lettura con analisi,
+  invio solo dopo l'approvazione e annullamento, bozze, scrivania, iscrizioni, accessi dell'operatore). `playwright.config.ts` avvia
+  il server con i trasporti finti.
+- **Limiti noti**: l'adattatore IMAP reale è provato con il server finto, non ancora contro una casella vera; «Salva nei File» non c'è;
+  l'elenco iscrizioni non è paginato.
+
+### Progetti unificati con categorie e servizi modificabili
+
+Niente più linee `web` / `mkt`: un solo elenco «Progetti» (`/progetti`). Specifica: migrazione con le tabelle `project_category`,
+`project_service`, `job_category`, `job_service` (seed Siti web, Marketing, AI, Automazione + i vecchi tipi come servizi, `altro` escluso).
+
+- **Categorie multiple**: un progetto ha 1+ categorie e 0+ servizi (il servizio appartiene a una delle categorie scelte). Colori da una
+  palette fissa (`CATEGORY_COLORS`, token `--cat-*`, helper `categoryColorClass`), mai classi Tailwind dinamiche.
+- **Impostazioni › Categorie** (`/impostazioni/categorie`, `categories-editor.tsx`, azioni in `categorie/actions.ts`): crea, rinomina,
+  colora, riordina, archivia/ripristina categorie e servizi; l'ultima categoria attiva non si archivia. Gli id sono slug fissi alla
+  creazione: rinominare non rompe regole, link o storico. Una voce archiviata non si assegna più, ma resta sui progetti che l'hanno.
+- **Regole di assegnazione**: `categoryId` + `serviceId` opzionali al posto di workspace/tipo (migrate: web→siti_web, mkt→marketing,
+  tipo→servizio, `altro`→qualsiasi). Un progetto corrisponde se ha la categoria (e il servizio, se indicato). Anteprima con servizio.
+- **Condizioni uniche**: un solo testo (migrazione: testo web, più il testo marketing sotto un titolo «Marketing» se diverso e non vuoto).
+  Le firme già raccolte hanno lo snapshot e non cambiano. L'anteprima PDF (`POST /impostazioni/condizioni/anteprima`) riceve solo `text`.
+- **Redirect dei vecchi link**: `/w/web` → `/progetti?categoria=siti_web`, `/w/mkt` → `/progetti?categoria=marketing`,
+  `/w/[ws]/nuova` → `/progetti/nuovo` (con `?da=`).
+- **Codici**: i progetti nuovi sono `PRJ-<anno>-<seq>`; quelli esistenti (WEB/MKT) restano invariati. `job.workspace`,
+  `job.category` ed `event.workspace` sono legacy: non più scritti né letti.
+- **Test**: `tests/e2e/settings.spec.ts` (regola categoria/servizio, condizioni uniche, pagina Categorie).
+
+### Logo ufficiale modificabile e preventivo su carta intestata (Impostazioni › Logo, Preventivi)
+
+Parti A e B di [docs/preventivo-logo/DESIGN.md](docs/preventivo-logo/DESIGN.md). Migrazioni `20261208120657_brand_logo` (tabella `brand_asset`)
+e `20261208122536_preventivo_link` (tabelle `quote_link`, `quote_view`, con backfill). Novità n. 10 in `src/domain/news.ts`.
+
+#### Parte A: logo
+
+- **Dati**: `brand_asset` (una riga per `kind`, per ora solo `logo`): byte nel DB (entra nei backup, lo vedono web e worker), `sha256`,
+  larghezza/altezza, nome file. `src/server/brand-logo.ts`: `getBrandLogo` (cache per processo, rivalidata con una select del solo hash),
+  `saveBrandLogo`, `removeBrandLogo`, `logoUrl`, `validateLogo`. Solo PNG e JPEG, decisi dai **byte** (`src/domain/image-header.ts`,
+  `readImageInfo`, nessuna dipendenza): max 1 MB, lati 64-4000 px, rapporto 0,5-10; PNG interlacciati e JPEG non RGB/grigio rifiutati;
+  SVG con messaggio dedicato. Il risultato di `readImageInfo` ha in più `unsupported` ("interlaced" | "cmyk").
+- **Rotte**: `POST/DELETE /api/settings/logo` (`requireAdmin`, `readLimitedFormData` 1,1 MB); `GET /brand/logo/[hash]` pubblica
+  (`/brand/` in `PREFIXES` di `src/lib/public-paths.ts`), `immutable` un anno, 404 se l'hash (primi 16 caratteri dello sha256) non è
+  quello attuale: nessun redirect, un URL vecchio resta vecchio.
+- **UI**: `/impostazioni/logo` (`logo-form.tsx`), voce «Logo» dopo «Azienda». «Anteprima PDF» è un POST alla route delle condizioni.
+- **PDF**: `src/pdf/letterhead.tsx` (`Letterhead`, `companyLines`, `PdfLogo`), riusabile dal PDF del preventivo. Logo max 180 x 40 pt a
+  sinistra, dati azienda accanto; senza logo l'intestazione è identica a prima (nome 15 pt + 3 righe). `ProjectSheetData.logo`
+  (opzionale) è riempito da `loadProjectSheetData` e dall'anteprima delle condizioni.
+- **Email**: logo **inline via CID** (`cid:logo@crm`), mai remoto. `Brand.logo` + `brandWithLogo(db, settings)` (`brandFromSettings`
+  resta pura); tutti gli invii reali passano da `brandWithLogo`. `renderEmail(input, brand, { logoSrc })`: con logo la fascia diventa
+  un header bianco con l'immagine (altezza 40) e una riga brand di 3 px. `sendCustomerEmail`/`sendTeamEmail` (e l'invio condivisioni)
+  aggiungono l'allegato inline `logo.png|jpg` (`logoAttachments`). L'anteprima e la prova in Impostazioni › Messaggi: anteprima con
+  l'URL pubblico, prova inviata con CID e allegato.
+- **Trappola corretta**: `smtpMailer` copiava negli allegati solo `filename` e `content`, quindi `cid`/`contentType`/`contentDisposition`
+  andavano persi; ora passano a nodemailer (`MailAttachment` in `src/server/deps.ts`) e l'outbox JSON registra anche `cid`.
+- **Pagine pubbliche**: `PublicHeader` mostra il logo (`alt` = nome azienda) quando c'è. Riceve `logoUrl?`: se omesso lo legge da solo
+  (così coprono anche le pagine `not-found`); `null` forza la versione testuale.
+- **Test**: `image-header`, `brand-logo`, `brand-logo-routes`, `email-logo`, `email-layout`, `pdf`, `public-paths` in `tests/unit/`
+  (fixture reali in `tests/fixtures/logo/`, PNG costruiti in `tests/helpers/images.ts`); e2e in `tests/e2e/settings.spec.ts`.
+
+#### Parte B: link del preventivo, PDF su carta intestata, tracciamento apertura
+
+- **Dati**: `quote_link` (una riga per versione inviata, fotografia di importo e descrizione: `job.quote*` viene sovrascritto dalle
+  revisioni; token 26 caratteri, contatori `openCount` / `pdfDownloadCount`, `firstOpenedAt` / `lastOpenedAt`) e `quote_view` (log
+  grezzo: `fetch` = GET del server, `open` = beacon JS, `pdf` = download; ip e user agent come `quoteResponse`). La migrazione fa il
+  **backfill**: una riga `quote_link` per ogni `job` con `quoteVersion > 0` e importo, token `lower(hex(randomblob(13)))` (accettato da
+  `isQuoteToken`). `sendQuote` crea il link **dentro la transazione** di `changeStatus` (`createQuoteLink` in `src/server/quote-link.ts`).
+- **URL**: `/preventivo-<token>` (e `/preventivo-<token>/pdf`) con `rewrites` in `next.config.ts` verso `/preventivo/<token>`: un segmento
+  dinamico non può avere un prefisso. Il proxy vede il path **originale**: `/preventivo-`, `/preventivo/` e `/api/preventivo/` sono in
+  `PREFIXES` e in `CAPPED_PUBLIC_POST` (`src/lib/public-paths.ts`). Header `no-referrer` / `noindex` anche per questi path. Niente Open
+  Graph con importo o descrizione. `outputFileTracingIncludes` copia i font per `/preventivo/**` (PDF pubblico).
+- **Che cos'è un'apertura**: il GET server della pagina scrive solo `fetch` (`recordQuoteFetch`, in `after()`): scanner e anteprime di
+  WhatsApp/Telegram lo fanno senza che il cliente legga. L'apertura vera è il beacon `quote-open-beacon.tsx` (dopo 1,5 s di pagina
+  visibile, una volta per scheda: `sessionStorage` `quote-open:<token>`) verso `POST /api/preventivo/<token>/open` (sempre 204, max 30
+  richieste al minuto per token+ip), oppure un download del PDF dalla pagina pubblica. `recordQuoteOpen` ignora le richieste con sessione
+  staff e i bot (`isLikelyBot`, `src/domain/bots.ts`), deduplica ip+UA+tipo entro 30 minuti (aggiorna solo `lastOpenedAt`) e notifica gli
+  assegnatari **solo alla prima apertura di ogni versione** (anche un PDF scaricato conta come prima apertura). `/s/<token>` con una
+  proposta in attesa monta lo stesso beacon (`source: "progetto"`) sul link della versione corrente (`PublicJob.quoteLinkToken`).
+- **Risposta dal link**: `respondToQuote` è ora `respondToQuoteForJob` più due ingressi; `respondToQuoteByLink` risolve `quote_link → job`
+  e impone la versione del link (una versione superata dà `stale`). Action `src/app/preventivo/[token]/actions.ts`; `QuotePanel` riceve
+  `action` e `bare` (la pagina del preventivo stampa importo e descrizione sulla carta intestata).
+- **PDF**: `src/pdf/quote.tsx` (`renderQuotePdf`, dati da `loadQuotePdfData`): `Letterhead`, titolo, destinatario, oggetto, descrizione,
+  totale con nota, riquadro con il link cliccabile, condizioni correnti su pagina nuova (`Conditions` esportato da `receipt.tsx`), piè di
+  pagina con «Pagina x di y». Rotte: staff `GET /api/jobs/<id>/quote/pdf?version=` (non conta come apertura), pubblica
+  `GET /preventivo-<token>/pdf` (conta; `HEAD` no).
+- **Invio**: `sendQuote` accetta `attachPdf`; `changeStatus` guadagna `emailExtras` (link, etichetta del pulsante, allegati: chiamato dopo il
+  commit, un errore nella generazione del PDF lascia `emailStatus: "errore"`). `{{link}}` dell'email del preventivo è il link
+  `/preventivo-…` (anche nel testo WhatsApp), pulsante «Apri il preventivo»; nuovo segnaposto `{{link_progetto}}` (pagina `/s/`) in tutti i
+  modelli. Dialog con «Link + PDF allegato» / «Solo link».
+- **Staff**: `JobQuote.link` / `olderLinks` (`listJobQuoteLinks`), card della proposta con stato «Non ancora aperto» / «Aperto il …»,
+  copia link, PDF, dettagli e interruttore per anteprime automatiche; voce «Il cliente ha aperto il preventivo v<n>» nella cronologia
+  (sintetica, non una `note`: `note.authorId` è obbligatorio); occhio / occhio barrato nell'elenco progetti (`JobListRow.quoteOpenedAt`).
+- **Impostazioni › Preventivi** (`/impostazioni/preventivi`): chiave `quote` `{ amountNote, vatRate, validityDays, attachPdfByDefault }`; la
+  scadenza è solo stampata, il link non scade (vedi «Decisioni D1-D5» sotto).
+- **Conservazione**: `purgeOldQuoteViews` (365 giorni, `QUOTE_VIEW_RETENTION_DAYS`) nel passo «pulizia storico» del worker di monitoraggio;
+  i contatori su `quote_link` restano. Da fare dal titolare: citare nell'informativa privacy la registrazione delle aperture.
+- **Trappola**: i token dei link riempiti dal backfill sono esadecimali (26 caratteri), quelli nuovi base32; entrambi passano `isQuoteToken`.
+- **Test**: `quote-token`, `bots`, `quote-link` (anche backfill, pulizia, rate limit), `public-paths`, `pdf`, `email-catalog` in `tests/unit/`;
+  e2e `tests/e2e/quote-link.spec.ts`.
+
+#### Decisioni D1-D5 (stesso DESIGN.md, ultima sezione)
+
+Nessuna migrazione (`QuoteResponse` è una colonna JSON). Aggiorna la novità n. 10 (testi; la traduzione `NEWS_HR[10]` va riallineata).
+
+- **D1, IVA**: gli importi restano imponibili. `quote.vatRate` (0-30, default 22; 0 = niente righe IVA) e `amountNote` ora facoltativa (default
+  vuota). `src/domain/quote-totals.ts`: `quoteTotals`, `formatQuoteAmount` (azienda «1.000,00 € + IVA», privato «1.220,00 € IVA inclusa»),
+  `quoteBreakdown` (cifra in evidenza + righe Imponibile / IVA n% / Totale). Usate da `{{importo}}` (`status.ts`, anche esempi dei modelli),
+  pagina `/preventivo-…`, PDF, pannello di `/s/` (`PublicQuoteView.rows`), azioni pubbliche (`customerQuoteAmount`). Dialog di invio:
+  «Importo (IVA esclusa)» e anteprima «Totale IVA inclusa»; la card staff mostra l'imponibile con l'IVA inclusa in piccolo.
+- **D2, validità**: `quoteValidUntil` (`src/domain/quote-follow-up.ts`) = fine giornata Europe/Rome di invio + giorni. Dopo la scadenza il
+  cliente può ancora rispondere: avviso nel pannello (`PublicQuoteView.expiredOn`), `QuoteResponse.afterExpiry = true` (solo risposte dal
+  link), notifica «Preventivo approvato dopo la scadenza», avviso e badge «Scaduto il …» sulla card staff.
+- **D3, notifiche**: `NotifyPayload.channels?: { push?, email? }` (default entrambi); la prima apertura usa `{ email: false }`.
+- **D4, promemoria**: `quoteFollowUp` (`src/domain/quote-follow-up.ts`, costanti `QUOTE_NOT_OPENED_DAYS = 2`, `QUOTE_NO_ANSWER_DAYS = 3`) →
+  `TodoJob.quoteHint`, riga sotto il titolo in `todo-row-job.tsx`. Nessuna email automatica al cliente.
+- **D5, privacy**: `company.privacyUrl` (https o vuoto, default la pagina privacy del sito, in Impostazioni › Azienda) e nota di trasparenza
+  `PublicTrackingNote` su `/preventivo-…` e su `/s/` quando il beacon è attivo. Testo per l'informativa: `docs/preventivo-logo/informativa-preventivi.md`.
+- **Test**: `quote-totals`, `quote-follow-up`, `notify`, `quote`, `quote-link`, `settings`, `pdf`; e2e `quote-link.spec.ts`.
+
+### Link rapidi nei menu (Impostazioni › Link)
+
+Novità n. 8 in `src/domain/news.ts`. Nessuna migrazione.
+
+- **Impostazione** `links: QuickLink[]` (`{ label, url, adminOnly }`) nella tabella `setting`, default `[]` in `DEFAULT_SETTINGS`
+  (`src/domain/defaults.ts`). `deepMerge` tratta gli array come foglie: salvare una lista più corta la sostituisce, non la fonde.
+- **Validazione** `quickLinkSchema` / `quickLinksSchema` in `src/domain/settings-validation.ts` (strict): nome 1–40 caratteri, URL
+  max 500 che deve passare `new URL()` con protocollo solo `http:`/`https:` (l'indirizzo diventa un `href`: `javascript:`, `data:`,
+  `ftp:` rifiutati), al massimo 20 link. Aggiunto a `patchSchema` in `src/server/settings.ts`.
+- **Pagina** `/impostazioni/link` (`src/app/(app)/impostazioni/link/{page,actions}.tsx`, `src/components/settings/links-editor.tsx`),
+  voce «Link» in `settings-nav.tsx`. L'azione fa `revalidatePath("/", "layout")` perché il menu si aggiorni.
+- **Menu**: `src/app/(app)/layout.tsx` filtra sul server i link `adminOnly` per chi non è admin e passa solo `{label,url}[]`
+  (`ShellLink`) a `AppSidebar` (gruppo in fondo, con tooltip nella modalità a icone) e, via `MobileTopBar`, a `UserMenu`
+  (dopo le voci secondarie). `<a target="_blank" rel="noopener noreferrer">`, non `next/link`.
+- **Test**: `tests/unit/settings-links.test.ts`, e2e in `tests/e2e/settings.spec.ts`.
+
+### Google Calendar: collegamento, sincronizzazione bidirezionale (web + backend)
+
+Progetto approvato: [docs/google-calendar/design.md](docs/google-calendar/design.md). Novità n. 7 in `src/domain/news.ts`.
+
+Parte web (UI, rotte, azioni, configurazione, documentazione):
+
+- **Rotte** `GET /api/google-calendar/connect` e `GET /api/google-calendar/callback`
+  (`src/app/api/google-calendar/`). Non sono path pubblici (`src/lib/public-paths.ts` invariato): il cookie di sessione
+  c'è, il proxy rimanda al login chi non ce l'ha. Redirect assoluti costruiti con `publicBaseUrl()`, mai con l'header Host
+  (dietro il proxy può essere interno), sempre `Cache-Control: no-store`. `connect`: senza sessione → `/login?next=/profilo`;
+  senza configurazione → `/profilo?google=errore&motivo=non_configurato`; altrimenti cookie `gcal_oauth` e 302 a Google.
+  `callback`: `access_denied` → `annullato`; sessione, cookie o `state` non validi → `sessione`; `GoogleOAuthError.code` diventa
+  `motivo` (`scope_mancante`, `scambio_fallito`, `email_mancante`); ogni altro errore → `scambio_fallito`, loggato solo con
+  il messaggio (mai query string, `code` o token). Poi `saveGoogleCalendarLink` + `kickGoogleCalendarSync`, cookie sempre
+  cancellato, redirect a `/profilo?google=collegato#profilo-google`.
+- **PKCE e cookie** (`src/server/google-calendar/oauth-state.ts`): `state` e `code_verifier` casuali (32 byte, base64url),
+  challenge S256. Cookie `gcal_oauth` = base64url(JSON `{u, s, v, exp}`) + "." + HMAC-SHA256 con chiave derivata da
+  `BETTER_AUTH_SECRET` (etichetta `inkarma-gcal-oauth-v1`, il segreto di sessione non firma direttamente), confronto
+  `timingSafeEqual`, scadenza 10 minuti, legato a `userId` e `state`. `httpOnly`, `sameSite=lax`, `path=/api/google-calendar`,
+  `secure` in produzione. Come `icsSecret()`: in produzione senza `BETTER_AUTH_SECRET` lancia, in dev c'è un ripiego fisso.
+  Test: `tests/unit/google-calendar-oauth-state.test.ts`.
+- **Azioni** in `src/app/(app)/profilo/actions.ts`: `disconnectGoogleCalendarAction`, `updateGoogleRemindersAction`
+  (poi `kickGoogleCalendarSync`), `syncGoogleCalendarNowAction` (senza client: «Google Calendar non è configurato»; altrimenti
+  attende `syncGoogleCalendarUser` e restituisce lo stato aggiornato). Tutte con `requireUser()`, `userMessage`, `revalidatePath("/profilo")`.
+- **UI**: `src/components/profile/google-calendar-settings.tsx`, sezione `profilo-google` «Google Calendar» sopra «Calendario sul
+  telefono» (descrizione dell'ICS riscritta: serve soprattutto ad Apple Calendar). Stati: non configurato, non collegato (pulsante
+  = link `<a>` a `/api/google-calendar/connect`), collegato (email, stato in ora di Roma, due select di promemoria, «Sincronizza ora»,
+  «Scollega» con conferma), errore, revocato («Ricollega»). `?google=collegato` e `?google=errore&motivo=…` mostrati in riga, con
+  un testo italiano per ogni `motivo`. `searchParams` della pagina è una Promise. Le liste `*_REMINDER_CHOICES` arrivano come
+  props dalla pagina: il componente client non può importare `links.ts` (porta con sé il database).
+- **Configurazione**: `GOOGLE_CALENDAR_CLIENT_ID` e `GOOGLE_CALENDAR_CLIENT_SECRET` in `DEPLOY_ENV_KEYS`, `.env.example` e
+  `docs/deploy.md`. `deployEnvReport`: **avviso** se mancano tutte e due, **errore** se ne è impostata una sola (non può
+  funzionare). Test in `tests/unit/deploy-env.test.ts`.
+- **Documentazione**: `docs/deploy.md`, sezione «Google Calendar (sincronizzazione)» (Google Cloud Console passo per passo,
+  redirect URI `https://<dominio>/api/google-calendar/callback`, rotazione del segreto).
+- **Trappole**:
+  - con la schermata di consenso in **Testing** i refresh token scadono dopo **7 giorni**: va pubblicata («In production»);
+  - app non verificata: avviso «Google non ha verificato questa app» (si prosegue da «Avanzate»), tetto di 100 utenti;
+  - `redirect_uri_mismatch` se il redirect registrato non coincide con `PUBLIC_BASE_URL` + `/api/google-calendar/callback`;
+  - chi aveva sottoscritto il link ICS in Google lo deve togliere, o vede ogni appuntamento due volte (la UI lo dice);
+  - ruotare `SECRETS_KEY` rende illeggibili i refresh token: tutti devono ricollegare;
+  - `code` e `state` arrivano nella query del callback: non loggare mai `req.url` né la query nelle rotte.
+
+Parte backend:
+
+- **Database:** migrazione `drizzle/20261208111611_google_calendar`. Tabelle:
+  - `google_calendar_link`: una riga per utente. Contiene l'email Google, il refresh token cifrato con `encryptSecret` e AAD
+    `google-calendar:<userId>`, `calendarId`, `syncToken`, `status` (`active|error|revoked`), `lastError`, `lastSyncAt`,
+    `timedReminderMin` (predefinito 30), `allDayReminderMin` (predefinito 900 = alle 9 del giorno prima) e `connectedAt`.
+  - `google_event_link`: mappa evento CRM ↔ evento Google per ogni utente, **senza FK** (serve proprio quando l'evento CRM
+    è sparito), con `etag` e `hash` del payload inviato. Indice unico su `userId + googleEventId`.
+  - La migrazione `…_posta` è stata generata dopo questa e la segue nella catena degli snapshot.
+- **Moduli:**
+  - `src/server/google-calendar/api.ts`: client REST con `fetch` iniettato, cache in memoria degli access token
+    (scadenza − 60 s), un nuovo tentativo dopo un 401 e `GoogleApiError { status, reason }` senza token nei messaggi.
+  - `oauth.ts`, `config.ts`, `links.ts`, `sync.ts`.
+  - `src/domain/google-event.ts`: mappatura pura CRM ↔ Google, id Google deterministico (uuid del CRM senza trattini)
+    e `hashOf`.
+  - `events.ts`: aggiunto `eventToInput()`.
+- **Sincronizzazione** (`syncUser`): prima pull poi push, con un lock per utente in memoria e flag «rerun».
+  - Pull: `syncToken`; un 410 riparte con la lista completa.
+    - Un etag uguale a quello salvato è una nostra scrittura e si salta.
+    - Una cancellazione su Google toglie l'utente dagli assegnatari; se era l'unico, l'evento viene eliminato.
+    - Un evento nuovo diventa un «appuntamento» assegnato a chi l'ha creato.
+    - Ricorrenze ed eventi con orario su più giorni non vengono importati.
+  - Push: riconciliazione per hash nella finestra da −30 a +365 giorni.
+    - Un insert che risponde 409 diventa un patch; un patch che risponde 404 diventa un insert.
+    - Il link di un evento sparito o non più assegnato porta alla cancellazione su Google.
+  - Conflitti:
+    - se l'evento è cambiato nel CRM e non è ancora stato inviato, vince il CRM;
+    - se il CRM rifiuta una modifica (progetto chiuso, forma non rappresentabile), `hash = null` e la versione del CRM
+      sovrascrive Google.
+  - Calendario cancellato dal telefono: mappature azzerate e calendario ricreato nello stesso giro.
+  - `invalid_grant` porta a `revoked` con una sola notifica. Un 429 o un `rateLimitExceeded` rimanda al giro dopo senza
+    segnare errore.
+- **Attivazione:**
+  - passo `google calendar` del worker ogni 2 minuti (`runGoogleCalendarSync`; non fa nulla senza le credenziali OAuth);
+  - `Deps.calendarChanged?` (facoltativo, `testDeps` invariato) è chiamato da `createEvent`, `updateEvent` e `deleteEvent`
+    con gli assegnatari di prima e di dopo. `getDeps()` lo collega a `kickGoogleCalendarSync` con un `import()` dinamico,
+    per evitare un ciclo `deps` ↔ `sync`.
+  - `removeFutureJobEvents` (chiusura del progetto) non ha deps: le cancellazioni arrivano su Google al giro successivo
+    del worker.
+- **Test:** `google-event.test.ts`, `google-calendar-sync.test.ts`, `google-calendar-oauth.test.ts` e
+  `monitor-worker.test.ts` esteso, su un Google finto in memoria (`tests/helpers/fake-google-calendar.ts`: syncToken,
+  410, 409, etag, errori iniettati).
+- **Questioni aperte:**
+  - niente webhook `events.watch`: si usa il polling ogni 2 minuti;
+  - cambiare i promemoria azzera tutti gli hash, quindi una modifica fatta dal telefono e non ancora letta viene
+    sovrascritta dal CRM;
+  - una disconnessione durante una sincronizzazione in corso può lasciare righe orfane in `google_event_link` (raro e
+    innocuo).
+
 ### Logo e favicon ufficiali inKarma
 
 - Logo e favicon ora sono il marchio ufficiale inKarma (`assets/brand/mark.svg`, copia UI in `public/icons/mark.svg`, pubblica): sidebar, barra mobile, `/login`, `/health`, favicon SVG + `favicon.ico`, icone PWA, badge e splash rigenerati da `scripts/render-icons.mjs`. Colori, font e testi invariati.

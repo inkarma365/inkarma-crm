@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatJobCode } from "@/domain/codes";
-import { PROJECT_TYPES, WORKSPACES, isProjectType, isWorkspace, projectTypeLabel, type Workspace } from "@/domain/catalog";
+import { JOB_CODE_PREFIX, LEGACY_PROJECT_TYPES, WORKSPACES, isWorkspace, legacyTypeLabel } from "@/domain/catalog";
 import { projectHref } from "@/domain/paths";
 import { suggestedNext, isTerminal, phaseIndex, PROJECT_PHASES, STATUSES, STATUS_LABELS } from "@/domain/status";
 import { toWhatsAppNumber, buildWhatsAppUrl } from "@/domain/phone";
@@ -11,8 +11,9 @@ const KEY = Buffer.alloc(32, 7).toString("base64");
 
 describe("codes", () => {
   it("formats", () => {
-    expect(formatJobCode("web", 2026, 1)).toBe("WEB-2026-0001");
-    expect(formatJobCode("mkt", 2026, 12345)).toBe("MKT-2026-12345");
+    expect(formatJobCode(2026, 1)).toBe("PRJ-2026-0001");
+    expect(formatJobCode(2026, 12345)).toBe("PRJ-2026-12345");
+    expect(formatJobCode(2026, 3, "WEB")).toBe("WEB-2026-0003");
   });
 });
 
@@ -25,27 +26,17 @@ describe("catalog", () => {
     expect(isWorkspace("web")).toBe(true);
     expect(isWorkspace("rd")).toBe(false);
   });
-  it("every project type has a key and a label, unique per workspace", () => {
-    for (const ws of Object.keys(WORKSPACES) as Workspace[]) {
-      const list = PROJECT_TYPES[ws];
-      expect(list.length).toBeGreaterThanOrEqual(4);
-      expect(new Set(list.map((t) => t.key)).size).toBe(list.length);
-      for (const t of list) {
-        expect(t.label.length).toBeGreaterThan(0);
-        expect(isProjectType(ws, t.key)).toBe(true);
-        expect(projectTypeLabel(ws, t.key)).toBe(t.label);
-      }
-    }
+  it("maps the old work lines to the seeded categories", () => {
+    expect(WORKSPACES.web.categoryId).toBe("siti_web");
+    expect(WORKSPACES.mkt.categoryId).toBe("marketing");
+    expect(JOB_CODE_PREFIX).toBe("PRJ");
   });
-  it("project types belong to their own workspace", () => {
-    const web = PROJECT_TYPES.web[0].key;
-    const mkt = PROJECT_TYPES.mkt[0].key;
-    expect(isProjectType("web", mkt)).toBe(false);
-    expect(isProjectType("mkt", web)).toBe(false);
-    expect(isProjectType("web", "zzz")).toBe(false);
+  it("legacy types have a unique key and a label", () => {
+    expect(new Set(LEGACY_PROJECT_TYPES.map((t) => t.key)).size).toBe(LEGACY_PROJECT_TYPES.length);
+    for (const t of LEGACY_PROJECT_TYPES) expect(legacyTypeLabel(t.key)).toBe(t.label);
   });
-  it("projectTypeLabel falls back to the key for an unknown type", () => {
-    expect(projectTypeLabel("web", "zzz")).toBe("zzz");
+  it("legacyTypeLabel falls back to the key for an unknown type", () => {
+    expect(legacyTypeLabel("zzz")).toBe("zzz");
   });
   it("projectHref", () => expect(projectHref("abc")).toBe("/progetti/abc"));
 });

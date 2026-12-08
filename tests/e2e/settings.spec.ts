@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { expect as baseExpect, test, type Page } from "@playwright/test";
+import { makePng } from "../helpers/images";
 import { readPdf } from "../helpers/pdf-text";
 import { E2E_DATA_DIR } from "./global-setup";
 import { ADMIN, createJobViaIntake, login, OPERATOR, uid } from "./helpers";
@@ -29,13 +30,13 @@ async function pick(page: Page, scope: ReturnType<Page["locator"]> | Page, label
 test("operator gets 403 on every settings page and the PDF preview", async ({ page }) => {
   test.setTimeout(180_000);
   await login(page, OPERATOR);
-  for (const p of ["/impostazioni", "/impostazioni/utenti", "/impostazioni/regole", "/impostazioni/condizioni", "/impostazioni/messaggi"]) {
+  for (const p of ["/impostazioni", "/impostazioni/utenti", "/impostazioni/categorie", "/impostazioni/regole", "/impostazioni/condizioni", "/impostazioni/messaggi"]) {
     const res = await page.goto(p);
     expect(res?.status(), p).toBe(403);
     await expect(page.getByText("Non hai i permessi")).toBeVisible();
   }
   const pdf = await page.request.post("/impostazioni/condizioni/anteprima", {
-    form: { workspace: "web", text: "x" },
+    form: { text: "x" },
   });
   expect(pdf.status()).toBe(403);
   expect(pdf.headers()["content-type"] ?? "").not.toContain("pdf");
@@ -123,40 +124,46 @@ test("admin creates an operator who can log in; deactivation locks them out", as
   await page.keyboard.press("Escape");
 });
 
-test("rule E-commerce → operatore: preview, then a new e-commerce project is assigned to the operator only", async ({ page }) => {
+test("rule Siti web / E-commerce → operatore: preview, then a new e-commerce project is assigned to the operator only", async ({ page }) => {
   test.setTimeout(300_000); // intake + settings round trips; the CI box is shared
   await login(page, ADMIN);
   await page.goto("/impostazioni/regole");
   await hydrated(page);
-  const web = page.getByRole("region", { name: "Siti ed e-commerce" });
-  await web.getByRole("button", { name: "Aggiungi regola" }).click();
-  const rule = web.getByRole("group", { name: /^Regola \d+$/ }).last();
-  await pick(page, rule, "Tipo di progetto", "E-commerce");
+  const rules = page.getByRole("region", { name: "Regole di assegnazione" });
+  await rules.getByRole("button", { name: "Aggiungi regola" }).click();
+  const rule = rules.getByRole("group", { name: /^Regola \d+$/ }).last();
+  await pick(page, rule, "Categoria", "Siti web");
+  await pick(page, rule, "Servizio", "E-commerce");
   await rule.getByRole("button", { name: "Operatore Test" }).click();
   await expect(rule.getByRole("button", { name: "Operatore Test" })).toHaveAttribute("aria-pressed", "true");
+  await expect(rule).toContainText("Progetti di categoria Siti web / servizio E-commerce");
 
   // live preview with the real matchAssignees
-  const preview = web.getByRole("group", { name: "Prova le regole" });
-  await pick(page, preview, "Tipo di prova", "E-commerce");
+  const preview = rules.getByRole("group", { name: "Prova le regole" });
+  await pick(page, preview, "Categoria di prova", "Siti web");
+  await pick(page, preview, "Servizio di prova", "E-commerce");
   await expect(preview).toContainText("andrebbe a: Operatore Test");
-  await pick(page, preview, "Tipo di prova", "Sito vetrina");
+  await pick(page, preview, "Servizio di prova", "Nessuno");
   await expect(preview).toContainText("tutti gli utenti attivi");
 
   await save(page, "Regole salvate");
   await page.reload();
   await hydrated(page);
-  await expect(web.getByRole("group", { name: /^Regola \d+$/ }).last().getByRole("combobox", { name: "Tipo di progetto" })).toHaveText("E-commerce");
+  const saved = rules.getByRole("group", { name: /^Regola \d+$/ }).last();
+  await expect(saved.getByRole("combobox", { name: "Categoria" })).toHaveText("Siti web");
+  await expect(saved.getByRole("combobox", { name: "Servizio" })).toHaveText("E-commerce");
 
   // a new e-commerce project
   const id = uid();
-  await page.goto("/w/web/nuova");
+  await page.goto("/progetti/nuovo");
   await expect(page.getByRole("button", { name: "Crea progetto", exact: true })).toBeEnabled({ timeout: 30_000 });
   await page.getByLabel("Cerca cliente").fill(`Cliente Shop ${id}`);
   await page.getByRole("option", { name: `Crea nuovo «Cliente Shop ${id}»` }).click();
   await page.getByLabel("Telefono").fill("347 1234567");
   await page.getByRole("button", { name: "Crea cliente" }).click();
   await page.getByLabel("Titolo").fill(`Negozio ${id}`);
-  await page.getByRole("radio", { name: "E-commerce" }).click();
+  await page.getByRole("button", { name: "Siti web", exact: true }).click();
+  await page.getByRole("button", { name: "E-commerce", exact: true }).click();
   await page.getByLabel("Brief").fill("Negozio online con pagamento a carta");
   await page.getByRole("button", { name: "Crea progetto", exact: true }).click();
   await expect(page).toHaveURL(/\/progetti\/[^/?]+$/, { timeout: 30_000 });
@@ -167,9 +174,55 @@ test("rule E-commerce → operatore: preview, then a new e-commerce project is a
   // cleanup: remove the rule so other specs keep the default routing
   await page.goto("/impostazioni/regole");
   await hydrated(page);
-  const last = web.getByRole("group", { name: /^Regola \d+$/ }).last();
+  const last = rules.getByRole("group", { name: /^Regola \d+$/ }).last();
   await last.getByRole("button", { name: /^Elimina regola/ }).click();
   await save(page, "Regole salvate");
+});
+
+test("categories: create, add a service, rename, archive and restore", async ({ page }) => {
+  test.setTimeout(240_000);
+  const name = `Formazione ${uid()}`;
+  const renamed = `${name} Pro`;
+  await login(page, ADMIN);
+  await page.goto("/impostazioni/categorie");
+  await hydrated(page);
+  await expect(page.getByRole("navigation", { name: "Sezioni impostazioni" }).getByRole("link", { name: "Categorie" })).toHaveAttribute("aria-current", "page");
+  // seeded categories
+  for (const c of ["Siti web", "Marketing", "AI", "Automazione"]) await expect(page.getByRole("listitem", { name: `Categoria ${c}` })).toBeVisible();
+
+  // create
+  await page.getByLabel("Nome della categoria").fill(name);
+  await page.getByRole("button", { name: "Aggiungi categoria" }).click();
+  const card = page.getByRole("listitem", { name: `Categoria ${name}` });
+  await expect(card).toBeVisible();
+  await expect(card).toContainText("0 progetti");
+
+  // colour
+  await card.getByRole("radio", { name: "Rosa" }).check({ force: true });
+  await expect(card.getByRole("radio", { name: "Rosa" })).toBeChecked();
+
+  // add a service
+  await card.getByLabel(`Nuovo servizio di ${name}`).fill("Corsi base");
+  await card.getByRole("button", { name: "Aggiungi" }).click();
+  await expect(card.getByText("Corsi base", { exact: true }).first()).toBeVisible();
+
+  // rename the category
+  await card.getByRole("button", { name: `Rinomina la categoria ${name}` }).click();
+  await card.getByLabel(`Nuovo nome per la categoria ${name}`).fill(renamed);
+  await card.getByRole("button", { name: "Conferma nome" }).click();
+  const card2 = page.getByRole("listitem", { name: `Categoria ${renamed}` });
+  await expect(card2).toBeVisible();
+
+  // archive the service, then the category; both can be restored
+  await card2.getByRole("button", { name: "Archivia Corsi base" }).click();
+  await expect(card2.getByText("Servizi archiviati (1)")).toBeVisible();
+  await card2.getByRole("button", { name: `Archivia ${renamed}` }).click();
+  await expect(page.getByRole("listitem", { name: `Categoria ${renamed}` })).toHaveCount(0);
+  const archived = page.getByText(/^Archiviate \(\d+\)$/);
+  await archived.click();
+  await expect(page.getByText(renamed, { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: `Ripristina ${renamed}` }).click();
+  await expect(page.getByRole("listitem", { name: `Categoria ${renamed}` })).toBeVisible();
 });
 
 test("the edited 'In sviluppo' template is what the customer receives", async ({ page, isMobile }) => {
@@ -228,8 +281,9 @@ test("conditions: live count, unsaved guard and admin-only PDF preview of the un
   await login(page, ADMIN);
   await page.goto("/impostazioni/condizioni");
   await hydrated(page);
-  const web = page.getByRole("region", { name: "Siti ed e-commerce" });
-  const text = web.getByLabel("Condizioni Siti ed e-commerce");
+  const web = page.getByRole("region", { name: "Condizioni di servizio" });
+  const text = web.getByLabel("Condizioni di servizio");
+  await expect(page.getByRole("tab")).toHaveCount(0); // a single text for every project
   const before = (await text.inputValue()).length;
   const nf = new Intl.NumberFormat("it-IT", { useGrouping: "always" });
   await expect(web.getByTestId("char-count")).toContainText(`${nf.format(before)} /`);
@@ -246,7 +300,7 @@ test("conditions: live count, unsaved guard and admin-only PDF preview of the un
 
   // the preview renders the current (unsaved) text, marked ANTEPRIMA, via POST
   const res = await page.request.post("/impostazioni/condizioni/anteprima", {
-    form: { workspace: "web", text: await text.inputValue() },
+    form: { text: await text.inputValue() },
   });
   expect(res.status()).toBe(200);
   expect(res.headers()["content-type"]).toBe("application/pdf");
@@ -256,7 +310,7 @@ test("conditions: live count, unsaved guard and admin-only PDF preview of the un
 
   // an oversized body is refused before it is read
   const big = await page.request.post("/impostazioni/condizioni/anteprima", {
-    form: { workspace: "web", text: "a".repeat(200_000) },
+    form: { text: "a".repeat(200_000) },
   });
   expect(big.status()).toBe(413);
 
@@ -287,4 +341,59 @@ test("company form validates VAT and saves", async ({ page }) => {
   await hydrated(page);
   await page.getByLabel("Telefono").fill(original);
   await save(page, "Dati aziendali salvati");
+});
+
+test("admin adds a quick link: it shows in the sidebar, opens in a new tab, and can be removed", async ({ page, isMobile }) => {
+  test.skip(isMobile, "the sidebar is desktop only");
+  test.setTimeout(180_000);
+  await login(page, ADMIN);
+  await page.goto("/impostazioni/link");
+  await hydrated(page);
+  await page.getByRole("button", { name: "Aggiungi link" }).click();
+  await page.getByLabel("Nome", { exact: true }).fill("T3");
+  await page.getByLabel("Indirizzo (URL)").fill("javascript:alert(1)");
+  await page.getByRole("button", { name: "Salva", exact: true }).click();
+  await expect(page.getByText("Indirizzo non valido: deve iniziare con http:// o https://")).toBeVisible();
+  await page.getByLabel("Indirizzo (URL)").fill("https://t3.inkarma.it");
+  await save(page, "Link salvati");
+
+  const link = page.getByRole("link", { name: /^T3/ });
+  await expect(link).toHaveAttribute("href", "https://t3.inkarma.it");
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", /noopener/);
+
+  // clean up so other specs see no extra link
+  await page.getByRole("button", { name: "Elimina T3" }).click();
+  await save(page, "Link salvati");
+  await expect(page.getByRole("link", { name: /^T3/ })).toHaveCount(0);
+});
+
+test("admin uploads the logo, sees the preview, the public URL serves it, and removes it", async ({ page, isMobile }) => {
+  test.skip(isMobile, "desktop only");
+  test.setTimeout(180_000);
+  await login(page, ADMIN);
+  await page.goto("/impostazioni/logo");
+  await hydrated(page);
+  await expect(page.getByText("Nessun logo caricato")).toBeVisible();
+
+  // an SVG is refused with the dedicated message
+  const file = page.getByTestId("logo-file");
+  await file.setInputFiles({ name: "logo.svg", mimeType: "image/svg+xml", buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>') });
+  await expect(page.getByRole("alert").filter({ hasText: "l'SVG non è supportato" })).toBeVisible();
+
+  await file.setInputFiles({ name: "mio-logo.png", mimeType: "image/png", buffer: makePng(300, 100) });
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Logo aggiornato" })).toBeVisible();
+  await expect(page.getByText("mio-logo.png")).toBeVisible();
+  await expect(page.getByText("300 × 100 px")).toBeVisible();
+  const src = await page.getByRole("img", { name: /^Logo / }).getAttribute("src");
+  expect(src).toMatch(/^\/brand\/logo\/[0-9a-f]{16}$/);
+  const res = await page.request.get(src!);
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toBe("image/png");
+
+  await page.getByRole("button", { name: "Rimuovi logo" }).click();
+  await expect(page.getByText("I documenti torneranno a mostrare il nome in testo")).toBeVisible();
+  await page.getByRole("button", { name: "Rimuovi", exact: true }).click();
+  await expect(page.getByText("Nessun logo caricato")).toBeVisible();
+  expect((await page.request.get(src!)).status()).toBe(404);
 });

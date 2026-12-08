@@ -1,6 +1,8 @@
 import { getDb } from "@/db/client";
 import { getSessionUser } from "@/lib/session";
 import { searchAll } from "@/server/search";
+import { canUseTickets } from "@/server/tickets/core";
+import { searchTickets } from "@/server/tickets/staff";
 
 /**
  * GET /api/search?q=…[&open=1] → SearchResult (⌘K; `open=1`: non-terminal jobs only). A route handler, not a server action: server
@@ -8,7 +10,13 @@ import { searchAll } from "@/server/search";
  */
 export async function GET(req: Request) {
   const headers = { "Cache-Control": "no-store" };
-  if (!(await getSessionUser())) return Response.json({ error: "Non autenticato" }, { status: 401, headers });
+  const user = await getSessionUser();
+  if (!user) return Response.json({ error: "Non autenticato" }, { status: 401, headers });
   const sp = new URL(req.url).searchParams;
-  return Response.json(searchAll(getDb(), sp.get("q") ?? "", { openOnly: sp.get("open") === "1" }), { headers });
+  const db = getDb();
+  const openOnly = sp.get("open") === "1";
+  const found = searchAll(db, sp.get("q") ?? "", { openOnly });
+  // support requests: only for who may use the support desk, never in the project picker
+  const tickets = !openOnly && canUseTickets(db, user) ? searchTickets(db, user, sp.get("q") ?? "").map((t) => ({ id: t.id, code: t.code, subject: t.subject, requester: t.requester })) : [];
+  return Response.json(tickets.length ? { ...found, tickets } : found, { headers });
 }

@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Posta — mockup</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Literata:opsz,wght@7..72,400;7..72,500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:oklch(1 0 0); --fg:oklch(0.145 0 0); --muted:oklch(0.97 0 0); --mfg:oklch(0.52 0 0);
+  --border:oklch(0.922 0 0); --card:oklch(1 0 0); --side:oklch(0.985 0 0);
+  --brand:oklch(0.52 0.095 195); --brand-fg:oklch(0.99 0 0); --brand-tint:oklch(0.52 0.095 195 / 7%);
+  --urgent:oklch(0.58 0.2 27); --important:oklch(0.72 0.15 70); --unread:oklch(0.55 0.19 258);
+  --s-indaco:oklch(0.55 0.15 270); --s-prugna:oklch(0.52 0.14 330); --s-rosa:oklch(0.6 0.16 10);
+  --s-ruggine:oklch(0.58 0.14 45); --s-ocra:oklch(0.68 0.13 85); --s-oliva:oklch(0.6 0.11 120);
+  --s-muschio:oklch(0.55 0.11 155); --s-mare:oklch(0.55 0.1 220); --s-ardesia:oklch(0.5 0.03 250); --s-terra:oklch(0.5 0.07 60);
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:oklch(0.145 0 0); --fg:oklch(0.985 0 0); --muted:oklch(0.269 0 0); --mfg:oklch(0.708 0 0);
+  --border:oklch(1 0 0 / 10%); --card:oklch(0.205 0 0); --side:oklch(0.205 0 0);
+  --brand:oklch(0.62 0.1 195); --brand-fg:oklch(0.145 0 0); --brand-tint:oklch(0.62 0.1 195 / 10%);
+  --urgent:oklch(0.68 0.18 27); --important:oklch(0.78 0.14 75); --unread:oklch(0.68 0.16 258);
+}}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.45 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.frame{display:grid;grid-template-columns:48px 248px 400px 1fr;height:1280px;overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--brand);outline-offset:2px;border-radius:4px}
+.tabnum{font-variant-numeric:tabular-nums}
+
+/* CRM sidebar (collapsed to icons) */
+.crm{background:var(--side);border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 0}
+.crm i{width:28px;height:28px;border-radius:7px;display:block;background:var(--muted)}
+.crm i.on{background:var(--fg);opacity:.85}
+
+/* stamp: perforated edge via mask (holes only in the padding ring) */
+.stamp{--c:var(--s-indaco);--r:1.5px;--g:4px;flex:none;box-sizing:border-box;display:inline-grid;place-items:center;width:28px;height:28px;padding:var(--r);
+  background:var(--c);color:#fff;font:600 11px/1 Geist;letter-spacing:.01em;
+  -webkit-mask:radial-gradient(var(--r) at var(--r) var(--r),#0000 97%,#000) calc(-1*var(--r)) calc(-1*var(--r))/var(--g) var(--g) round,linear-gradient(#000 0 0) content-box;
+          mask:radial-gradient(var(--r) at var(--r) var(--r),#0000 97%,#000) calc(-1*var(--r)) calc(-1*var(--r))/var(--g) var(--g) round,linear-gradient(#000 0 0) content-box}
+.stamp.sm{width:16px;height:16px;--r:1px;--g:3px;font-size:0}
+.stamp.md{width:21px;height:21px;--r:1.2px;--g:3.4px;font-size:8.5px}
+.stamp.dark-text{color:oklch(0.2 0 0)}
+
+/* rail */
+.rail{background:var(--side);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:auto;padding:12px 10px}
+.compose{display:flex;align-items:center;justify-content:center;gap:8px;height:38px;border-radius:9px;background:var(--fg);color:var(--bg);font-weight:500;margin-bottom:14px}
+.group{font-size:12px;color:var(--mfg);padding:10px 8px 4px}
+.item{display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border-radius:7px;color:var(--fg);font-size:13.5px}
+.item:hover{background:var(--muted)}
+.item.on{background:var(--muted);font-weight:500}
+.item .n{margin-left:auto;font-size:12px;color:var(--mfg)}
+.item.ai .n{color:var(--brand);font-weight:600}
+.item.ai{color:var(--brand)}
+.item svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;opacity:.8}
+.item.box{height:38px}
+.err{width:7px;height:7px;border-radius:50%;background:var(--urgent);margin-left:auto}
+.rail .foot{margin-top:auto;border-top:1px solid var(--border);padding-top:8px}
+
+/* list */
+.list{border-right:1px solid var(--border);display:flex;flex-direction:column;min-width:0}
+.lhead{padding:12px 14px 10px;border-bottom:1px solid var(--border)}
+.lhead h1{font-size:16px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:baseline;gap:8px}
+.lhead h1 small{font-size:12px;font-weight:400;color:var(--mfg)}
+.search{margin-top:10px;display:flex;align-items:center;gap:8px;height:34px;border:1px solid var(--border);border-radius:8px;padding:0 10px;color:var(--mfg);font-size:13px}
+.search kbd{margin-left:auto;font:11px Geist;border:1px solid var(--border);border-radius:4px;padding:0 5px}
+.rows{overflow:auto;flex:1}
+.row{position:relative;display:grid;grid-template-columns:15px 1fr auto;column-gap:10px;row-gap:1px;padding:10px 14px 10px 17px;border-bottom:1px solid var(--border);font-size:13px}
+.row::before{content:"";position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:0 2px 2px 0}
+.row.p3::before{background:var(--urgent)} .row.p2::before{background:var(--important)}
+.row.sel{background:var(--muted)}
+.row .from{font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.unread .from{font-weight:600}
+.row.unread .from::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--unread);margin-left:6px;vertical-align:middle}
+.row .time{font-size:12px;color:var(--mfg);text-align:right}
+.row .subj{grid-column:2/4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mfg)}
+.row .subj b{font-weight:500;color:var(--fg)}
+.row.unread .subj b{font-weight:600}
+.row .sum{grid-column:2/4;color:var(--brand);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .cat{font-size:11.5px;color:var(--mfg)}
+.ready{display:inline-flex;align-items:center;gap:5px;color:var(--brand);font-size:11.5px;font-weight:500}
+.ready::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--brand)}
+.row.low{opacity:.72}
+
+/* reader */
+.reader{display:grid;grid-template-columns:1fr 280px;min-width:0;overflow:hidden}
+.rmain{overflow:auto;min-width:0}
+.bar{position:sticky;top:0;z-index:2;display:flex;gap:2px;padding:8px 16px;border-bottom:1px solid var(--border);background:var(--bg)}
+.bar button{height:32px;padding:0 10px;white-space:nowrap;border-radius:7px;font-size:13px;color:var(--mfg)}
+.bar button:hover{background:var(--muted);color:var(--fg)}
+.bar .sep{width:1px;background:var(--border);margin:6px 6px}
+.paper{max-width:760px;padding:22px 32px 60px}
+.subject{font-size:21px;font-weight:600;letter-spacing:-.012em;line-height:1.25}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:14px;font-size:13px}
+.meta .to{white-space:nowrap}
+.av{width:34px;height:34px;border-radius:50%;background:var(--muted);display:grid;place-items:center;font-weight:600;font-size:12px}
+.meta .who b{font-weight:600}
+.meta .who span{color:var(--mfg)}
+.meta .to{display:flex;align-items:center;gap:6px;color:var(--mfg)}
+.meta time{margin-left:auto;color:var(--mfg);font-size:12.5px}
+
+.assist{margin-top:18px;border-left:2px solid var(--brand);background:var(--brand-tint);border-radius:0 10px 10px 0;padding:12px 16px}
+.assist .h{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--brand);font-weight:600}
+.assist .h .pri{display:inline-flex;align-items:center;gap:5px;color:var(--fg);font-weight:500}
+.assist .h .pri::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--important)}
+.assist .h .fix{margin-left:auto;font-weight:500;color:var(--mfg);font-size:12px}
+.assist p{margin-top:6px;font-size:14px}
+.assist ul{margin:6px 0 0 18px;font-size:13px;color:var(--fg)}
+.assist .why{margin-top:8px;font-size:12.5px;color:var(--mfg)}
+
+.letter{font-family:Literata,Georgia,serif;font-size:16px;line-height:1.65;max-width:68ch}
+.body{margin-top:22px}
+.body p+p{margin-top:.8em}
+.quoted{margin-top:16px;font:12.5px Geist;color:var(--mfg);display:flex;gap:8px;align-items:center}
+.quoted::before{content:"";width:22px;height:1px;background:var(--border)}
+.atts{display:flex;gap:8px;margin-top:18px}
+.att{display:flex;align-items:center;gap:8px;border:1px solid var(--border);border-radius:8px;padding:7px 10px;font-size:12.5px}
+.att i{width:22px;height:26px;border-radius:3px;background:oklch(0.62 0.17 25 / 15%);display:block;position:relative}
+.att i::after{content:"PDF";position:absolute;inset:auto 0 3px;font:700 7px Geist;text-align:center;color:var(--urgent)}
+.att small{color:var(--mfg)}
+
+/* draft */
+.draft{margin-top:30px;border:1px solid var(--border);border-radius:14px;background:var(--card);overflow:hidden}
+.dtop{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:12px 18px;border-bottom:1px solid var(--border);font-size:12.5px}
+.dtop .tag{color:var(--brand);font-weight:600}
+.dtop .m{color:var(--mfg)}
+.dtop .rev{margin-left:auto;display:flex;gap:4px}
+.dtop .rev button{height:26px;padding:0 9px;border:1px solid var(--border);border-radius:999px;font-size:12px;color:var(--mfg)}
+.fields{padding:4px 18px;font-size:13px;border-bottom:1px solid var(--border)}
+.fields div{display:flex;align-items:center;gap:10px;height:34px}
+.fields div+div{border-top:1px solid var(--border)}
+.fields label{width:56px;color:var(--mfg)}
+.verify{margin:14px 18px 0;border-radius:9px;background:oklch(0.72 0.15 70 / 12%);padding:10px 12px;font-size:13px}
+.verify b{font-weight:600}
+.verify label{display:flex;gap:8px;align-items:flex-start;margin-top:6px}
+.verify input{margin-top:3px;accent-color:var(--brand)}
+.dbody{padding:16px 18px 6px}
+.dbody p+p{margin-top:.8em}
+.sig{padding:4px 18px 18px;font:13px/1.5 Geist;color:var(--mfg);white-space:pre-line}
+.perf{position:relative;height:0;border-top:2px dashed var(--border);margin:0 14px}
+.perf::before,.perf::after{content:"";position:absolute;top:-9px;width:16px;height:16px;border-radius:50%;background:var(--bg);border:1px solid var(--border)}
+.perf::before{left:-23px}.perf::after{right:-23px}
+.strip{display:flex;align-items:center;gap:10px;padding:14px 18px;background:var(--brand-tint)}
+.approve{display:inline-flex;align-items:center;gap:10px;height:42px;padding:0 18px;border-radius:10px;background:var(--brand);color:var(--brand-fg);font-weight:600;font-size:14.5px}
+.approve kbd{font:500 11px Geist;opacity:.8;border:1px solid currentColor;border-radius:4px;padding:0 5px}
+.later{height:42px;width:34px;border-radius:10px;border:1px solid oklch(0.52 0.095 195 / 35%);color:var(--brand);margin-left:-6px}
+.ghost{height:36px;padding:0 12px;border-radius:8px;font-size:13px;color:var(--mfg)}
+.strip .right{margin-left:auto;display:flex;gap:4px}
+
+/* context column */
+.ctx{border-left:1px solid var(--border);overflow:auto;padding:16px;font-size:13px;background:var(--side)}
+.ctx h2{font-size:12.5px;font-weight:600;color:var(--mfg);margin:4px 0 10px}
+.cust{display:flex;gap:10px;align-items:center}
+.cust .av{background:oklch(0.55 0.19 258 / 15%);color:var(--unread)}
+.cust b{display:block;font-weight:600}
+.cust span{color:var(--mfg);font-size:12.5px}
+.kv{margin-top:16px;border-top:1px solid var(--border)}
+.kv div{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--border)}
+.kv span{color:var(--mfg)}
+.pill{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:11.5px;background:var(--muted)}
+.link{display:block;margin-top:14px;color:var(--fg);text-decoration:underline;text-underline-offset:3px;font-size:12.5px}
+
+/* section 2: desk */
+.desk{padding:28px 32px 48px;border-top:8px solid var(--muted)}
+.desk h2{font-size:22px;font-weight:600;letter-spacing:-.015em}
+.desk .sub{color:var(--mfg);margin-top:4px}
+.dgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:22px;margin-top:20px;max-width:1280px}
+.orig{border:1px solid var(--border);border-radius:14px;padding:16px 18px;font-size:13px}
+.orig .meta{margin-top:0}
+.orig .sn{margin-top:12px;color:var(--mfg);display:-webkit-box;-webkit-line-clamp:8;-webkit-box-orient:vertical;overflow:hidden}
+.stampmark{display:inline-grid;place-items:center;width:62px;height:62px;border-radius:50%;border:2px solid var(--brand);color:var(--brand);font:600 10px/1.15 Geist;text-align:center;transform:rotate(-8deg)}
+.countdown{display:flex;align-items:center;gap:12px;font-size:13.5px}
+.cbar{width:120px;height:4px;border-radius:2px;background:oklch(0.52 0.095 195 / 20%);overflow:hidden}
+.cbar i{display:block;height:100%;width:60%;background:var(--brand)}
+.note{font-size:12px;color:var(--mfg);margin:18px 0 0;max-width:80ch}
+</style>
+</head>
+<body>
+
+<!-- ============ 1. Posta: three panes ============ -->
+<div class="frame" aria-label="Schermata Posta">
+  <nav class="crm" aria-label="Menu CRM"><i></i><i class="on"></i><i></i><i></i><i></i><i></i></nav>
+
+  <aside class="rail" aria-label="Caselle e viste">
+    <button class="compose">Scrivi</button>
+    <div class="group">Viste</div>
+    <a class="item on"><svg viewBox="0 0 24 24"><path d="M3 7l9 6 9-6M3 7v10h18V7"/></svg>Tutte le caselle<span class="n tabnum">23</span></a>
+    <a class="item ai"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>Da approvare<span class="n tabnum">3</span></a>
+    <a class="item"><svg viewBox="0 0 24 24"><path d="M12 4v10M12 18v2"/></svg>Importanti<span class="n tabnum">5</span></a>
+    <a class="item"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3"/></svg>Da rispondere<span class="n tabnum">8</span></a>
+    <a class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>In attesa di risposta<span class="n tabnum">4</span></a>
+    <a class="item"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></svg>Newsletter<span class="n tabnum">61</span></a>
+    <a class="item"><svg viewBox="0 0 24 24"><path d="M12 3l8 4v5c0 5-4 8-8 9-4-1-8-4-8-9V7z"/></svg>Spam sospetto<span class="n tabnum">2</span></a>
+
+    <div class="group">Caselle</div>
+    <a class="item box"><span class="stamp" style="--c:var(--s-indaco)">Am</span>Amministrazione<span class="n tabnum">4</span></a>
+    <a class="item box"><span class="stamp" style="--c:var(--s-muschio)">Co</span>Commerciale<span class="n tabnum">7</span></a>
+    <a class="item box"><span class="stamp" style="--c:var(--s-rosa)">Su</span>Supporto<span class="n tabnum">6</span></a>
+    <a class="item box"><span class="stamp dark-text" style="--c:var(--s-ocra)">Dn</span>Domini e hosting<span class="n tabnum">3</span></a>
+    <a class="item box"><span class="stamp" style="--c:var(--s-prugna)">In</span>Info<span class="n tabnum">2</span></a>
+    <a class="item box"><span class="stamp" style="--c:var(--s-mare)">Fa</span>Fatture<span class="n tabnum">1</span></a>
+    <a class="item box" title="Password rifiutata dal server"><span class="stamp" style="--c:var(--s-ruggine)">Jo</span>Lavora con noi<span class="err" aria-label="Errore di sincronizzazione"></span></a>
+    <a class="item box"><span class="stamp" style="--c:var(--s-ardesia)">Pr</span>Privacy<span class="n tabnum"></span></a>
+
+    <div class="foot">
+      <a class="item"><svg viewBox="0 0 24 24"><path d="M4 6h16v12H4zM4 6l8 7 8-7"/></svg>Iscrizioni</a>
+      <a class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Impostazioni</a>
+    </div>
+  </aside>
+
+  <section class="list" aria-label="Elenco email">
+    <div class="lhead">
+      <h1>Tutte le caselle <small class="tabnum">23 non lette</small></h1>
+      <div class="search">Cerca in tutte le caselle<kbd>/</kbd></div>
+    </div>
+    <div class="rows" role="listbox" aria-label="Email">
+      <div class="row p2 unread sel" role="option" aria-selected="true">
+        <span class="stamp sm" style="--c:var(--s-muschio)" aria-label="Commerciale"></span>
+        <span class="from">Mario Rossi</span><span class="time tabnum">9:41</span>
+        <span></span><span class="subj"><b>Preventivo e-commerce arredamento</b> — Buongiorno, vorremmo vendere online la nostra…</span>
+        <span></span><span class="sum">Chiede un preventivo per un e-commerce di 300 prodotti, online entro marzo.</span>
+        <span></span><span style="grid-column:2/4;display:flex;gap:10px;margin-top:3px"><span class="ready">Bozza pronta</span><span class="cat">Cliente</span></span>
+      </div>
+      <div class="row p3 unread" role="option">
+        <span class="stamp sm" style="--c:var(--s-rosa)" aria-label="Supporto"></span>
+        <span class="from">Farmacia Centrale</span><span class="time tabnum">9:12</span>
+        <span></span><span class="subj"><b>Il sito non si apre</b> — Da stamattina il sito dà errore 500 e i clienti…</span>
+        <span></span><span class="sum">Sito in errore 500 da stamattina, ordini bloccati. Chiede intervento urgente.</span>
+      </div>
+      <div class="row unread" role="option">
+        <span class="stamp sm dark-text" style="--c:var(--s-ocra)" aria-label="Domini e hosting"></span>
+        <span class="from">Registro .it</span><span class="time tabnum">8:30</span>
+        <span></span><span class="subj"><b>Conferma variazione registrante</b> — La variazione per il dominio…</span>
+        <span></span><span class="sum">Conferma automatica del cambio registrante, nessuna azione richiesta.</span>
+      </div>
+      <div class="row" role="option">
+        <span class="stamp sm" style="--c:var(--s-indaco)" aria-label="Amministrazione"></span>
+        <span class="from">Studio Bianchi Commercialisti</span><span class="time tabnum">ieri</span>
+        <span></span><span class="subj"><b>F24 dicembre</b> — In allegato il modello F24 con scadenza 16/12…</span>
+        <span></span><span class="sum">Invia l'F24 da pagare entro il 16 dicembre.</span>
+      </div>
+      <div class="row low" role="option">
+        <span class="stamp sm" style="--c:var(--s-prugna)" aria-label="Info"></span>
+        <span class="from">Webinar Marketing Pro</span><span class="time tabnum">ieri</span>
+        <span></span><span class="subj"><b>Ultimi posti: masterclass SEO</b> — Non perdere l'occasione di…</span>
+        <span></span><span style="grid-column:2/4" class="cat">Newsletter · mai aperta nelle ultime 9</span>
+      </div>
+      <div class="row" role="option">
+        <span class="stamp sm" style="--c:var(--s-muschio)" aria-label="Commerciale"></span>
+        <span class="from">Giulia Verdi</span><span class="time tabnum">lun</span>
+        <span></span><span class="subj"><b>Re: Restyling logo</b> — Grazie per le proposte, la seconda ci piace…</span>
+        <span></span><span class="sum">Sceglie la proposta 2 del logo, chiede due varianti di colore.</span>
+      </div>
+      <div class="row low" role="option">
+        <span class="stamp sm" style="--c:var(--s-mare)" aria-label="Fatture"></span>
+        <span class="from">Hetzner Online</span><span class="time tabnum">3 dic</span>
+        <span></span><span class="subj"><b>Fattura disponibile</b> — La sua fattura di novembre è…</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="reader" aria-label="Email aperta">
+    <div class="rmain">
+      <div class="bar">
+        <button>Rispondi</button><button>Rispondi a tutti</button><button>Inoltra</button>
+        <span class="sep"></span><button>Archivia</button><button>Elimina</button><button>Sposta</button><button>Rimanda</button>
+        <span class="sep"></span><button>Altro</button>
+      </div>
+      <article class="paper">
+        <h2 class="subject">Preventivo e-commerce arredamento</h2>
+        <div class="meta">
+          <span class="av">MR</span>
+          <span class="who"><b>Mario Rossi</b> <span>mario@rossi-arredamenti.example</span></span>
+          <span class="to">→ <span class="stamp md" style="--c:var(--s-muschio)">Co</span>Commerciale</span>
+          <time>oggi 9:41</time>
+        </div>
+
+        <div class="assist" role="note" aria-label="Analisi dell'assistente">
+          <div class="h">Assistente <span class="pri">Importante</span><span class="m" style="color:var(--mfg);font-weight:400">· Cliente · da rispondere</span><button class="fix">Correggi</button></div>
+          <p>Chiede un preventivo per un e-commerce di circa 300 prodotti con pagamenti online, da pubblicare entro marzo.</p>
+          <ul><li>Catalogo già pronto in Excel</li><li>Vuole collegare il gestionale di magazzino</li><li>Scadenza indicata: fine marzo</li></ul>
+          <p class="why">Perché importante: cliente con 2 progetti chiusi, richiesta di nuovo lavoro con scadenza.</p>
+        </div>
+
+        <div class="body letter">
+          <p>Buongiorno,</p>
+          <p>dopo il sito vetrina che ci avete fatto l'anno scorso vorremmo vendere online. Abbiamo circa 300 prodotti, il catalogo è già pronto in Excel, e ci piacerebbe che il negozio fosse collegato al nostro gestionale di magazzino.</p>
+          <p>Riuscireste a mandarci un preventivo? Vorremmo essere online entro fine marzo.</p>
+          <p>Cordiali saluti,<br>Mario Rossi</p>
+        </div>
+        <div class="atts"><span class="att"><i></i><span>catalogo-2026.xlsx<br><small>184 KB</small></span></span></div>
+
+        <section class="draft" aria-label="Bozza dell'assistente">
+          <div class="dtop">
+            <span class="tag">Bozza dell'assistente</span><span class="m">Gemini 4 Hydrogen · KB 4 documenti · skill Preventivi</span>
+            <span class="rev"><button>Più breve</button><button>Più formale</button><button>Riscrivi…</button></span>
+          </div>
+          <div class="fields">
+            <div><label>Da</label><span class="stamp md" style="--c:var(--s-muschio)">Co</span> inKarma Commerciale</div>
+            <div><label>A</label>Mario Rossi &lt;mario@rossi-arredamenti.example&gt;</div>
+            <div><label>Oggetto</label>Re: Preventivo e-commerce arredamento</div>
+          </div>
+          <div class="verify">
+            <b>Da verificare prima di inviare</b>
+            <label><input type="checkbox"> La data della call (giovedì 11 alle 10:00) è libera in calendario</label>
+            <label><input type="checkbox" checked> L'integrazione col gestionale si stima dopo l'analisi, nessun prezzo indicato</label>
+          </div>
+          <div class="dbody letter">
+            <p>Gentile sig. Rossi,</p>
+            <p>grazie per averci scritto: ci fa piacere ritrovarvi. Un e-commerce da circa 300 prodotti con catalogo già pronto è un ottimo punto di partenza, e la scadenza di fine marzo è realistica se partiamo entro gennaio.</p>
+            <p>Per il preventivo ci serve capire come funziona il vostro gestionale di magazzino: le propongo una chiamata di mezz'ora giovedì 11 alle 10:00. Se l'orario non va bene, mi indichi lei quando preferisce.</p>
+            <p>Intanto, se può, ci giri il file Excel del catalogo.</p>
+          </div>
+          <div class="sig">Elena — inKarma Web Agency
+commerciale@example.com</div>
+          <div class="perf" aria-hidden="true"></div>
+          <div class="strip">
+            <button class="approve">Approva e invia <kbd>Ctrl ↵</kbd></button><button class="later" aria-label="Invia più tardi">▾</button>
+            <span class="right"><button class="ghost">Salva bozza</button><button class="ghost">Scarta</button></span>
+          </div>
+        </section>
+      </article>
+    </div>
+    <aside class="ctx" aria-label="Contesto cliente">
+      <h2>Cliente nel CRM</h2>
+      <div class="cust"><span class="av">RA</span><span><b>Rossi Arredamenti srl</b><span>Cliente dal 2025</span></span></div>
+      <div class="kv">
+        <div><span>Progetti</span><b>2 chiusi</b></div>
+        <div><span>Ultimo</span><span class="pill">Sito vetrina · Online</span></div>
+        <div><span>Dominio</span>rossi-arredamenti.example</div>
+        <div><span>Rinnovo hosting</span>14 feb 2027</div>
+      </div>
+      <a class="link">Apri la scheda cliente</a>
+      <a class="link">Nuovo progetto da questa email</a>
+      <h2 style="margin-top:22px">Email recenti con Mario</h2>
+      <div class="kv" style="margin-top:0">
+        <div><span>Re: Pubblicazione sito</span><span>apr</span></div>
+        <div><span>Foto del negozio</span><span>mar</span></div>
+      </div>
+    </aside>
+  </section>
+</div>
+
+<!-- ============ 2. Da approvare: the desk ============ -->
+<section class="desk" aria-label="Scrivania Da approvare">
+  <h2>3 bozze da approvare</h2>
+  <p class="sub">1 di 3 · j / k per scorrere · Ctrl ↵ per approvare e inviare</p>
+  <div class="dgrid">
+    <div class="orig">
+      <div class="meta"><span class="av">FC</span><span class="who"><b>Farmacia Centrale</b> <span>· 9:12</span></span><span class="to">→ <span class="stamp md" style="--c:var(--s-rosa)">Su</span>Supporto</span></div>
+      <div class="assist" style="margin-top:12px"><div class="h">Assistente <span class="pri" style="--important:var(--urgent)">Urgente</span></div><p>Sito in errore 500 da stamattina, ordini bloccati.</p></div>
+      <p class="sn">Buongiorno, da stamattina il sito dà errore 500 e i clienti non riescono a ordinare. Abbiamo provato da più computer. Potete guardare subito? Grazie, Laura</p>
+    </div>
+    <div class="draft" style="margin-top:0">
+      <div class="dtop"><span class="tag">Bozza dell'assistente</span><span class="m">skill Supporto tecnico</span></div>
+      <div class="dbody letter"><p>Gentile Laura,</p><p>abbiamo ricevuto la segnalazione e stiamo già controllando il server del sito. Le scriviamo entro un'ora con l'esito, e la chiamiamo prima se serve un suo intervento.</p></div>
+      <div class="perf" aria-hidden="true"></div>
+      <div class="strip">
+        <span class="stampmark">INVIATA<br>10:42</span>
+        <span class="countdown">Invio tra 6 s <span class="cbar"><i></i></span> <button class="ghost" style="color:var(--fg);font-weight:500">Annulla</button></span>
+      </div>
+    </div>
+  </div>
+  <p class="note">Stato dopo «Approva e invia»: il timbro con l'ora e il conto alla rovescia di annullamento. È l'unico movimento della schermata.</p>
+</section>
+</body>
+</html>

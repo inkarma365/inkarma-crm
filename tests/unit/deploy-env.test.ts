@@ -23,6 +23,9 @@ const good = {
   SMTP_HOST: "smtp.example.it",
   MAIL_FROM: "CRM <crm@example.it>",
   GOOGLE_PLACES_API_KEY: "places-key",
+  GOOGLE_CALENDAR_CLIENT_ID: "id.apps.googleusercontent.com",
+  GOOGLE_CALENDAR_CLIENT_SECRET: "gcal-secret",
+  OPENROUTER_API_KEY: "openrouter-key",
 };
 const opts = { appDir, envMode: 0o100600, platform: "linux" as const };
 
@@ -38,6 +41,30 @@ describe("deployEnvReport", () => {
 
   it("knows every Places variable", () => {
     for (const k of ["PLACES_TRANSPORT", "GOOGLE_PLACES_API_KEY"]) {
+      expect(DEPLOY_ENV_KEYS).toContain(k);
+    }
+  });
+
+  it("Google Calendar: warns when both variables are missing, refuses only one of them, knows both keys", () => {
+    const noGoogle = { ...good, GOOGLE_CALENDAR_CLIENT_ID: "", GOOGLE_CALENDAR_CLIENT_SECRET: "" };
+    const r = deployEnvReport(noGoogle, opts);
+    expect(r.errors).toEqual([]);
+    expect(r.warnings.join()).toMatch(/sincronizzazione con Google Calendar disattivata/);
+    expect(deployEnvReport({ ...good, GOOGLE_CALENDAR_CLIENT_SECRET: "" }, opts).errors.join()).toMatch(/CLIENT_SECRET manca/);
+    expect(deployEnvReport({ ...good, GOOGLE_CALENDAR_CLIENT_ID: " " }, opts).errors.join()).toMatch(/CLIENT_ID manca/);
+    // the message never carries the value
+    expect(JSON.stringify(deployEnvReport({ ...good, GOOGLE_CALENDAR_CLIENT_ID: "" }, opts))).not.toContain("gcal-secret");
+    for (const k of ["GOOGLE_CALENDAR_CLIENT_ID", "GOOGLE_CALENDAR_CLIENT_SECRET"]) expect(DEPLOY_ENV_KEYS).toContain(k);
+  });
+
+  it("mail assistant: warns without the OpenRouter key, refuses the fake transports, knows the keys", () => {
+    const r = deployEnvReport({ ...good, OPENROUTER_API_KEY: "" }, opts);
+    expect(r.errors).toEqual([]);
+    expect(r.warnings.join()).toMatch(/assistente AI della posta spento/);
+    for (const k of ["OPENROUTER_TRANSPORT", "MAIL_IMAP_TRANSPORT"]) {
+      expect(deployEnvReport({ ...good, [k]: "fake" }, opts).errors.join()).toContain(`${k}=fake`);
+    }
+    for (const k of ["OPENROUTER_API_KEY", "OPENROUTER_TRANSPORT", "MAIL_IMAP_TRANSPORT", "MAIL_SYNC"]) {
       expect(DEPLOY_ENV_KEYS).toContain(k);
     }
   });
@@ -84,6 +111,12 @@ describe("deployEnvReport", () => {
     const r = deployEnvReport({ ...good, PLACES_TRANSPORT: "fake" }, opts);
     expect(r.errors.join()).toMatch(/PLACES_TRANSPORT=fake/);
     expect(deployEnvReport({ ...good, PLACES_TRANSPORT: "" }, opts).errors).toEqual([]);
+  });
+
+  it("refuses the fake ticket DNS check (error, not warning)", () => {
+    const r = deployEnvReport({ ...good, TICKET_DNS: "fake" }, opts);
+    expect(r.errors.join()).toMatch(/TICKET_DNS=fake/);
+    expect(deployEnvReport({ ...good, TICKET_DNS: "" }, opts).errors).toEqual([]);
   });
 
   it("warns, without failing, when push or email will be off", () => {

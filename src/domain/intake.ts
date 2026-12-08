@@ -1,5 +1,4 @@
 import { addressPartsSchema, type AddressParts } from "./address";
-import { isProjectType, type Workspace } from "./catalog";
 import { projectHref } from "./paths";
 import { isDateKey } from "./rome-time";
 
@@ -25,7 +24,12 @@ export const MSG = {
   customer: "Seleziona o crea un cliente",
   title: "Scrivi il nome del progetto",
   titleLong: `Il nome del progetto può avere al massimo ${TITLE_MAX} caratteri`,
-  projectType: "Scegli il tipo di progetto",
+  categories: "Scegli almeno una categoria",
+  categoryInvalid: "Categoria non valida",
+  categoryArchived: "Questa categoria è archiviata: non si può assegnare a un progetto",
+  serviceInvalid: "Servizio non valido",
+  serviceCategory: "Il servizio non appartiene alle categorie scelte",
+  serviceArchived: "Questo servizio è archiviato: non si può assegnare a un progetto",
   description: `Descrivi il brief (almeno ${DESCRIPTION_MIN} caratteri)`,
   deadline: "Data di consegna non valida",
   domainOtherCustomer: "Il dominio non appartiene a questo cliente",
@@ -55,11 +59,12 @@ export type DomainOption = { id: string; name: string };
 export type IntakeDraft = {
   /** Client id of this intake (uuid), sent with the submit so a retried save never creates a second project. */
   intakeId: string;
-  workspace: Workspace;
   customer: CustomerOption | null;
   title: string;
-  /** Project type key (`PROJECT_TYPES[workspace]`); "" until chosen. */
-  projectType: string;
+  /** Chosen categories (ids); at least one is required. */
+  categoryIds: string[];
+  /** Chosen services (ids), each of a chosen category; optional. */
+  serviceIds: string[];
   /** The brief. */
   description: string;
   urgency: Urgency;
@@ -86,15 +91,14 @@ export function newIntakeId(): string {
 }
 
 export function emptyDraft(
-  workspace: Workspace,
-  prefill: Partial<Pick<IntakeDraft, "customer" | "linkedJob" | "projectType" | "domain">> = {},
+  prefill: Partial<Pick<IntakeDraft, "customer" | "linkedJob" | "categoryIds" | "serviceIds" | "domain">> = {},
 ): IntakeDraft {
   return {
     intakeId: newIntakeId(),
-    workspace,
     customer: prefill.customer ?? null,
     title: "",
-    projectType: prefill.projectType ?? "",
+    categoryIds: prefill.categoryIds ?? [],
+    serviceIds: prefill.serviceIds ?? [],
     description: "",
     urgency: "standard",
     deadline: "",
@@ -111,16 +115,16 @@ export function isDeadline(v: unknown): v is string {
 
 /** Nothing worth keeping (used to skip saving / offering a draft). */
 export function isDraftEmpty(d: IntakeDraft): boolean {
-  return !d.customer && !d.projectType && !d.title.trim() && !d.description.trim() && !d.deadline && !d.domain && !d.linkedJob && d.assigneeIds.length === 0;
+  return !d.customer && d.categoryIds.length === 0 && d.serviceIds.length === 0 && !d.title.trim() && !d.description.trim() && !d.deadline && !d.domain && !d.linkedJob && d.assigneeIds.length === 0;
 }
 
-/** Version 2: the repair-shop drafts (v1: devices, serials, symptoms…) are discarded, not migrated. */
-export const DRAFT_VERSION = 2;
+/** Version 3: categories and services (v2 had a work line and a project type) — older drafts are discarded, not migrated. */
+export const DRAFT_VERSION = 3;
 const DRAFT_PREFIX = "intake-draft-";
-/** Per work line and per user, so drafts never leak between operators sharing a browser. */
-export const draftKey = (ws: Workspace, userId: string) => `${DRAFT_PREFIX}${ws}:${userId}`;
+/** Per user, so drafts never leak between operators sharing a browser. */
+export const draftKey = (userId: string) => `${DRAFT_PREFIX}${userId}`;
 
-/** Removes every intake draft (all work lines, all users); called at sign-out. */
+/** Removes every intake draft (all users); called at sign-out. */
 export function clearIntakeDrafts(storage: Pick<Storage, "length" | "key" | "removeItem">): void {
   const keys: string[] = [];
   for (let i = 0; i < storage.length; i++) {
@@ -153,8 +157,8 @@ function draftAddress(v: unknown): AddressParts | null {
 }
 const str = (v: unknown) => (isStr(v) ? v : "");
 
-/** Parses a stored draft; null when missing, corrupt, of another version or for another work line. */
-export function parseDraft(raw: string | null, ws: Workspace): StoredDraft | null {
+/** Parses a stored draft; null when missing, corrupt or of another version. */
+export function parseDraft(raw: string | null): StoredDraft | null {
   if (!raw) return null;
   let data: unknown;
   try {
@@ -169,8 +173,8 @@ export function parseDraft(raw: string | null, ws: Workspace): StoredDraft | nul
     draft?: Record<string, unknown>;
     ignoredOnce?: unknown;
   };
-  if (v !== DRAFT_VERSION || !draft || typeof draft !== "object" || draft.workspace !== ws) return null;
-  const base = emptyDraft(ws);
+  if (v !== DRAFT_VERSION || !draft || typeof draft !== "object") return null;
+  const base = emptyDraft();
   const c = draft.customer as Record<string, unknown> | null | undefined;
   const lj = draft.linkedJob as Record<string, unknown> | null | undefined;
   const dm = draft.domain as Record<string, unknown> | null | undefined;
@@ -191,7 +195,8 @@ export function parseDraft(raw: string | null, ws: Workspace): StoredDraft | nul
           }
         : null,
     title: str(draft.title),
-    projectType: isStr(draft.projectType) && isProjectType(ws, draft.projectType) ? draft.projectType : "",
+    categoryIds: Array.isArray(draft.categoryIds) ? [...new Set(draft.categoryIds.filter(isStr))] : [],
+    serviceIds: Array.isArray(draft.serviceIds) ? [...new Set(draft.serviceIds.filter(isStr))] : [],
     description: str(draft.description),
     urgency: URGENCY_OPTIONS.some((u) => u.key === draft.urgency) ? (draft.urgency as Urgency) : "standard",
     deadline: isDeadline(draft.deadline) ? draft.deadline : "",
@@ -210,7 +215,7 @@ export function validateDraft(d: IntakeDraft): FieldErrors {
   const title = d.title.trim();
   if (!title) e.title = MSG.title;
   else if (title.length > TITLE_MAX) e.title = MSG.titleLong;
-  if (!d.projectType || !isProjectType(d.workspace, d.projectType)) e.projectType = MSG.projectType;
+  if (d.categoryIds.length === 0) e.categoryIds = MSG.categories;
   if (d.description.trim().length < DESCRIPTION_MIN) e.description = MSG.description;
   if (d.deadline && !isDeadline(d.deadline)) e.deadline = MSG.deadline;
   return e;
@@ -218,10 +223,10 @@ export function validateDraft(d: IntakeDraft): FieldErrors {
 
 /** Shape accepted by the server's `intakeInput` (structurally `IntakeInput`). */
 export type IntakePayload = {
-  workspace: Workspace;
   customerId: string;
   title: string;
-  projectType: string;
+  categoryIds: string[];
+  serviceIds?: string[];
   description: string;
   urgency: Urgency;
   deadline?: string;
@@ -233,10 +238,10 @@ export type IntakePayload = {
 /** Payload for `createJobAction`. */
 export function draftToPayload(d: IntakeDraft): IntakePayload {
   return {
-    workspace: d.workspace,
     customerId: d.customer?.id ?? "",
     title: d.title.trim(),
-    projectType: d.projectType,
+    categoryIds: d.categoryIds,
+    ...(d.serviceIds.length ? { serviceIds: d.serviceIds } : {}),
     description: d.description.trim(),
     urgency: d.urgency,
     ...(d.deadline ? { deadline: d.deadline } : {}),

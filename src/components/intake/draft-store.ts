@@ -1,10 +1,9 @@
-import type { Workspace } from "@/domain/catalog";
 import { isDraftEmpty, parseDraft, serializeDraft, type IntakeDraft, type StoredDraft } from "@/domain/intake";
 
 /**
  * Intake drafts in localStorage, without ever losing work in either direction.
  *
- * - `key` (`intake-draft-<ws>:<userId>`) holds the draft being worked on.
+ * - `key` (`intake-draft-<userId>`) holds the draft being worked on.
  * - When the form opens with a draft already stored, that draft is offered ("Riprendi bozza").
  *   While the offer is on screen the new work is autosaved to `key:new`, so neither draft
  *   overwrites the other and a reload or an evicted PWA loses nothing.
@@ -18,8 +17,8 @@ export type DraftStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export const newWorkKey = (key: string) => `${key}:new`;
 
-function readNonEmpty(s: DraftStorage, key: string, ws: Workspace): StoredDraft | null {
-  const d = parseDraft(s.getItem(key), ws);
+function readNonEmpty(s: DraftStorage, key: string): StoredDraft | null {
+  const d = parseDraft(s.getItem(key));
   return d && !isDraftEmpty(d.draft) ? d : null;
 }
 
@@ -27,9 +26,9 @@ function readNonEmpty(s: DraftStorage, key: string, ws: Workspace): StoredDraft 
  * On opening the form: the stored draft to offer, and the work typed while it was on offer last
  * time (restored into the form). A lone `key:new` (its old draft gone) becomes the stored draft.
  */
-export function openDrafts(s: DraftStorage, key: string, ws: Workspace): { offer: StoredDraft | null; work: IntakeDraft | null } {
-  const old = readNonEmpty(s, key, ws);
-  const work = readNonEmpty(s, newWorkKey(key), ws);
+export function openDrafts(s: DraftStorage, key: string): { offer: StoredDraft | null; work: IntakeDraft | null } {
+  const old = readNonEmpty(s, key);
+  const work = readNonEmpty(s, newWorkKey(key));
   if (!old && work) {
     s.setItem(key, s.getItem(newWorkKey(key))!);
     s.removeItem(newWorkKey(key));

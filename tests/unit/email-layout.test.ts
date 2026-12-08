@@ -125,3 +125,33 @@ describe("renderEmail", () => {
     expect(html).toContain(BRAND_COLOR);
   });
 });
+
+describe("renderEmail with a logo", () => {
+  const withLogo: Brand = { ...brand, logo: { cid: "logo@crm", mime: "image/png", bytes: Buffer.from("png"), width: 600, height: 150 } };
+
+  it("shows the inline logo in a white header over a thin brand line, sized from the proportions", () => {
+    const { html, text } = renderEmail({ body: "Ciao" }, withLogo);
+    expect(html).toContain('<img src="cid:logo@crm" alt="inKarma" height="40" width="160"');
+    expect(html).toContain(`bgcolor="${BRAND_COLOR}" height="3"`);
+    // the name band is gone, the text alternative is unchanged
+    expect(html).not.toContain("font-size:20px;font-weight:bold");
+    expect(text).toBe(renderEmail({ body: "Ciao" }, brand).text);
+  });
+
+  it("points the image at a public URL for the settings preview", () => {
+    const { html } = renderEmail({ body: "x" }, withLogo, { logoSrc: "https://crm.example.it/brand/logo/abc" });
+    expect(html).toContain('src="https://crm.example.it/brand/logo/abc"');
+    expect(html).not.toContain("cid:");
+  });
+
+  it("falls back to the text band for an unsafe logo source, and without a logo", () => {
+    expect(renderEmail({ body: "x" }, withLogo, { logoSrc: "javascript:alert(1)" }).html).not.toContain("<img");
+    const plain = renderEmail({ body: "x" }, brand).html;
+    expect(plain).not.toContain("<img");
+    expect(plain).toContain("font-size:20px;font-weight:bold");
+  });
+
+  it("escapes the company name in alt", () => {
+    expect(renderEmail({ body: "x" }, { ...withLogo, name: 'A"><b>' }).html).toContain('alt="A&quot;&gt;&lt;b&gt;"');
+  });
+});

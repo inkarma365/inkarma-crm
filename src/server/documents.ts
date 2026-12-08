@@ -2,11 +2,13 @@ import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { customer, domainName, job, user, type JobSignature } from "@/db/schema";
 import { deadlineLabel } from "@/domain/calendar";
-import { projectTypeLabel, WORKSPACES, type Workspace } from "@/domain/catalog";
+import { categoriesText } from "@/domain/categories";
 import { cleanText } from "@/domain/documents";
 import { URGENCY_OPTIONS } from "@/domain/intake";
 import { projectHref } from "@/domain/paths";
 import { printable } from "@/pdf/glyphs";
+import { getBrandLogo } from "@/server/brand-logo";
+import { loadJobCatalog } from "@/server/categories";
 import { currentConditions } from "@/server/conditions";
 import { getSettings, type Settings } from "@/server/settings";
 
@@ -17,14 +19,15 @@ import { getSettings, type Settings } from "@/server/settings";
  */
 export type ProjectSheetData = {
   company: Settings["company"];
+  /** The uploaded logo (Impostazioni › Logo), or null/absent: the company name is printed instead. */
+  logo?: { dataUrl: string; width: number; height: number } | null;
   job: {
     id: string;
     code: string;
-    workspace: Workspace;
-    /** Work line label ("Siti ed e-commerce"). */
-    workspaceLabel: string;
-    /** Project type label ("Sito vetrina"). */
-    typeLabel: string;
+    /** Category labels, comma separated ("Siti web, Marketing"). */
+    categoriesLabel: string;
+    /** Service labels, comma separated ("E-commerce, SEO"); "" when none. */
+    servicesLabel: string;
     title: string;
     createdAt: Date;
     /** Label: Normale / Alta / Urgente. */
@@ -59,7 +62,7 @@ export type ProjectSheetData = {
     response: { decision: "approvato" | "rifiutato"; at: Date } | null;
   } | null;
   /**
-   * The line's conditions with {{ragioneSociale}} filled in: the text the customer signed
+   * The conditions with {{ragioneSociale}} filled in: the text the customer signed
    * (signature.conditionsSnapshot) when the project is signed, otherwise the current settings.
    */
   conditions: string;
@@ -73,7 +76,7 @@ export type ProjectSheetData = {
  * Every printed string goes through here: `cleanText` (NFC, tabs, controls, bidi/zero-width
  * characters, whitespace) then `printable` (graphemes the embedded font lacks → "?").
  */
-function txt(s: string | null | undefined, multiline = false): string | null {
+export function txt(s: string | null | undefined, multiline = false): string | null {
   return printable(cleanText(s, multiline));
 }
 
@@ -86,9 +89,7 @@ export function loadProjectSheetData(db: Db, jobId: string, baseUrl: string, opt
     .select({
       id: job.id,
       code: job.code,
-      workspace: job.workspace,
       title: job.title,
-      category: job.category,
       createdAt: job.createdAt,
       urgency: job.urgency,
       description: job.description,
@@ -121,7 +122,7 @@ export function loadProjectSheetData(db: Db, jobId: string, baseUrl: string, opt
 
   const createdBy = db.select({ name: user.name }).from(user).where(eq(user.id, row.createdById)).get()?.name ?? null;
   const settings = getSettings(db);
-  const ws = row.workspace;
+  const catalog = loadJobCatalog(db, jobId);
   const label = (opts: { key: string; label: string }[], k: string) => opts.find((o) => o.key === k)?.label ?? k;
 
   const company = Object.fromEntries(
@@ -130,16 +131,17 @@ export function loadProjectSheetData(db: Db, jobId: string, baseUrl: string, opt
   const signed = opts.unsigned ? null : row.signature;
   const signature = signed ? { ...signed, name: txt(signed.name) ?? "" } : null;
   // a signed sheet reproduces what was signed, whatever the settings say today
-  const conditionsText = signed?.conditionsSnapshot?.text ?? currentConditions(settings, ws).text;
+  const conditionsText = signed?.conditionsSnapshot?.text ?? currentConditions(settings).text;
 
+  const logo = getBrandLogo(db);
   return {
     company,
+    logo: logo ? { dataUrl: logo.dataUrl, width: logo.width, height: logo.height } : null,
     job: {
       id: row.id,
       code: row.code,
-      workspace: ws,
-      workspaceLabel: WORKSPACES[ws].label,
-      typeLabel: txt(row.category ? projectTypeLabel(ws, row.category) : null) ?? "",
+      categoriesLabel: txt(categoriesText(catalog.categories)) ?? "",
+      servicesLabel: txt(categoriesText(catalog.services)) ?? "",
       title: txt(row.title) ?? "",
       createdAt: row.createdAt,
       urgency: label(URGENCY_OPTIONS, row.urgency),

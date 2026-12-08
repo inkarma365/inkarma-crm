@@ -4,7 +4,7 @@ import path from "node:path";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { attachment, customer, job, jobAssignee, note, user, type JobSignature, type SignatureMode } from "@/db/schema";
-import { projectTypeLabel, WORKSPACES, type Workspace } from "@/domain/catalog";
+import { categoriesText } from "@/domain/categories";
 import { receiptFilename, SIGN_LINK_CLOSED } from "@/domain/documents";
 import { projectHref } from "@/domain/paths";
 import { cleanPersonName, NAME_ERROR, personNameError } from "@/domain/person-name";
@@ -13,9 +13,10 @@ import { isTerminal } from "@/domain/status";
 import { formatDate, formatWhen } from "@/lib/format";
 import { renderReceipt } from "@/pdf/receipt";
 import { saveAttachment, uploadsDir, type Attachment } from "@/server/attachments";
+import { loadJobCatalog } from "@/server/categories";
 import { CONDITIONS_CHANGED, currentConditions, snapshotConditions } from "@/server/conditions";
 import { requirePublicBaseUrl, type Deps } from "@/server/deps";
-import { brandFromSettings } from "@/server/email/brand";
+import { brandWithLogo } from "@/server/email/brand";
 import { signLinkEmail } from "@/server/email/content";
 import { sendCustomerEmail } from "@/server/email/send";
 import { UserError } from "@/server/errors";
@@ -152,7 +153,7 @@ function writeSignature(tx: Tx, current: Job, sig: JobSignature, o: { replace: b
       .run();
   }
   if (current.signToken) sig.linkHash = signLinkHash(current.signToken);
-  sig.conditionsSnapshot = snapshotConditions(getSettings(tx), current.workspace, o.now);
+  sig.conditionsSnapshot = snapshotConditions(getSettings(tx), o.now);
   tx.update(customer)
     .set({ privacyAcceptedAt: new Date(sig.signedAt) })
     .where(and(eq(customer.id, current.customerId), isNull(customer.privacyAcceptedAt)))
@@ -351,7 +352,7 @@ export async function createSignLink(
       await sendCustomerEmail(deps, {
         to: email,
         ...signLinkEmail(vars, url, until),
-        brand: brandFromSettings(getSettings(db)),
+        brand: brandWithLogo(db, getSettings(db)),
         attachments: [{ filename: receiptFilename(vars.codice), content: pdf }],
       });
       emailedTo = email;
@@ -456,7 +457,7 @@ export function signByToken(db: Db, input: SignByTokenInput, deps: Deps): SignBy
     if (state.kind !== "active") return { kind: state.kind };
     const current = state.job;
     // the customer signs exactly the text the page showed (snapshotted by writeSignature)
-    if (input.conditionsHash !== undefined && input.conditionsHash !== currentConditions(getSettings(tx), current.workspace).hash) {
+    if (input.conditionsHash !== undefined && input.conditionsHash !== currentConditions(getSettings(tx)).hash) {
       throw new UserError(CONDITIONS_CHANGED);
     }
     const a = track(
@@ -499,10 +500,10 @@ export function signByToken(db: Db, input: SignByTokenInput, deps: Deps): SignBy
 // ---------------------------------------------------------------------------------------------
 
 type SignPageCompany = Pick<Settings["company"], "name" | "legalName" | "vat" | "address" | "phone" | "email" | "website">;
-type SignPageBase = { code: string; workspace: Workspace; workspaceLabel: string; company: SignPageCompany };
+type SignPageBase = { code: string; categoriesLabel: string; company: SignPageCompany };
 /**
- * What `/firma/<token>` may show (global constraint for public pages): code, work line, project
- * title and type, dates, the line's conditions and the company data. Never notes, the brief,
+ * What `/firma/<token>` may show (global constraint for public pages): code, categories, project
+ * title and services, dates, the conditions and the company data. Never notes, the brief,
  * customer contacts or operator names.
  */
 export type SignPage =
@@ -515,9 +516,9 @@ export type SignPage =
       expiresAt: Date;
       /** Project name. */
       title: string;
-      /** Project type label ("Sito vetrina"), "" when none. */
-      typeLabel: string;
-      /** The line's conditions with {{ragioneSociale}} filled in. */
+      /** Service labels, comma separated ("E-commerce"), "" when none. */
+      servicesLabel: string;
+      /** The conditions with {{ragioneSociale}} filled in. */
       conditions: string;
       /** sha256 of `conditions`: sent back by the form, so the customer signs exactly this text. */
       conditionsHash: string;
@@ -535,21 +536,21 @@ export function loadSignPage(db: Db, token: string, now: Date = new Date()): Sig
     email: c.email,
     website: c.website,
   };
-  const base = (j: Job): SignPageBase => ({ code: j.code, workspace: j.workspace, workspaceLabel: WORKSPACES[j.workspace].label, company });
+  const base = (j: Job): SignPageBase => ({ code: j.code, categoriesLabel: categoriesText(loadJobCatalog(db, j.id).categories), company });
 
   const t = resolveToken(db, token, now);
   if (t.kind === "not_found") return { state: "not_found", company };
   if (t.kind === "used") return { ...base(t.job), state: "used", signedAt: t.signedAt };
   if (t.kind === "expired") return { ...base(t.job), state: "expired", expiredAt: t.expiredAt };
   const j = t.job;
-  const cond = currentConditions(settings, j.workspace);
+  const cond = currentConditions(settings);
   return {
     ...base(j),
     state: "active",
     createdAt: j.createdAt,
     expiresAt: j.signTokenExpiresAt!,
     title: j.title,
-    typeLabel: j.category ? projectTypeLabel(j.workspace, j.category) : "",
+    servicesLabel: categoriesText(loadJobCatalog(db, j.id).services),
     conditions: cond.text,
     conditionsHash: cond.hash,
   };

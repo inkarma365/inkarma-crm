@@ -157,7 +157,7 @@ export function WeekView({
                   onClick={() => onOpen(b.item)}
                   className={cn(
                     "group absolute z-10 isolate overflow-hidden rounded-sm border-l-[3px] bg-card px-1 py-0.5 text-left text-[10px] leading-tight shadow-xs outline-none focus-visible:ring-2 focus-visible:ring-ring md:px-1.5 md:text-xs",
-                    EVENT_BAR[toneOf(b.item.workspace)],
+                    EVENT_BAR[toneOf(b.item.categories)],
                   )}
                   style={{
                     top,
@@ -166,7 +166,7 @@ export function WeekView({
                     width: `calc(${100 / b.lanes}% - 2px)`,
                   }}
                 >
-                  <span className={cn("absolute inset-0 -z-10 transition-colors", EVENT_TINT[toneOf(b.item.workspace)])} aria-hidden />
+                  <span className={cn("absolute inset-0 -z-10 transition-colors", EVENT_TINT[toneOf(b.item.categories)])} aria-hidden />
                   <span className="block truncate font-medium">{b.item.title}</span>
                   <span className="sr-only">, </span>
                   {/* the time: on screen in tall blocks from md up, otherwise for screen readers only */}

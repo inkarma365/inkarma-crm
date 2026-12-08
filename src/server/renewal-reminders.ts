@@ -7,7 +7,7 @@ import type { RenewalSettings, Settings } from "@/domain/defaults";
 import { addDaysKey, romeDateKey, romeParts } from "@/domain/rome-time";
 import { formatEuro } from "@/lib/format";
 import type { Deps } from "@/server/deps";
-import { brandFromSettings } from "@/server/email/brand";
+import { brandWithLogo } from "@/server/email/brand";
 import { renewalEmail } from "@/server/email/content";
 import { sendCustomerEmail } from "@/server/email/send";
 import { UserError } from "@/server/errors";
@@ -259,7 +259,7 @@ async function deliver(
     await sendCustomerEmail(deps, {
       to: row.to,
       ...renewalEmail(renewals, vars),
-      brand: brandFromSettings({ company }),
+      brand: brandWithLogo(db, { company }),
       ...(bcc ? { bcc } : {}),
     });
   } catch (e) {

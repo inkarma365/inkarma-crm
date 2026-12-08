@@ -97,7 +97,7 @@ function TodayEvents({ events }: { events: CalendarEvent[] }) {
               href={e.job ? projectHref(e.job.id) : `/calendario?d=${romeDateKey(e.startsAt)}`}
               className={cn(
                 "flex min-h-12 items-center gap-3 rounded-lg border-l-4 px-3 py-2 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                EVENT_TONE[toneOf(e.workspace)],
+                EVENT_TONE[toneOf(e.categories)],
               )}
             >
               <span className="w-12 shrink-0 font-medium tabular-nums">{e.allDay ? "Giorno" : eventTimeLabel(e).split("–")[0]}</span>

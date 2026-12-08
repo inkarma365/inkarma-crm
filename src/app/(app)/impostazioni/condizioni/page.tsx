@@ -9,7 +9,7 @@ export default async function CondizioniPage() {
   const s = getSettings(getDb());
   return (
     <ConditionsEditor
-      initial={{ web: s.conditions.web, mkt: s.conditions.mkt }}
+      initial={{ text: s.conditions.text }}
       defaults={DEFAULT_SETTINGS.conditions}
     />
   );

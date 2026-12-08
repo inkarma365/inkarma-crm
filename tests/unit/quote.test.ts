@@ -181,7 +181,40 @@ describe("respondToQuote", () => {
     await respondToQuote(s.db, customerInput(s.job.publicToken, 1), deps);
     expect(sent).toHaveLength(1);
     expect(sent[0].subject).toBe(`Proposta approvata — Sito vetrina (${s.job.code})`);
-    expect(sent[0].text).toContain("250,00");
+    expect(sent[0].text).toMatch(/305,00\s€ IVA inclusa/); // private customer: gross, 250,00 + 22%
+  });
+
+  it("a business customer reads the net with '+ IVA'", async () => {
+    const s = await quoted({ kind: "azienda", companyName: "Rossi Srl" });
+    updateSettings(s.db, { templates: { approvato: { emailEnabled: true } } });
+    const { deps, sent } = testDeps();
+    await respondToQuote(s.db, customerInput(s.job.publicToken, 1), deps);
+    expect(sent[0].text).toMatch(/250,00\s€ \+ IVA/);
+  });
+
+  it("an answer after the printed validity is accepted and flagged afterExpiry", async () => {
+    const s = await quoted(); // sent 2026-12-02, valid 30 days: until the end of 01/01/2027 (Rome)
+    const late = testDeps({ now: () => new Date("2027-01-01T23:30:00Z") }); // 00:30 on 02/01 in Rome
+    const r = await respondToQuote(s.db, customerInput(s.job.publicToken, 1), late.deps);
+    expect(r.result).toBe("ok");
+    expect(getJob(s.db, s.job.id).quoteResponse).toMatchObject({ decision: "approvato", afterExpiry: true });
+    expect(late.notified[0].title).toBe(`Preventivo approvato dopo la scadenza · ${s.job.code}`);
+  });
+
+  it("an answer on the last valid day has no afterExpiry flag", async () => {
+    const s = await quoted();
+    const { deps, notified } = testDeps({ now: () => new Date("2027-01-01T22:30:00Z") }); // 23:30 on 01/01 in Rome
+    await respondToQuote(s.db, customerInput(s.job.publicToken, 1), deps);
+    expect(getJob(s.db, s.job.id).quoteResponse?.afterExpiry).toBeUndefined();
+    expect(notified[0].title).toBe(`Preventivo approvato · ${s.job.code}`);
+  });
+
+  it("validityDays 0 never flags a late answer", async () => {
+    const s = await quoted();
+    updateSettings(s.db, { quote: { validityDays: 0 } });
+    const late = testDeps({ now: () => new Date("2028-01-01T09:00:00Z") });
+    await respondToQuote(s.db, customerInput(s.job.publicToken, 1), late.deps);
+    expect(getJob(s.db, s.job.id).quoteResponse?.afterExpiry).toBeUndefined();
   });
 });
 
@@ -198,8 +231,9 @@ describe("sendQuote", () => {
     expect(r.emailStatus).toBe("inviata");
     expect(sent).toHaveLength(1);
     expect(sent[0].subject).toBe(`Proposta per «Sito vetrina» — ${s.job.code}`);
-    expect(sent[0].text).toMatch(/1\.234,50\s€/); // thousands always grouped (formatEuro useGrouping "always")
-    expect(sent[0].text).toContain(`http://localhost:3000/s/${s.job.publicToken}`);
+    // private customer by default: the gross (1.234,50 + 22% = 1.506,09), thousands always grouped
+    expect(sent[0].text).toMatch(/1\.506,09\s€ IVA inclusa/);
+    expect(sent[0].text).toContain(`http://localhost:3000/preventivo-${r.token}`); // the quote link, not the project page
     expect(sent[0].text).toContain("Sito vetrina con cinque pagine");
     const row = getJob(s.db, s.job.id);
     expect(row).toMatchObject({
@@ -279,7 +313,7 @@ describe("page data", () => {
     s.db.insert(note).values({ id: "n1", jobId: s.job.id, authorId: "u1", body: "nota interna riservata", createdAt: new Date() }).run();
     const pub = loadPublicJob(s.db, s.job.publicToken)!;
     expect(pub.code).toBe(s.job.code);
-    expect(pub).toMatchObject({ title: "Sito vetrina", typeLabel: "Sito vetrina", workspaceLabel: "Siti ed e-commerce", status: "proposta_inviata", phaseIndex: 2 });
+    expect(pub).toMatchObject({ title: "Sito vetrina", servicesLabel: "Sito vetrina", categoriesLabel: "Siti web", categories: [{ label: "Siti web", color: "blu" }], status: "proposta_inviata", phaseIndex: 2 });
     expect(pub.quote).toMatchObject({ amountCents: 25_000, version: 1, canRespond: true });
     expect(pub.timeline.map((t) => t.status)).toEqual(["brief", "proposta_inviata"]);
     const json = JSON.stringify(pub);

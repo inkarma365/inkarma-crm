@@ -27,6 +27,78 @@ export type NewsRelease = {
 /** Newest first. */
 export const NEWS: readonly NewsRelease[] = [
   {
+    n: 12,
+    date: "2026-12-08",
+    title: "Assistenza: i clienti aprono richieste da una pagina dedicata e tu le gestisci in un posto solo",
+    items: [
+      { title: "Una pagina per chiedere aiuto", text: "I clienti aprono una richiesta da «/tickets» sul CRM, senza registrarsi: compilano il modulo, ricevono un'email e la confermano con un clic. Da quel momento seguono la richiesta su una pagina privata, dove leggono le risposte, scrivono, la chiudono, la riaprono e lasciano un voto." },
+      { title: "Anche le email di supporto diventano richieste", text: "Le email che arrivano nella casella di supporto diventano richieste da sole, e le risposte dei clienti si agganciano alla richiesta giusta, sia che arrivino per email sia dal portale." },
+      { title: "La scrivania «Assistenza»", text: "Nel menu c'è «Assistenza»: vedi le richieste da gestire, quelle in ritardo e le tue, assegni, cambi stato e priorità, scrivi note interne, usi le risposte pronte, unisci i doppioni e segni lo spam. Il tempo di risposta promesso conta solo negli orari di lavoro." },
+      { title: "L'assistente smista e prepara la bozza", text: "L'assistente legge ogni richiesta, propone categoria, priorità e un riassunto, ti mostra le richieste simili già risolte e prepara una bozza di risposta. Non scrive mai al cliente da solo: la rispondi tu, e per qualche secondo puoi ancora annullare." },
+      { title: "Nella scheda cliente e in «Oggi»", text: "Nella scheda del cliente trovi le sue richieste e in «Oggi» quelle che aspettano una tua risposta. Dalla ricerca puoi trovare una richiesta anche dal testo dei messaggi." },
+      { title: "Attivazione e regole", text: "In Impostazioni › Assistenza scegli la casella di supporto, attivi il servizio e imposti categorie, assegnazioni automatiche, orari di lavoro, tempi di risposta, risposte pronte e mittenti bloccati. Il modulo ha protezioni contro i messaggi automatici.", adminOnly: true },
+    ],
+  },
+  {
+    n: 11,
+    date: "2026-12-08",
+    title: "Posta: tutte le caselle email in un posto, con l'assistente che prepara le risposte",
+    items: [
+      { title: "Tutte le caselle insieme", text: "Nel menu c'è «Posta»: leggi e scrivi da tutte le caselle dell'agenzia in un'unica pagina. Ogni casella ha un suo colore, a forma di francobollo, così capisci subito da dove arriva un'email e da quale stai rispondendo. Puoi anche guardare una casella alla volta." },
+      { title: "L'assistente legge e mette in ordine", text: "Ogni email in arrivo viene letta dall'assistente: ti dice in una riga di cosa parla, quanto è importante (urgente, importante, normale, bassa) e se sembra spazzatura o un tentativo di truffa. Se sbaglia, correggilo con «Correggi»: la volta dopo se ne ricorda." },
+      { title: "Bozze pronte, parte solo quello che approvi tu", text: "Per le email che chiedono una risposta l'assistente prepara una bozza, scritta seguendo le informazioni dell'agenzia e le tue indicazioni. Non invia mai niente da solo: la rileggi, la modifichi se vuoi e premi «Approva e invia». Per qualche secondo puoi ancora annullare." },
+      { title: "Da approvare", text: "Nella vista «Da approvare» trovi una dopo l'altra tutte le bozze dell'assistente, con l'email originale accanto: approvi, modifichi o scarti in pochi tocchi. In «Bozze e programmate» ritrovi le email lasciate a metà e quelle in partenza." },
+      { title: "Newsletter sotto controllo", text: "In «Iscrizioni» vedi le newsletter e le email pubblicitarie che arrivano, quante ne ricevi e quante ne apri. Con «Disiscrivi» ti togli dalla lista; con «Blocca» quelle email non entrano più nella posta in arrivo." },
+      { title: "Viste comode", text: "Importanti, Da rispondere, In attesa di risposta, Con stella, Rimandate, Newsletter e Spam sospetto: ogni vista raccoglie le email di tutte le caselle a cui hai accesso. In «Oggi» vedi quante email ti aspettano." },
+      { title: "Caselle, assistente e regole", text: "In Posta › Impostazioni aggiungi le caselle con una procedura guidata, scegli per ciascuna lo scopo, la firma, chi può vederla e quale modello di intelligenza artificiale usa. Carichi le informazioni dell'agenzia che l'assistente legge sempre prima di scrivere, le istruzioni particolari (skill) per ogni casella, le regole automatiche e il budget mensile dell'assistente.", adminOnly: true },
+    ],
+  },
+  {
+    n: 10,
+    date: "2026-12-08",
+    title: "Preventivo su carta intestata, con il logo, e sapere quando viene aperto",
+    items: [
+      { title: "Il preventivo ha un suo link", text: "Quando invii un preventivo, il cliente riceve un link dedicato: vede il preventivo su carta intestata, con il logo e i tuoi dati, e lo approva o lo rifiuta da lì. Se in seguito lo aggiorni, la versione vecchia resta leggibile e avvisa che è stata sostituita." },
+      { title: "PDF allegato o solo link", text: "Quando invii il preventivo scegli «Link + PDF allegato» oppure «Solo link». Nella scheda del progetto trovi anche «Copia link» e «Scarica PDF» per mandarlo come preferisci, per esempio su WhatsApp." },
+      { title: "Sai se l'hanno aperto", text: "Nella scheda del progetto vedi «Non ancora aperto» oppure quando e da quale telefono o computer il cliente ha aperto il preventivo. Alla prima apertura chi segue il progetto riceve una notifica (senza email), e nell'elenco compare un occhio accanto allo stato. Le tue visite e quelle dei programmi automatici non contano. L'apertura del PDF allegato non si può sapere: si vede solo quella del link." },
+      { title: "Logo ufficiale", text: "In Impostazioni, nella sezione «Logo», carichi il logo dell'agenzia: compare su preventivi, schede progetto, email e pagine per i clienti.", adminOnly: true },
+      { title: "Preventivi su misura", text: "In Impostazioni, nella sezione «Preventivi», scegli l'aliquota IVA (22% di solito), i giorni di validità e se il PDF viene allegato di solito. Gli importi che scrivi restano IVA esclusa: il preventivo mostra sempre imponibile, IVA e totale, e ai privati il prezzo con l'IVA inclusa. Il link non scade mai: la validità è solo scritta sul preventivo, e se il cliente approva dopo la scadenza ti avvisiamo.", adminOnly: true },
+    ],
+  },
+  {
+    n: 9,
+    date: "2026-12-08",
+    title: "Un solo elenco di progetti, con le categorie",
+    items: [
+      { title: "Progetti tutti insieme", text: "Non c'è più la divisione tra «Progetti web» e «Marketing»: nel menu trovi una sola voce, «Progetti». I vecchi link e i segnalibri continuano a funzionare." },
+      { title: "Più categorie per progetto", text: "Ogni progetto può avere una o più categorie (Siti web, Marketing, AI, Automazione) e, se vuoi, dei servizi precisi come E-commerce o SEO. Nell'elenco filtri per categoria con un tocco e nel calendario vedi i colori delle categorie." },
+      { title: "Codici nuovi", text: "I nuovi progetti hanno il codice PRJ-anno-numero. I codici già esistenti (WEB e MKT) restano com'erano." },
+      { title: "Condizioni uniche", text: "Le condizioni di servizio sono un solo testo valido per tutti i progetti. Le firme già raccolte non cambiano." },
+      { title: "Categorie e servizi su misura", text: "In Impostazioni, nella sezione «Categorie», aggiungi, rinomina, colora, riordina o archivia categorie e servizi. Nelle «Regole» scegli categoria e servizio per decidere a chi assegnare i nuovi progetti.", adminOnly: true },
+    ],
+  },
+  {
+    n: 8,
+    date: "2026-12-08",
+    title: "Link utili in fondo al menu",
+    items: [
+      { title: "Link rapidi", text: "In fondo al menu possono comparire dei link utili scelti dall'amministratore; si aprono in una nuova scheda." },
+      { title: "Scegli i link", text: "In Impostazioni, nella sezione «Link», aggiungi un nome e un indirizzo, cambia l'ordine, rinomina o togli i link. Con «Solo amministratori» un link lo vedi solo tu e gli altri amministratori.", adminOnly: true },
+    ],
+  },
+  {
+    n: 7,
+    date: "2026-12-08",
+    title: "Gli appuntamenti arrivano nel Google Calendar del telefono",
+    items: [
+      { title: "Collega Google Calendar", text: "Nel tuo Profilo, nella sezione «Google Calendar», puoi collegare il tuo account Google. Il CRM crea un calendario «inKarma CRM» con gli appuntamenti assegnati a te, e il telefono ti avvisa con i suoi promemoria." },
+      { title: "Le modifiche tornano nel CRM", text: "Se dal telefono sposti o rinomini un appuntamento di quel calendario, o ne crei uno nuovo, il CRM si aggiorna da solo entro un paio di minuti. Se lo cancelli, vieni tolto da quell'appuntamento; gli altri lo tengono. Se l'appuntamento è cambiato in tutti e due i posti, vale quello del CRM." },
+      { title: "Scegli i promemoria", text: "Per gli appuntamenti con l'ora e per quelli di tutto il giorno scegli quanto prima vuoi essere avvisato, oppure nessun promemoria. C'è anche «Sincronizza ora» e «Scollega»." },
+      { title: "Attenzione al link vecchio", text: "Se avevi aggiunto a Google Calendar il link del calendario dal Profilo, toglilo: altrimenti vedi ogni appuntamento due volte. Il link resta utile per il Calendario di Apple." },
+      { title: "Configurazione", text: "Prima di poterlo usare va attivato una volta con le credenziali Google dell'agenzia (istruzioni nella guida di installazione). Finché non è attivo, nel Profilo compare «Non configurato».", adminOnly: true },
+    ],
+  },
+  {
     n: 6,
     date: "2026-12-06",
     title: "Pagina dello stato dei servizi più chiara",

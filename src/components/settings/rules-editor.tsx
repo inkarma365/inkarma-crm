@@ -9,8 +9,9 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Toggle } from "@/components/ui/toggle";
-import { PROJECT_TYPES, WORKSPACES, type Workspace } from "@/domain/catalog";
+import type { CategoryRow } from "@/server/categories";
 import { URGENCY_OPTIONS, type Urgency } from "@/domain/intake";
+import { categoryColorClass } from "@/domain/categories";
 import { matchAssignees, ruleMatches, type Rule } from "@/domain/rules";
 import { cn } from "@/lib/utils";
 import { SaveBar } from "./save-bar";
@@ -18,8 +19,8 @@ import { SettingsCard } from "./section";
 
 export type RuleUser = { id: string; name: string; active: boolean };
 export type RuleRow = {
-  workspace: Workspace;
-  projectType: string | null;
+  categoryId: string | null;
+  serviceId: string | null;
   urgency: Urgency | null;
   userIds: string[];
   enabled: boolean;
@@ -27,7 +28,6 @@ export type RuleRow = {
 type Draft = RuleRow & { key: string };
 
 const ANY = "__any";
-const WS: Workspace[] = ["web", "mkt"];
 const URGENCY_PHRASE: Record<Urgency, string> = {
   standard: "con urgenza normale",
   priorita: "con urgenza alta",
@@ -35,17 +35,19 @@ const URGENCY_PHRASE: Record<Urgency, string> = {
 };
 
 const strip = (rs: Draft[]): RuleRow[] =>
-  rs.map(({ workspace, projectType, urgency, userIds, enabled }) => ({ workspace, projectType, urgency, userIds, enabled }));
+  rs.map(({ categoryId, serviceId, urgency, userIds, enabled }) => ({ categoryId, serviceId, urgency, userIds, enabled }));
 const withKeys = (rs: RuleRow[]): Draft[] => rs.map((r) => ({ ...r, key: crypto.randomUUID() }));
-const typeLabel = (ws: Workspace, t: string | null) => (t ? (PROJECT_TYPES[ws].find((d) => d.key === t)?.label ?? t) : null);
+const categoryLabel = (catalog: CategoryRow[], id: string | null) => (id ? (catalog.find((c) => c.id === id)?.label ?? id) : null);
+const serviceLabel = (catalog: CategoryRow[], id: string | null) =>
+  id ? (catalog.flatMap((c) => c.services).find((s) => s.id === id)?.label ?? id) : null;
 const urgencyLabel = (u: Urgency | null) => (u ? URGENCY_OPTIONS.find((o) => o.key === u)!.label : null);
 
 function toRule(d: RuleRow, i: number): Rule {
   return { id: String(i), position: i, ...d };
 }
 
-/** Settings → Regole: ordered rules per workspace, multi-user targets and a live routing preview. */
-export function RulesEditor({ initial, users }: { initial: RuleRow[]; users: RuleUser[] }) {
+/** Settings → Regole: one ordered list of rules (category + optional service), multi-user targets and a live routing preview. */
+export function RulesEditor({ initial, users, catalog }: { initial: RuleRow[]; users: RuleUser[]; /** All categories (archived included: a rule may still name one). */ catalog: CategoryRow[] }) {
   const [saved, setSaved] = useState(initial);
   const [rules, setRules] = useState<Draft[]>(() => withKeys(initial));
   const [invalid, setInvalid] = useState<Set<string>>(new Set());
@@ -56,22 +58,18 @@ export function RulesEditor({ initial, users }: { initial: RuleRow[]; users: Rul
     setRules((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
     if (patch.userIds?.length) setInvalid((s) => new Set([...s].filter((k) => k !== key)));
   }
-  function add(ws: Workspace) {
-    setRules((rs) => [...rs, { key: crypto.randomUUID(), workspace: ws, projectType: null, urgency: null, userIds: [], enabled: true }]);
+  function add() {
+    setRules((rs) => [...rs, { key: crypto.randomUUID(), categoryId: null, serviceId: null, urgency: null, userIds: [], enabled: true }]);
   }
   function remove(key: string) {
     setRules((rs) => rs.filter((r) => r.key !== key));
   }
-  /** Swap with the previous/next rule of the same workspace. */
+  /** Swap with the previous/next rule. */
   function move(key: string, dir: -1 | 1) {
     setRules((rs) => {
-      const r = rs.find((x) => x.key === key)!;
-      const same = rs.filter((x) => x.workspace === r.workspace);
-      const i = same.indexOf(r);
-      const other = same[i + dir];
-      if (!other) return rs;
-      const a = rs.indexOf(r);
-      const b = rs.indexOf(other);
+      const a = rs.findIndex((x) => x.key === key);
+      const b = a + dir;
+      if (b < 0 || b >= rs.length) return rs;
       const next = [...rs];
       [next[a], next[b]] = [next[b], next[a]];
       return next;
@@ -102,47 +100,42 @@ export function RulesEditor({ initial, users }: { initial: RuleRow[]; users: Rul
       <p className="text-sm text-muted-foreground">
         Alla creazione di un progetto valgono <strong className="font-medium text-foreground">tutte</strong> le regole attive che
         corrispondono: gli utenti si sommano. Se nessuna regola corrisponde, il progetto va a{" "}
-        <strong className="font-medium text-foreground">tutti gli utenti attivi</strong>. Un campo su «Qualsiasi» vale per ogni valore.
+        <strong className="font-medium text-foreground">tutti gli utenti attivi</strong>. Un campo su «Qualsiasi» vale per ogni valore: una regola con una categoria vale per i progetti che la hanno, anche insieme ad altre.
       </p>
-      {WS.map((ws) => {
-        const list = rules.filter((r) => r.workspace === ws);
-        return (
-          <SettingsCard
-            key={ws}
-            id={`regole-${ws}`}
-            title={WORKSPACES[ws].label}
-            action={
-              <Button variant="outline" className="h-11 md:h-8" onClick={() => add(ws)}>
-                <Plus aria-hidden />
-                Aggiungi regola
-              </Button>
-            }
-          >
-            <div className="space-y-3">
-              {list.length === 0 && (
-                <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-                  Nessuna regola: ogni nuovo progetto va a tutti gli utenti attivi.
-                </p>
-              )}
-              {list.map((r, i) => (
-                <RuleCard
-                  key={r.key}
-                  rule={r}
-                  n={i + 1}
-                  first={i === 0}
-                  last={i === list.length - 1}
-                  users={users}
-                  invalid={invalid.has(r.key)}
-                  onChange={(p) => update(r.key, p)}
-                  onMove={(d) => move(r.key, d)}
-                  onRemove={() => remove(r.key)}
-                />
-              ))}
-              <RulePreview ws={ws} rules={strip(rules)} users={users} />
-            </div>
-          </SettingsCard>
-        );
-      })}
+      <SettingsCard
+        id="regole"
+        title="Regole di assegnazione"
+        action={
+          <Button variant="outline" className="h-11 md:h-8" onClick={add}>
+            <Plus aria-hidden />
+            Aggiungi regola
+          </Button>
+        }
+      >
+        <div className="space-y-3">
+          {rules.length === 0 && (
+            <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+              Nessuna regola: ogni nuovo progetto va a tutti gli utenti attivi.
+            </p>
+          )}
+          {rules.map((r, i) => (
+            <RuleCard
+              key={r.key}
+              rule={r}
+              n={i + 1}
+              first={i === 0}
+              last={i === rules.length - 1}
+              users={users}
+              catalog={catalog}
+              invalid={invalid.has(r.key)}
+              onChange={(p) => update(r.key, p)}
+              onMove={(d) => move(r.key, d)}
+              onRemove={() => remove(r.key)}
+            />
+          ))}
+          <RulePreview rules={strip(rules)} users={users} catalog={catalog} />
+        </div>
+      </SettingsCard>
       <SaveBar dirty={dirty} pending={pending} onSave={onSave} onReset={() => {
           setRules(withKeys(saved));
           setInvalid(new Set());
@@ -158,6 +151,7 @@ function RuleCard({
   first,
   last,
   users,
+  catalog,
   invalid,
   onChange,
   onMove,
@@ -168,17 +162,24 @@ function RuleCard({
   first: boolean;
   last: boolean;
   users: RuleUser[];
+  catalog: CategoryRow[];
   invalid: boolean;
   onChange: (p: Partial<RuleRow>) => void;
   onMove: (d: -1 | 1) => void;
   onRemove: () => void;
 }) {
   const id = `rule-${rule.key}`;
-  const ws = rule.workspace;
+  const services = catalog.find((c) => c.id === rule.categoryId)?.services ?? [];
   // deactivated users stay visible only while a rule still names them (so they can be removed)
   const shown = users.filter((u) => u.active || rule.userIds.includes(u.id));
   const names = rule.userIds.map((uid) => users.find((u) => u.id === uid)?.name).filter(Boolean);
-  const when = [typeLabel(ws, rule.projectType) ?? "ogni tipo", rule.urgency ? `urgenza ${urgencyLabel(rule.urgency)!.toLowerCase()}` : "qualsiasi urgenza"].join(", ");
+  const category = catalog.find((c) => c.id === rule.categoryId);
+  const dot = category ? categoryColorClass(category.color).dot : null;
+  const urgencyText = rule.urgency ? `urgenza ${urgencyLabel(rule.urgency)!.toLowerCase()}` : "qualsiasi urgenza";
+  const what = category
+    ? `di categoria ${category.label}${rule.serviceId ? ` / servizio ${serviceLabel(catalog, rule.serviceId)}` : ""}`
+    : "di qualsiasi categoria";
+  const when = `${what}, ${urgencyText}`;
   return (
     <div
       role="group"
@@ -187,6 +188,7 @@ function RuleCard({
     >
       <div className="flex items-center gap-1">
         <h3 id={`${id}-title`} className="mr-auto text-sm font-semibold">
+          {dot && <span className={cn("mr-2 inline-block size-2.5 rounded-full align-baseline", dot)} aria-hidden />}
           Regola {n}
         </h3>
         <Label htmlFor={`${id}-enabled`} className="mr-1 flex min-h-11 items-center gap-2 text-sm font-normal text-muted-foreground md:min-h-8">
@@ -211,21 +213,42 @@ function RuleCard({
 
       <div className="mt-2 grid gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-type`}>Tipo di progetto</Label>
-          <Select value={rule.projectType ?? ANY} onValueChange={(v) => onChange({ projectType: v === ANY ? null : v })}>
-            <SelectTrigger id={`${id}-type`} className="h-11! w-full md:h-9!">
+          <Label htmlFor={`${id}-category`}>Categoria</Label>
+          <Select value={rule.categoryId ?? ANY} onValueChange={(v) => onChange({ categoryId: v === ANY ? null : v, serviceId: null })}>
+            <SelectTrigger id={`${id}-category`} className="h-11! w-full md:h-9!">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={ANY}>Qualsiasi</SelectItem>
-              {PROJECT_TYPES[ws].map((t) => (
-                <SelectItem key={t.key} value={t.key}>
-                  {t.label}
+              {catalog.filter((c) => !c.archived || c.id === rule.categoryId).map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  <span className={cn("size-2.5 shrink-0 rounded-full", categoryColorClass(c.color).dot)} aria-hidden />
+                  {c.label}
+                  {c.archived ? " (archiviata)" : ""}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
+        {rule.categoryId && services.length > 0 && (
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${id}-service`}>Servizio</Label>
+            <Select value={rule.serviceId ?? ANY} onValueChange={(v) => onChange({ serviceId: v === ANY ? null : v })}>
+              <SelectTrigger id={`${id}-service`} className="h-11! w-full md:h-9!">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY}>Qualsiasi</SelectItem>
+                {services.filter((s) => !s.archived || s.id === rule.serviceId).map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.label}
+                    {s.archived ? " (archiviato)" : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-urgency`}>Urgenza</Label>
           <Select value={rule.urgency ?? ANY} onValueChange={(v) => onChange({ urgency: v === ANY ? null : (v as Urgency) })}>
@@ -280,14 +303,17 @@ function RuleCard({
   );
 }
 
-function RulePreview({ ws, rules, users }: { ws: Workspace; rules: RuleRow[]; users: RuleUser[] }) {
-  const [type, setType] = useState(PROJECT_TYPES[ws][0].key);
+function RulePreview({ rules, users, catalog }: { rules: RuleRow[]; users: RuleUser[]; catalog: CategoryRow[] }) {
+  const first = catalog.find((c) => !c.archived) ?? catalog[0];
+  const [categoryId, setCategoryId] = useState(first?.id ?? "");
+  const [serviceId, setServiceId] = useState<string | null>(null);
   const [urgency, setUrgency] = useState<Urgency>("standard");
-  const id = `preview-${ws}`;
+  const id = "preview";
+  const services = (catalog.find((c) => c.id === categoryId)?.services ?? []).filter((s) => !s.archived);
   const active = users.filter((u) => u.active);
-  const job = { workspace: ws, projectType: type, urgency };
-  // positions follow the on-screen order of this workspace
-  const own = rules.filter((r) => r.workspace === ws).map(toRule);
+  const job = { categoryIds: categoryId ? [categoryId] : [], serviceIds: serviceId ? [serviceId] : [], urgency };
+  // positions follow the on-screen order
+  const own = rules.map(toRule);
   const activeIds = active.map((u) => u.id);
   const matched = own.flatMap((r, i) => (ruleMatches(r, job) ? [i + 1] : []));
   const names = matchAssignees(own, job, activeIds).map((x) => users.find((u) => u.id === x)?.name ?? "?");
@@ -302,20 +328,39 @@ function RulePreview({ ws, rules, users }: { ws: Workspace; rules: RuleRow[]; us
       </h3>
       <div className="mt-2 grid gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-type`}>Tipo di prova</Label>
-          <Select value={type} onValueChange={setType}>
+          <Label htmlFor={`${id}-type`}>Categoria di prova</Label>
+          <Select value={categoryId} onValueChange={(v) => { setCategoryId(v); setServiceId(null); }}>
             <SelectTrigger id={`${id}-type`} className="h-11! w-full bg-background md:h-9!">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {PROJECT_TYPES[ws].map((t) => (
-                <SelectItem key={t.key} value={t.key}>
-                  {t.label}
+              {catalog.filter((c) => !c.archived).map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  <span className={cn("size-2.5 shrink-0 rounded-full", categoryColorClass(c.color).dot)} aria-hidden />
+                  {c.label}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
+        {services.length > 0 && (
+          <div className="grid gap-1.5">
+            <Label htmlFor={`${id}-service`}>Servizio di prova</Label>
+            <Select value={serviceId ?? ANY} onValueChange={(v) => setServiceId(v === ANY ? null : v)}>
+              <SelectTrigger id={`${id}-service`} className="h-11! w-full bg-background md:h-9!">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ANY}>Nessuno</SelectItem>
+                {services.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
         <div className="grid gap-1.5">
           <Label htmlFor={`${id}-urgency`}>Urgenza di prova</Label>
           <Select value={urgency} onValueChange={(v) => setUrgency(v as Urgency)}>
@@ -333,7 +378,8 @@ function RulePreview({ ws, rules, users }: { ws: Workspace; rules: RuleRow[]; us
         </div>
       </div>
       <p className="mt-3 text-sm" aria-live="polite">
-        Un progetto «{typeLabel(ws, type)}» {URGENCY_PHRASE[urgency]} andrebbe a:{" "}
+        Un progetto «{categoryLabel(catalog, categoryId) ?? "senza categoria"}
+        {serviceId ? ` / ${serviceLabel(catalog, serviceId)}` : ""}» {URGENCY_PHRASE[urgency]} andrebbe a:{" "}
         <strong className="font-semibold">{names.join(", ") || "nessuno"}</strong>
         <span className="block text-muted-foreground">
           {fallback

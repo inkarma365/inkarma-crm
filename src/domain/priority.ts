@@ -3,7 +3,7 @@
  * calendar days (rome-time), never blocks of 24 hours.
  */
 import { shortDayLabel } from "./calendar";
-import type { Workspace } from "./catalog";
+import type { CategoryRef } from "./categories";
 import type { Urgency } from "./intake";
 import { daysBetweenKeys, romeDateKey, romeDaysSince } from "./rome-time";
 import { STATUS_LABELS, type Status } from "./status";
@@ -12,7 +12,8 @@ export type TodoJob = {
   kind: "job";
   id: string;
   code: string;
-  workspace: Workspace;
+  /** The project's categories (the first one gives the colour). */
+  categories: CategoryRef[];
   status: Status;
   urgency: Urgency;
   statusChangedAt: Date;
@@ -27,6 +28,8 @@ export type TodoJob = {
   openTasks: number;
   /** wa.me reminder for jobs waiting on the customer (null: no valid phone). */
   whatsappUrl?: string | null;
+  /** Follow-up reminder for a quote awaiting an answer (see domain/quote-follow-up). */
+  quoteHint?: { tone: "warn" | "info"; text: string };
 };
 
 export type TodoTask = {
@@ -40,7 +43,7 @@ export type TodoTask = {
   assigneeId: string;
   /** Name of the person who assigned it, when it was not the assignee. */
   assignedBy: string | null;
-  job: { id: string; code: string; workspace: Workspace; urgency: Urgency } | null;
+  job: { id: string; code: string; categories: CategoryRef[]; urgency: Urgency } | null;
 };
 
 export type TodoItem = TodoJob | TodoTask;

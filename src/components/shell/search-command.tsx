@@ -1,6 +1,6 @@
 "use client";
 
-import { Globe, Loader2, Search, User } from "lucide-react";
+import { Globe, LifeBuoy, Loader2, Search, User } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { StatusBadge } from "@/components/job/status-badge";
@@ -19,7 +19,7 @@ import { useHydrated } from "@/hooks/use-hydrated";
 import { guardedNavigate } from "@/lib/nav-guard";
 import { cn } from "@/lib/utils";
 import type { SearchResult } from "@/server/search";
-import { WS_DOT } from "./nav-items";
+import { categoryColorClass } from "@/domain/categories";
 
 const OpenSearch = createContext<() => void>(() => {});
 
@@ -119,7 +119,7 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
             <CommandGroup heading="Progetti">
               {data.jobs.map((j) => (
                 <CommandItem key={j.id} value={`job-${j.id}`} onSelect={() => go(projectHref(j.id))} className="min-h-11 gap-3">
-                  <span className={cn("size-2 shrink-0 rounded-full", WS_DOT[j.workspace])} aria-hidden />
+                  <span className={cn("size-2 shrink-0 rounded-full", categoryColorClass(j.categories[0]?.color).dot)} aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">
                       <span className="font-mono">{j.code}</span> — {j.title}
@@ -137,6 +137,21 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
                 <CommandItem key={c.id} value={`customer-${c.id}`} onSelect={() => go(`/clienti/${c.id}`)} className="min-h-11 gap-3">
                   <User className="size-4 text-muted-foreground" aria-hidden />
                   <span className="truncate">{c.name}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+          {data.tickets && data.tickets.length > 0 && (
+            <CommandGroup heading="Richieste">
+              {data.tickets.map((t) => (
+                <CommandItem key={t.id} value={`ticket-${t.id}`} onSelect={() => go(`/assistenza/${t.code}`)} className="min-h-11 gap-3">
+                  <LifeBuoy className="size-4 text-muted-foreground" aria-hidden />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">
+                      <span className="font-mono">{t.code}</span> — {t.subject}
+                    </span>
+                    <span className="block truncate text-xs text-muted-foreground">{t.requester}</span>
+                  </span>
                 </CommandItem>
               ))}
             </CommandGroup>

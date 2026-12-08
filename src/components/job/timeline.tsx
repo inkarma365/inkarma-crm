@@ -1,4 +1,4 @@
-import { Check, Mail, MailWarning, MailX, MessageCircle, StickyNote } from "lucide-react";
+import { Check, Eye, Mail, MailWarning, MailX, MessageCircle, StickyNote } from "lucide-react";
 import { STATUS_LABELS } from "@/domain/status";
 import { formatDateTime } from "@/lib/format";
 import type { TimelineItem } from "@/server/job-page";
@@ -18,7 +18,15 @@ export function Timeline({ items }: { items: TimelineItem[] }) {
   return (
     <ol aria-label="Cronologia" className="relative space-y-5 before:absolute before:top-2 before:bottom-2 before:left-[7px] before:w-px before:bg-border">
       {items.map((it) =>
-        it.kind === "note" ? (
+        it.kind === "quote_open" ? (
+          <li key={it.id} className="relative pl-7" data-testid="timeline-quote-open">
+            <span className="absolute top-0.5 left-0 flex size-4 items-center justify-center rounded-full bg-background text-emerald-700 dark:text-emerald-400">
+              <Eye className="size-3.5" aria-hidden />
+            </span>
+            <p className="text-sm">Il cliente ha aperto il preventivo v{it.version}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{formatDateTime(it.at)}</p>
+          </li>
+        ) : it.kind === "note" ? (
           <li key={it.id} className="relative pl-7">
             <span className="absolute top-0.5 left-0 flex size-4 items-center justify-center rounded-full bg-background text-muted-foreground">
               <StickyNote className="size-3.5" aria-hidden />

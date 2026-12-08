@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 /** sharp and its platform binaries (@img/sharp-<os>-<arch>): never loaded, never shipped. */
 const NATIVE_IMAGE_LIBS = ["**/node_modules/sharp/**/*", "**/node_modules/@img/**/*"];
 
+/** Sent on every response (see also src/app/robots.ts and the metadata of src/app/layout.tsx). */
+export const ROBOTS_TAG = "noindex, nofollow, noarchive, nosnippet";
+
 const nextConfig: NextConfig = {
   output: "standalone",
   experimental: {
@@ -10,8 +13,9 @@ const nextConfig: NextConfig = {
     // photo/scan uploads go through server actions: 8 MB files + multipart overhead
     serverActions: { bodySizeLimit: "9mb" },
     // the proxy buffers request bodies up to this size and silently truncates beyond it (default
-    // 10 MB): customer documents are up to 15 MB (+ multipart), drive upload chunks are 8 MB
-    proxyClientMaxBodySize: "16mb",
+    // 10 MB): customer documents are up to 15 MB (+ multipart), drive upload chunks are 8 MB, mail
+    // attachments up to mail.maxAttachmentsMb (max 25) + multipart
+    proxyClientMaxBodySize: "26mb",
   },
   images: { unoptimized: true },
   // fontkit (glyph coverage for printed text, src/pdf/glyphs.ts) stays a plain Node require, like
@@ -23,6 +27,7 @@ const nextConfig: NextConfig = {
     "/api/jobs/**": ["./assets/fonts/**/*"],
     "/progetti/**": ["./assets/fonts/**/*"],
     "/impostazioni/**": ["./assets/fonts/**/*"], // conditions PDF preview
+    "/preventivo/**": ["./assets/fonts/**/*"], // public quote PDF
   },
   // No native binaries in the release (built on Windows, run on Linux): Next traces sharp (and its
   // platform package, e.g. @img/sharp-win32-x64/*.node) for the image optimizer, which
@@ -32,8 +37,21 @@ const nextConfig: NextConfig = {
     "next-server": NATIVE_IMAGE_LIBS,
     "/*": NATIVE_IMAGE_LIBS,
   },
+  // /preventivo-<token> is the customer's quote link: a dynamic segment cannot carry a prefix, so
+  // the pretty URL is rewritten to /preventivo/<token> (the proxy still sees the original path)
+  async rewrites() {
+    return [
+      { source: "/preventivo-:token", destination: "/preventivo/:token" },
+      { source: "/preventivo-:token/pdf", destination: "/preventivo/:token/pdf" },
+    ];
+  },
   async headers() {
     return [
+      {
+        // the whole domain is a private application: nothing is to be indexed, cached or quoted
+        source: "/:path*",
+        headers: [{ key: "X-Robots-Tag", value: ROBOTS_TAG }],
+      },
       {
         // customer status page: the token in the URL must not leak via Referer, nor be indexed
         source: "/s/:path*",
@@ -50,6 +68,14 @@ const nextConfig: NextConfig = {
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
       },
+      ...["/preventivo-:token/:rest*", "/preventivo-:token", "/preventivo/:path*"].map((source) => ({
+        // quote link (pretty and rewritten URL): same rules, the token in the URL is the access
+        source,
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      })),
     ];
   },
   turbopack: {

@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import type { ConditionsSnapshot } from "@/db/schema";
-import type { Workspace } from "@/domain/catalog";
 import { renderTemplate } from "@/domain/templates";
 import type { Settings } from "@/server/settings";
 
@@ -13,15 +12,15 @@ export function conditionsHash(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
-/** The work line's conditions as shown to the customer ({{ragioneSociale}} filled in) and their sha256. */
-export function currentConditions(settings: Settings, ws: Workspace): { text: string; hash: string } {
-  const text = renderTemplate(settings.conditions[ws], {
+/** The conditions (one text for every project) as shown to the customer ({{ragioneSociale}} filled in) and their sha256. */
+export function currentConditions(settings: Settings): { text: string; hash: string } {
+  const text = renderTemplate(settings.conditions.text, {
     ragioneSociale: settings.company.legalName.trim() || settings.company.name,
   });
   return { text, hash: conditionsHash(text) };
 }
 
 /** What the customer agreed to, stored with the signature (JobSignature.conditionsSnapshot). */
-export function snapshotConditions(settings: Settings, ws: Workspace, at: Date): ConditionsSnapshot {
-  return { workspace: ws, ...currentConditions(settings, ws), at: at.getTime() };
+export function snapshotConditions(settings: Settings, at: Date): ConditionsSnapshot {
+  return { ...currentConditions(settings), at: at.getTime() };
 }

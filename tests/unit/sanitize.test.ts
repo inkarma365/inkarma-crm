@@ -53,12 +53,12 @@ describe("JSON columns (fix round 1, m1)", () => {
   it("a nested settings object is stored and read back without controls", () => {
     const db = createTestDb();
     updateSettings(db, {
-      conditions: { web: `Condizioni\u000Briga due\nriga\ttre\u0000` },
+      conditions: { text: `Condizioni\u000Briga due\nriga\ttre\u0000` },
       templates: { online: { subject: `Online\u0000 {{codice}}` } },
       company: { name: `in\u0007Karma` },
     });
     const s = getSettings(db);
-    expect(s.conditions.web).toBe("Condizioniriga due\nriga\ttre");
+    expect(s.conditions.text).toBe("Condizioniriga due\nriga\ttre");
     expect(s.templates.online.subject).toBe("Online {{codice}}");
     expect(s.company.name).toBe("inKarma");
     // the stored JSON text itself carries no control and no \u00xx escape for one
@@ -77,10 +77,9 @@ describe("JSON columns (fix round 1, m1)", () => {
     const { job: j } = createJob(
       db,
       intakeInput.parse({
-        workspace: "web",
         customerId: c.id,
         title: "Sito\u0000 vetrina",
-        projectType: "sito_vetrina",
+        categoryIds: ["siti_web"],
         description: "Brief\u0007 del sito",
         urgency: "standard",
       }),

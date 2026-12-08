@@ -141,20 +141,28 @@ describe("calendar views", () => {
     expect(hourBounds([early, late])).toEqual({ from: 7, to: 22 });
   });
 
-  it("URL params: view, date, person and workspace are validated", () => {
-    const base = { view: null, date: "2026-12-02", who: "tutti", ws: null };
+  it("URL params: view, date, person and categories are validated", () => {
+    const base = { view: null, date: "2026-12-02", who: "tutti", categoryIds: [] as string[] };
     expect(parseCalendarParams({}, "2026-12-02")).toEqual(base);
-    expect(parseCalendarParams({ vista: "settimana", d: "2026-10-25", ws: "web" }, "2026-12-02")).toEqual({
+    expect(parseCalendarParams({ vista: "settimana", d: "2026-10-25", categoria: "siti_web" }, "2026-12-02")).toEqual({
       ...base,
       view: "settimana",
       date: "2026-10-25",
-      ws: "web",
+      categoryIds: ["siti_web"],
     });
-    expect(parseCalendarParams({ filtro: "miei", ws: "mkt" }, "2026-12-02")).toEqual({ ...base, who: "miei", ws: "mkt" });
+    expect(parseCalendarParams({ filtro: "miei", categoria: ["marketing", "ai", "marketing"] }, "2026-12-02")).toEqual({
+      ...base,
+      who: "miei",
+      categoryIds: ["marketing", "ai"],
+    });
+    // legacy ?ws=web|mkt and ?filtro=web|mkt map to the seeded categories; ?categoria wins
+    expect(parseCalendarParams({ ws: "web" }, "2026-12-02")).toEqual({ ...base, categoryIds: ["siti_web"] });
+    expect(parseCalendarParams({ ws: "mkt", categoria: "ai" }, "2026-12-02")).toEqual({ ...base, categoryIds: ["ai"] });
+    expect(parseCalendarParams({ categoria: ["A B", "../x", "ok_1"] }, "2026-12-02")).toEqual({ ...base, categoryIds: ["ok_1"] });
     expect(parseCalendarParams({ persona: "u-123" }, "2026-12-02")).toEqual({ ...base, who: "u-123" });
-    // "Solo miei" wins over a person; legacy ?filtro=web|mkt still means the workspace
+    // "Solo miei" wins over a person; legacy ?filtro=web|mkt still means a category
     expect(parseCalendarParams({ filtro: "miei", persona: "u-123" }, "2026-12-02")).toEqual({ ...base, who: "miei" });
-    expect(parseCalendarParams({ filtro: "mkt" }, "2026-12-02")).toEqual({ ...base, ws: "mkt" });
+    expect(parseCalendarParams({ filtro: "mkt" }, "2026-12-02")).toEqual({ ...base, categoryIds: ["marketing"] });
     expect(
       parseCalendarParams({ vista: "x", d: "2026-13-01", filtro: ["miei"], persona: "x".repeat(200), ws: "zz" }, "2026-12-02"),
     ).toEqual(base);

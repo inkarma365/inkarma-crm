@@ -2,9 +2,10 @@ import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { z } from "@/lib/zod-it";
 import type { Db } from "@/db/client";
 import { customer, domainName, job, jobAssignee, note, user } from "@/db/schema";
-import type { Workspace } from "@/domain/catalog";
-import { describeJobChanges } from "@/domain/job-changes";
+import type { CategoryRef } from "@/domain/categories";
+import { describeJobChanges, type EditableJobFields } from "@/domain/job-changes";
 import { isTerminal, type Status } from "@/domain/status";
+import { catalogLabels, currentSelection, loadJobCatalogs } from "@/server/categories";
 import type { Deps, NotifyPayload } from "@/server/deps";
 import { UserError } from "@/server/errors";
 import { assignmentNotice, fireNotify, getActiveUserIds, IntakeFieldError, jobPatch, updateJobDetails, type Job } from "@/server/jobs";
@@ -21,7 +22,8 @@ export const ASSIGNEE_INACTIVE = "Utente non attivo: non può essere assegnato";
 export const JOB_CLOSED = "Il progetto è chiuso: riaprilo per modificarlo";
 
 /**
- * Fields "Modifica progetto" may send (strict). `category` is the project type key, `deadline` a
+ * Fields "Modifica progetto" may send (strict). `categoryIds` / `serviceIds` replace the project's
+ * categories (at least one) and services, `deadline` a
  * Rome day `YYYY-MM-DD` (null removes it), `domainId` a domain of the same customer (null removes it).
  */
 export const jobEditPatch = jobPatch;
@@ -56,6 +58,7 @@ export function editJob(
     if (!prev) throw new UserError("Progetto non trovato");
     if (isTerminal(prev.status)) throw new UserError(JOB_CLOSED);
     if (prev.updatedAt.getTime() !== opts.expectedUpdatedAt) throw new UserError(STALE_STATUS);
+    const prevFields: EditableJobFields = { ...prev, ...currentSelection(tx, jobId) };
     const at = new Date(Math.max(deps.now().getTime(), prev.updatedAt.getTime() + 1));
     let r: ReturnType<typeof updateJobDetails>;
     try {
@@ -73,7 +76,7 @@ export function editJob(
     }
     const codeOf = (id: string) => tx.select({ code: job.code }).from(job).where(eq(job.id, id)).get()?.code ?? id;
     const domainOf = (id: string) => tx.select({ name: domainName.name }).from(domainName).where(eq(domainName.id, id)).get()?.name ?? id;
-    const changes = describeJobChanges(prev, r.job, codeOf, domainOf);
+    const changes = describeJobChanges(prevFields, { ...r.job, ...currentSelection(tx, jobId) }, codeOf, domainOf, catalogLabels(tx));
     if (r.addedAssigneeIds.length) {
       changes.push(`Assegnato a ${r.addedAssigneeIds.map((id) => userName(tx, id)).join(", ")} (regole di assegnazione)`);
     }
@@ -89,12 +92,13 @@ export function editJob(
 /** What "Modifica progetto" shows and edits, as plain data. */
 export type EditableJob = {
   id: string;
-  workspace: Workspace;
   /** job.updatedAt (epoch ms): the edit is refused (STALE_STATUS) if the project changed since. */
   updatedAt: number;
   title: string;
-  /** Project type key. */
-  category: string | null;
+  /** Category ids of the project (archived ones included: they stay until removed). */
+  categoryIds: string[];
+  /** Service ids of the project. */
+  serviceIds: string[];
   urgency: "standard" | "priorita" | "emergenza";
   description: string;
   /** Rome day `YYYY-MM-DD`. */
@@ -108,10 +112,9 @@ export function loadEditableJob(db: Db, jobId: string): EditableJob | null {
   if (!j) return null;
   return {
     id: j.id,
-    workspace: j.workspace,
     updatedAt: j.updatedAt.getTime(),
     title: j.title,
-    category: j.category,
+    ...currentSelection(db, jobId),
     urgency: j.urgency,
     description: j.description,
     deadline: j.deadline,
@@ -121,17 +124,19 @@ export function loadEditableJob(db: Db, jobId: string): EditableJob | null {
 }
 
 /** Projects "Modifica progetto" may link: the other projects of the same customer. */
-export type LinkCandidate = { id: string; code: string; title: string; workspace: Workspace; status: Status };
+export type LinkCandidate = { id: string; code: string; title: string; categories: CategoryRef[]; status: Status };
 
 export function linkCandidates(db: Db, jobId: string): LinkCandidate[] {
   const j = db.select({ customerId: job.customerId }).from(job).where(eq(job.id, jobId)).get();
   if (!j) return [];
-  return db
-    .select({ id: job.id, code: job.code, title: job.title, workspace: job.workspace, status: job.status })
+  const rows = db
+    .select({ id: job.id, code: job.code, title: job.title, status: job.status })
     .from(job)
     .where(and(eq(job.customerId, j.customerId), ne(job.id, jobId)))
     .orderBy(asc(job.createdAt))
     .all();
+  const catalogs = loadJobCatalogs(db, rows.map((r) => r.id));
+  return rows.map((r) => ({ ...r, categories: catalogs.get(r.id)?.categories ?? [] }));
 }
 
 /** Users that can be assigned (active, not banned), by name. */

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { user } from "@/db/schema";
-import { listRules, saveRules, RULE_NO_USERS } from "@/server/rules";
-import { createJob } from "@/server/jobs";
+import { archiveCategory, createCategory } from "@/server/categories";
+import { listRules, saveRules, RULE_NO_USERS, type RuleInput } from "@/server/rules";
+import { createJob, intakeInput } from "@/server/jobs";
 import { projectInput } from "../helpers/project";
 import { createCustomer } from "@/server/customers";
 import { createTestDb } from "../helpers/db";
@@ -15,48 +16,65 @@ function seed() {
   return db;
 }
 
+const rule = (o: Partial<RuleInput> = {}): RuleInput => ({ categoryId: null, serviceId: null, urgency: null, userIds: ["u1"], enabled: true, ...o });
+
 describe("rules service", () => {
-  it("replaces all rules, ordering positions per workspace", () => {
+  it("replaces all rules; the position is the order of the list", () => {
     const db = seed();
-    saveRules(db, [{ workspace: "web", projectType: "landing", urgency: null, userIds: ["u1"], enabled: true }]);
+    saveRules(db, [rule({ categoryId: "siti_web", serviceId: "landing" })]);
     const saved = saveRules(db, [
-      { workspace: "mkt", projectType: null, urgency: "emergenza", userIds: ["u2"], enabled: true },
-      { workspace: "web", projectType: "ecommerce", urgency: null, userIds: ["u2", "u1", "u2"], enabled: true },
-      { workspace: "web", projectType: null, urgency: "priorita", userIds: ["u1"], enabled: false },
+      rule({ categoryId: "marketing", urgency: "emergenza", userIds: ["u2"] }),
+      rule({ categoryId: "siti_web", serviceId: "ecommerce", userIds: ["u2", "u1", "u2"] }),
+      rule({ urgency: "priorita", enabled: false }),
     ]);
-    expect(saved.map((r) => [r.workspace, r.projectType, r.position])).toEqual([
-      ["mkt", null, 0],
-      ["web", "ecommerce", 0],
-      ["web", null, 1],
+    expect(saved.map((r) => [r.categoryId, r.serviceId, r.position])).toEqual([
+      ["marketing", null, 0],
+      ["siti_web", "ecommerce", 1],
+      [null, null, 2],
     ]);
     expect(saved[1].userIds).toEqual(["u2", "u1"]);
-    expect(saved.every((r) => !("category" in r) && !("deviceType" in r))).toBe(true);
+    expect(saved.every((r) => !("workspace" in r) && !("projectType" in r))).toBe(true);
     expect(listRules(db)).toEqual(saved);
   });
 
-  it("rejects a project type of another workspace, no users, unknown users", () => {
+  it("rejects a service of another category, a service without category, no users, unknown users and unknown categories", () => {
     const db = seed();
-    saveRules(db, [{ workspace: "web", projectType: "landing", urgency: null, userIds: ["u1"], enabled: true }]);
-    expect(() => saveRules(db, [{ workspace: "mkt", projectType: "ecommerce", urgency: null, userIds: ["u1"], enabled: true }])).toThrow(
-      "Tipo di progetto non valido",
-    );
-    expect(() => saveRules(db, [{ workspace: "web", projectType: null, urgency: null, userIds: [], enabled: true }])).toThrow(RULE_NO_USERS);
-    expect(() => saveRules(db, [{ workspace: "web", projectType: null, urgency: null, userIds: ["ghost"], enabled: true }])).toThrow(
-      "Utente non trovato",
-    );
+    saveRules(db, [rule({ categoryId: "siti_web", serviceId: "landing" })]);
+    expect(() => saveRules(db, [rule({ categoryId: "marketing", serviceId: "ecommerce" })])).toThrow("Servizio non valido per la categoria scelta");
+    expect(() => saveRules(db, [rule({ serviceId: "ecommerce" })])).toThrow("Scegli la categoria del servizio");
+    expect(() => saveRules(db, [rule({ categoryId: "zzz" })])).toThrow("Categoria non valida");
+    expect(() => saveRules(db, [rule({ userIds: [] })])).toThrow(RULE_NO_USERS);
+    expect(() => saveRules(db, [rule({ userIds: ["ghost"] })])).toThrow("Utente non trovato");
     // nothing was replaced
     expect(listRules(db)).toHaveLength(1);
   });
 
+  it("a rule may name an archived category", () => {
+    const db = seed();
+    createCategory(db, { label: "Video" });
+    archiveCategory(db, "video");
+    expect(saveRules(db, [rule({ categoryId: "video" })])).toHaveLength(1);
+  });
+
   it("saved rules drive the assignment of a new job (e-commerce → u2 only)", () => {
     const db = seed();
-    saveRules(db, [{ workspace: "web", projectType: "ecommerce", urgency: null, userIds: ["u2"], enabled: true }]);
+    saveRules(db, [rule({ categoryId: "siti_web", serviceId: "ecommerce", userIds: ["u2"] })]);
     const c = createCustomer(db, { name: "Mario Rossi", phone: "3471234567" });
     const { deps } = testDeps();
-    const shop = createJob(db, projectInput(c.id, { projectType: "ecommerce", title: "Shop" }), "u1", deps);
+    const create = (o: Parameters<typeof projectInput>[1]) => createJob(db, intakeInput.parse(projectInput(c.id, o)), "u1", deps);
+    const shop = create({ serviceIds: ["ecommerce"], title: "Shop" });
     expect(shop.assigneeIds).toEqual(["u2"]);
-    const landing = createJob(db, projectInput(c.id, { projectType: "landing", title: "Landing" }), "u1", deps);
+    const landing = create({ serviceIds: ["landing"], title: "Landing" });
     // no rule matches → every active user (u3 is deactivated)
     expect(landing.assigneeIds.sort()).toEqual(["u1", "u2"]);
+  });
+
+  it("a multi-category project is routed by every matching category rule", () => {
+    const db = seed();
+    saveRules(db, [rule({ categoryId: "siti_web", userIds: ["u1"] }), rule({ categoryId: "marketing", userIds: ["u2"] })]);
+    const c = createCustomer(db, { name: "Mario Rossi", phone: "3471234567" });
+    const { deps } = testDeps();
+    const both = createJob(db, intakeInput.parse(projectInput(c.id, { categoryIds: ["siti_web", "marketing"], serviceIds: [] })), "u1", deps);
+    expect(both.assigneeIds.sort()).toEqual(["u1", "u2"]);
   });
 });

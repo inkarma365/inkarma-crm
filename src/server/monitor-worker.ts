@@ -4,7 +4,9 @@ import { domainCheck, domainName } from "@/db/schema";
 import type { Deps } from "@/server/deps";
 import { refreshDueWhois } from "@/server/domain-lookup";
 import { runShareMaintenance } from "@/server/files/shares";
+import { runGoogleCalendarSync } from "@/server/google-calendar/sync";
 import { purgeOldHealthChecks, runHealthTick } from "@/server/health";
+import { purgeOldQuoteViews } from "@/server/quote-link";
 import { runRenewalReminders } from "@/server/renewal-reminders";
 import { checkDomainNow, type checkSite } from "@/server/uptime";
 
@@ -53,12 +55,15 @@ export function startMonitorWorker(getDb: () => Db, getDeps: () => Deps): () => 
     { name: "condivisioni", interval: 15 * MINUTE_MS, run: runShareMaintenance },
     // server health rounds: due every `health.checkEveryMinutes`, see runHealthTick
     { name: "stato server", interval: 30_000, run: runHealthTick },
+    // two-way Google Calendar sync of every connected user; a no-op without the OAuth client
+    { name: "google calendar", interval: 2 * MINUTE_MS, run: (db: Db, deps: Deps) => runGoogleCalendarSync(db, deps) },
     {
       name: "pulizia storico",
       interval: DAY_MS,
       run: (db: Db, deps: Deps) => {
         purgeOldChecks(db, deps.now());
         purgeOldHealthChecks(db, deps.now());
+        purgeOldQuoteViews(db, deps.now()); // raw quote-link visits, 12 months
       },
     },
   ];

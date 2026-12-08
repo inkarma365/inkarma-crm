@@ -7,6 +7,7 @@ import { requirePublicBaseUrl } from "@/server/deps";
 import { loadProjectSheetData, type ProjectSheetData } from "@/server/documents";
 import { UserError } from "@/server/errors";
 import { registerFonts } from "./fonts";
+import { Letterhead } from "./letterhead";
 import { QrCode } from "./qr";
 import { base, FAINT, INK, mm, MUTED, RULE, semibold } from "./styles";
 
@@ -58,7 +59,7 @@ const S = {
   },
 };
 
-function Section({ title, children, style }: { title: string; children: ReactNode; style?: object }) {
+export function Section({ title, children, style }: { title: string; children: ReactNode; style?: object }) {
   return (
     <View style={{ marginTop: mm(2.7), ...style }}>
       <Text style={S.sectionTitle} minPresenceAhead={mm(10)}>
@@ -81,19 +82,10 @@ function Field({ label, value, labelWidth = mm(23) }: { label: string; value: Re
 }
 
 function Header({ data }: { data: ProjectSheetData }) {
-  const c = data.company;
-  const muted = { fontSize: 7.5, color: MUTED, lineHeight: 1.4 };
   return (
     <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", borderBottomWidth: 1, borderBottomColor: INK, paddingBottom: mm(2.5) }}>
       <View style={{ flex: 1, paddingRight: mm(6) }}>
-        <Text style={{ ...semibold, fontSize: 15, lineHeight: 1.1, marginBottom: 2 }}>{c.name}</Text>
-        <Text style={muted}>{[c.legalName, c.address].filter(Boolean).join(" · ")}</Text>
-        <Text style={muted}>
-          {[c.vat && `P.IVA ${c.vat}`, c.rea && `REA ${c.rea}`, c.pec && `PEC ${c.pec}`].filter(Boolean).join(" · ")}
-        </Text>
-        <Text style={muted}>
-          {[c.phone && `Tel. ${c.phone}`, c.email, c.website?.replace(/^https?:\/\//, "")].filter(Boolean).join(" · ")}
-        </Text>
+        <Letterhead company={data.company} logo={data.logo} />
       </View>
       <View style={{ alignItems: "flex-end" }}>
         <Text style={S.label}>Progetto</Text>
@@ -118,8 +110,8 @@ function CustomerAndProject({ data }: { data: ProjectSheetData }) {
         <Field label="Indirizzo" value={c.address} />
       </Section>
       <Section title="Progetto" style={{ flex: 1 }}>
-        <Field label="Linea" value={j.workspaceLabel} />
-        <Field label="Tipo" value={j.typeLabel} />
+        <Field label="Categorie" value={j.categoriesLabel} />
+        <Field label="Servizi" value={j.servicesLabel} />
         <Field label="Urgenza" value={j.urgency} />
         <Field label="Consegna prevista" value={j.deadlineLabel} />
         <Field label="Dominio" value={data.domain} />
@@ -176,7 +168,7 @@ function Paragraph({ text }: { text: string }) {
 }
 
 /** Leading unnumbered paragraphs (draft notice, title) full width; the rest in two balanced columns. */
-function Conditions({ text }: { text: string }) {
+export function Conditions({ text }: { text: string }) {
   const paras = text
     .split(/\n\s*\n/)
     .map((p) => p.trim().replace(/[ \t]*\n[ \t]*/g, " "))
@@ -352,7 +344,7 @@ function ReceiptCopy({ data, copy, printedAt }: { data: ProjectSheetData; copy: 
     <Page size="A4" style={S.page}>
       <Header data={data} />
       <Text style={{ ...semibold, fontSize: 12.5, marginTop: mm(3) }}>
-        Scheda progetto — {data.job.workspaceLabel}
+        Scheda progetto — {data.job.categoriesLabel || data.job.code}
       </Text>
       <CustomerAndProject data={data} />
       <Brief data={data} />

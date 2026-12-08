@@ -19,7 +19,10 @@ export const DEPLOY_ENV_KEYS = [
   "MAIL_TRANSPORT", "TRUSTED_PROXY_HOPS", "AUTH_RATE_LIMIT_DISABLED",
   "GOOGLE_PLACES_API_KEY", "NEXT_PUBLIC_GOOGLE_PLACES_API_KEY", "PLACES_TRANSPORT",
   "MONITOR_WORKER", "DOMAIN_LOOKUP", "FILES_LOCAL_ROOT", "FILES_MAX_UPLOAD_MB",
+  "GOOGLE_CALENDAR_CLIENT_ID", "GOOGLE_CALENDAR_CLIENT_SECRET",
   "HETZNER_WEBDAV_URL", "HETZNER_WEBDAV_USER", "HETZNER_WEBDAV_PASS", "HETZNER_WEBDAV_ROOT",
+  "OPENROUTER_API_KEY", "OPENROUTER_TRANSPORT", "MAIL_IMAP_TRANSPORT", "MAIL_SYNC",
+  "TICKET_WORKER", "TICKET_DNS",
 ] as const;
 
 /**
@@ -27,7 +30,7 @@ export const DEPLOY_ENV_KEYS = [
  * every deploy and by hand). Messages name variables and problems, never values.
  * Errors: everything productionEnvErrors refuses at start-up, plus a missing .env, a .env readable
  * by others, no PORT, DATA_DIR inside the app folder (a deploy replaces that folder) and the
- * test-only switches (AUTH_RATE_LIMIT_DISABLED, fake Places transport). Warnings: features that will be off (push, email) or surprising.
+ * test-only switches (AUTH_RATE_LIMIT_DISABLED, fake Places, OpenRouter and IMAP transports). Warnings: features that will be off (push, email, mail assistant) or surprising.
  * `envMode` is the .env permission bits (null = no .env); `appDir` and relative DATA_DIR resolve
  * against the current directory, which is the app folder for the server and for the scripts.
  */
@@ -59,8 +62,12 @@ export function deployEnvReport(env: Env, opts: { appDir: string; envMode: numbe
     }
   }
 
-  for (const k of ["PLACES_TRANSPORT"]) {
+  for (const k of ["PLACES_TRANSPORT", "OPENROUTER_TRANSPORT", "MAIL_IMAP_TRANSPORT", "TICKET_DNS"]) {
     if (val(k) === "fake") errors.push(`${k}=fake è solo per test ed e2e: toglila (in produzione le risposte sarebbero finte).`);
+  }
+
+  if (!val("OPENROUTER_API_KEY")) {
+    warnings.push("OPENROUTER_API_KEY non impostata: assistente AI della posta spento (la posta funziona senza smistamento né bozze).");
   }
 
   if (val("AUTH_RATE_LIMIT_DISABLED") === "1") errors.push("AUTH_RATE_LIMIT_DISABLED=1 è solo per i test e2e: toglilo (limite ai tentativi di login).");
@@ -78,6 +85,15 @@ export function deployEnvReport(env: Env, opts: { appDir: string; envMode: numbe
   }
   if (val("NEXT_PUBLIC_GOOGLE_PLACES_API_KEY")) {
     errors.push("NEXT_PUBLIC_GOOGLE_PLACES_API_KEY va tolta: la chiave Google resta sul server, usa solo GOOGLE_PLACES_API_KEY.");
+  }
+
+  // Google Calendar sync: both or neither. Only one of the two can never work, so that is an error.
+  const gId = val("GOOGLE_CALENDAR_CLIENT_ID");
+  const gSecret = val("GOOGLE_CALENDAR_CLIENT_SECRET");
+  if (gId && !gSecret) errors.push("GOOGLE_CALENDAR_CLIENT_ID impostato ma GOOGLE_CALENDAR_CLIENT_SECRET manca: Google Calendar non funzionerebbe. Imposta entrambe o nessuna.");
+  else if (!gId && gSecret) errors.push("GOOGLE_CALENDAR_CLIENT_SECRET impostato ma GOOGLE_CALENDAR_CLIENT_ID manca: Google Calendar non funzionerebbe. Imposta entrambe o nessuna.");
+  else if (!gId && !gSecret) {
+    warnings.push("GOOGLE_CALENDAR_CLIENT_ID/GOOGLE_CALENDAR_CLIENT_SECRET mancanti: sincronizzazione con Google Calendar disattivata (configurazione in docs/deploy.md).");
   }
 
   if (val("MAIL_TRANSPORT") === "outbox") {

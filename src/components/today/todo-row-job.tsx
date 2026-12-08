@@ -4,6 +4,7 @@ import { ArrowRight, ListChecks, MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { StatusDot, UrgencyBadge } from "@/components/job/status-badge";
 import { Button } from "@/components/ui/button";
+import { categoryColorClass } from "@/domain/categories";
 import { projectHref } from "@/domain/paths";
 import type { TodoJob } from "@/domain/priority";
 import { STATUS_LABELS } from "@/domain/status";
@@ -11,8 +12,6 @@ import { cn } from "@/lib/utils";
 import { DRAGGING, type RowProps } from "./row-drag";
 import { RowMenu } from "./row-menu";
 
-/** Workspace colour as the row's left edge (static strings so Tailwind keeps them). */
-export const WS_EDGE = { web: "border-l-ws-web", mkt: "border-l-ws-mkt" } as const;
 
 const URGENCY_REASONS = new Set(["Urgente", "Alta"]);
 
@@ -52,7 +51,7 @@ export function TodoRowJob({ item, pinned, move, drag, waiting = false }: RowPro
     <li
       ref={drag?.ref}
       style={drag?.style}
-      className={cn("relative border-l-[3px] transition-colors has-[a[data-row]:hover]:bg-muted/50", WS_EDGE[item.workspace], drag?.dragging && DRAGGING)}
+      className={cn("relative border-l-[3px] transition-colors has-[a[data-row]:hover]:bg-muted/50", categoryColorClass(item.categories[0]?.color).edge, drag?.dragging && DRAGGING)}
     >
       <div className={cn("flex items-start gap-1 py-2.5 pr-1", drag ? "pl-0" : "pl-3 md:pl-4")}>
         {drag?.handle}
@@ -72,6 +71,14 @@ export function TodoRowJob({ item, pinned, move, drag, waiting = false }: RowPro
             {item.title}
             <span className="text-muted-foreground"> · {item.customer}</span>
           </p>
+          {item.quoteHint && (
+            <p
+              data-testid="quote-hint"
+              className={cn("text-xs", item.quoteHint.tone === "warn" ? "font-medium text-amber-800 dark:text-amber-300" : "text-muted-foreground")}
+            >
+              {item.quoteHint.text}
+            </p>
+          )}
           {(!waiting || item.openTasks > 0) && (
           <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
             {/* waiting rows already say the status in their reason ("Proposta inviata da 3 gg") */}

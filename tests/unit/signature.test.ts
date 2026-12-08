@@ -84,14 +84,14 @@ const dataUrl = (b: Buffer, mime = "image/png") => `data:${mime};base64,${b.toSt
 const SIGN_PNG = makePng(240, 80, (x, y) => (Math.abs(y - x / 3) < 3 ? [20, 20, 30, 255] : [0, 0, 0, 0]));
 const SIGN = dataUrl(SIGN_PNG);
 
-function setup(c: Partial<CustomerInput> = {}, ws: "web" | "mkt" = "web") {
+function setup(c: Partial<CustomerInput> = {}, cat: "siti_web" | "marketing" = "siti_web") {
   const db = createTestDb();
   db.insert(user).values({ id: "u1", name: "Anna Operatrice", email: "anna@x.it", role: "user" }).run();
   const customer = createCustomer(db, { name: "Mario Rossi", phone: "+39 347 123 4567", email: "mario@example.com", ...c });
   const { deps } = testDeps({ baseUrl: BASE });
   const { job: j } = createJob(
     db,
-    intakeInput.parse(projectInput(customer.id, { workspace: ws, projectType: ws === "web" ? "sito_vetrina" : "seo" })),
+    intakeInput.parse(projectInput(customer.id, { categoryIds: [cat], serviceIds: [cat === "siti_web" ? "sito_vetrina" : "seo"] })),
     "u1",
     deps,
   );
@@ -473,7 +473,7 @@ describe("markPaperSigned", () => {
       signedAt: now.getTime(),
       byUserId: "u1",
       // Task 12b (I1): the conditions current when it is marked
-      conditionsSnapshot: expect.objectContaining({ workspace: "web", at: now.getTime() }),
+      conditionsSnapshot: expect.objectContaining({ at: now.getTime() }),
     });
     expect(getJob(s).signature).toEqual(sig);
     expect(notes(s).map((n) => n.body)).toEqual(["Scheda progetto firmata su carta"]);
@@ -517,7 +517,7 @@ describe("loadSignPage", () => {
     if (p.state !== "active") throw new Error(p.state);
     expect(p.code).toBe(s.job.code);
     expect(p.title).toBe("Sito vetrina");
-    expect(p.typeLabel).toBe("Sito vetrina");
+    expect(p.servicesLabel).toBe("Sito vetrina");
     expect(p.conditions).toContain("inKarma"); // {{ragioneSociale}} filled in
     expect(p.conditions).not.toContain("{{");
     const json = JSON.stringify(p);

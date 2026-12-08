@@ -1,10 +1,11 @@
 import { and, asc, desc, eq, inArray, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { customer, domainName, job } from "@/db/schema";
-import type { Workspace } from "@/domain/catalog";
+import type { CategoryRef } from "@/domain/categories";
 import { normalizeDomainName } from "@/domain/domain-name";
 import { phoneDigits } from "@/domain/phone";
 import type { Status } from "@/domain/status";
+import { loadJobCatalogs } from "@/server/categories";
 import { customerIdsByPhone } from "@/server/customers";
 
 export type SearchJob = {
@@ -12,13 +13,16 @@ export type SearchJob = {
   code: string;
   customer: string;
   status: Status;
-  workspace: Workspace;
+  /** The project's categories (the first one gives the colour). */
+  categories: CategoryRef[];
   /** Project name. */
   title: string;
 };
 export type SearchDomain = { id: string; name: string; customer: string };
+/** Support requests (only for who may use the support desk; added by the route, see `/api/search`). */
+export type SearchTicket = { id: string; code: string; subject: string; requester: string };
 /** `domains` is absent when the query is too short (and for callers that only read `jobs`). */
-export type SearchResult = { jobs: SearchJob[]; customers: { id: string; name: string }[]; domains?: SearchDomain[] };
+export type SearchResult = { jobs: SearchJob[]; customers: { id: string; name: string }[]; domains?: SearchDomain[]; tickets?: SearchTicket[] };
 
 export const SEARCH_MAX = 20;
 const MAX_CUSTOMERS = 5;
@@ -97,13 +101,14 @@ export function searchAll(db: Db, rawQ: string, opts: { openOnly?: boolean } = {
   if (jobIds.length === 0) return { jobs: [], customers, ...(domains && { domains }) };
 
   const rows = db
-    .select({ id: job.id, code: job.code, title: job.title, status: job.status, workspace: job.workspace, customer: customer.name })
+    .select({ id: job.id, code: job.code, title: job.title, status: job.status, customer: customer.name })
     .from(job)
     .innerJoin(customer, eq(customer.id, job.customerId))
     .where(inArray(job.id, jobIds))
     .all();
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const jobs = jobIds.map((id) => byId.get(id)!);
+  const catalogs = loadJobCatalogs(db, jobIds);
+  const jobs = jobIds.map((id) => ({ ...byId.get(id)!, categories: catalogs.get(id)?.categories ?? [] }));
   return { jobs, customers, ...(domains && { domains }) };
 }
 

@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { MAIN_NAV, isActivePath, type NavItem } from "./nav-items";
+import { MailBadge } from "./mail-badge";
+import { MAIN_NAV, isActivePath, visibleNav, type NavItem, type ShellFeatures } from "./nav-items";
+import { TicketBadge } from "./ticket-badge";
 import { NavPending } from "./nav-pending";
 import { NewIntakeFab } from "./new-intake-button";
 
-function BarLink({ item, pathname }: { item: NavItem; pathname: string }) {
+function BarLink({ item, pathname, ticketBadge }: { item: NavItem; pathname: string; ticketBadge: number }) {
   const active = isActivePath(pathname, item.href);
   return (
     <Link
@@ -19,30 +21,37 @@ function BarLink({ item, pathname }: { item: NavItem; pathname: string }) {
       )}
     >
       {active ? <span className="absolute top-0 h-0.5 w-8 rounded-full bg-brand" aria-hidden /> : <NavPending className="top-0 w-8" />}
-      <item.icon className={cn("size-5", active && "text-brand")} />
+      <span className="relative">
+        <item.icon className={cn("size-5", active && "text-brand")} />
+        {item.badge === "mail" && <MailBadge className="absolute -top-1.5 left-3" />}
+        {item.badge === "tickets" && <TicketBadge initial={ticketBadge} className="absolute -top-1.5 left-3" />}
+      </span>
       {item.shortLabel}
     </Link>
   );
 }
 
 /** Focused task screens with their own sticky action bar: no bottom bar there. */
-const HIDDEN_ON = /^\/w\/[^/]+\/nuova$/;
+const HIDDEN_ON = /^\/progetti\/nuovo$/;
 
-/** Mobile bottom bar: Oggi, RD, [+], RE, Calendario. */
-export function BottomNav() {
+/** Mobile bottom bar: Oggi, Posta, [Assistenza], [+], Progetti, Calendario (MAIN_NAV order, the button in the middle). */
+export function BottomNav({ features }: { features: ShellFeatures }) {
   const pathname = usePathname();
-  const [oggi, rd, re, cal] = MAIN_NAV;
   if (HIDDEN_ON.test(pathname)) return null;
+  const items = visibleNav(MAIN_NAV, features);
+  const half = Math.ceil(items.length / 2);
   return (
     <nav
       aria-label="Navigazione principale"
-      className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
     >
-      <BarLink item={oggi} pathname={pathname} />
-      <BarLink item={rd} pathname={pathname} />
+      {items.slice(0, half).map((item) => (
+        <BarLink key={item.href} item={item} pathname={pathname} ticketBadge={features.ticketBadge} />
+      ))}
       <NewIntakeFab />
-      <BarLink item={re} pathname={pathname} />
-      <BarLink item={cal} pathname={pathname} />
+      {items.slice(half).map((item) => (
+        <BarLink key={item.href} item={item} pathname={pathname} ticketBadge={features.ticketBadge} />
+      ))}
     </nav>
   );
 }

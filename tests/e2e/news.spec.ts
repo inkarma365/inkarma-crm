@@ -63,7 +63,7 @@ test("closing with Escape counts as read", async ({ page }) => {
 });
 
 test("it never interrupts a new project and shows up at the next page", async ({ page }) => {
-  await signIn(page, "/w/web/nuova");
+  await signIn(page, "/progetti/nuovo");
   await expect(page.getByRole("button", { name: "Crea progetto", exact: true })).toBeEnabled({ timeout: 30_000 });
   await page.waitForTimeout(1500);
   await expect(dialog(page)).toHaveCount(0);
@@ -73,7 +73,7 @@ test("it never interrupts a new project and shows up at the next page", async ({
 
 test("it never covers the print banner after Crea e stampa", async ({ page }) => {
   setLastSeen(LATEST_NEWS);
-  await signIn(page, "/w/web/nuova");
+  await signIn(page, "/progetti/nuovo");
   await expect(page.getByRole("button", { name: "Crea progetto", exact: true })).toBeEnabled({ timeout: 30_000 });
   setLastSeen(0); // a release published while the new project form is open
   await page.reload();

@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
-import { PublicContacts, PublicFooter, PublicHeader, PublicShell } from "@/components/public/shell";
+import { PublicContacts, PublicFooter, PublicHeader, PublicShell, PublicTrackingNote } from "@/components/public/shell";
+import { QuoteOpenBeacon } from "@/components/public/quote-open-beacon";
 import { QuotePanel } from "@/components/public/quote-panel";
 import { StatusBadge, StatusDot } from "@/components/job/status-badge";
-import { WS_DOT } from "@/components/shell/nav-items";
+import { categoryColorClass } from "@/domain/categories";
 import { getDb } from "@/db/client";
 import { PROJECT_PHASES, STATUS_LABELS, type Status } from "@/domain/status";
-import { formatDate, formatEuro, formatTime, formatWhen } from "@/lib/format";
+import { formatQuoteAmount, quoteBreakdown } from "@/domain/quote-totals";
+import { formatDate, formatTime, formatWhen } from "@/lib/format";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { loadPublicJob } from "@/server/public-job";
@@ -67,8 +69,11 @@ export default async function PublicJobPage({ params }: Props) {
       <main className="mx-auto w-full max-w-2xl flex-1 space-y-4 px-4 py-6 sm:py-10">
         <section aria-labelledby="job-title" className={card}>
           <p className="flex items-center gap-2 text-xs font-medium tracking-wider text-muted-foreground uppercase">
-            <span className={cn("size-2 rounded-full", WS_DOT[pub.workspace])} aria-hidden />
-            {[pub.workspaceLabel, pub.typeLabel].filter(Boolean).join(" · ")}
+            {pub.categories.length === 0 && <span className="size-2 rounded-full bg-muted-foreground" aria-hidden />}
+            {pub.categories.map((c) => (
+              <span key={c.label} className={cn("size-2 rounded-full", categoryColorClass(c.color).dot)} aria-hidden />
+            ))}
+            {[pub.categoriesLabel, pub.servicesLabel].filter(Boolean).join(" · ")}
           </p>
           <h1 id="job-title" className="mt-3">
             <span className="block text-sm text-muted-foreground">Il suo progetto</span>
@@ -138,7 +143,9 @@ export default async function PublicJobPage({ params }: Props) {
             quote={
               pub.quote
                 ? {
-                    amount: formatEuro(pub.quote.amountCents),
+                    amount: formatQuoteAmount(pub.quote.amountCents, pub.quote.customerKind, pub.quote.vatRate),
+                    rows: quoteBreakdown(pub.quote.amountCents, pub.quote.customerKind, pub.quote.vatRate).rows,
+                    expiredOn: pub.quote.expiredOn ? formatDate(pub.quote.expiredOn) : null,
                     description: pub.quote.description,
                     version: pub.quote.version,
                     sentAt: pub.quote.sentAt ? formatDate(pub.quote.sentAt) : null,
@@ -150,6 +157,19 @@ export default async function PublicJobPage({ params }: Props) {
                 : null
             }
           />
+        )}
+
+        {pub.quoteLinkToken && pub.quote?.canRespond && (
+          <>
+            <p className="px-1 text-sm text-muted-foreground">
+              <a className="font-medium text-foreground underline underline-offset-4" href={`/preventivo-${pub.quoteLinkToken}`} data-testid="quote-link">
+                Apri il preventivo su carta intestata
+              </a>{" "}
+              per leggerlo per intero e scaricarlo in PDF.
+            </p>
+            {/* reading the proposal here counts as opening the quote link */}
+            <QuoteOpenBeacon token={pub.quoteLinkToken} source="progetto" />
+          </>
         )}
 
         <section aria-labelledby="progress-title" className={card}>
@@ -187,6 +207,7 @@ export default async function PublicJobPage({ params }: Props) {
 
         <PublicContacts company={company} code={pub.code} />
       </main>
+      {pub.quoteLinkToken && pub.quote?.canRespond && <PublicTrackingNote privacyUrl={pub.privacyUrl} />}
       <PublicFooter company={company} />
     </PublicShell>
   );

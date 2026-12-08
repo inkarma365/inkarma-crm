@@ -1,10 +1,13 @@
 import { asc, desc, eq, or, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { customer, domainName, job, jobAssignee, note, statusEvent, user, type QuoteResponse, type SignatureMode } from "@/db/schema";
-import type { Workspace } from "@/domain/catalog";
+import type { CategoryRef } from "@/domain/categories";
+import { quoteValidUntil } from "@/domain/quote-follow-up";
 import { isTerminal, type Status } from "@/domain/status";
 import { listAttachments } from "@/server/attachments";
+import { loadJobCatalogs } from "@/server/categories";
 import { listJobEvents } from "@/server/events";
+import { listJobQuoteLinks, type JobQuoteLink } from "@/server/quote-link";
 import { listUsers } from "@/server/job-list";
 import { getSettings } from "@/server/settings";
 import { CUSTOMER_ACTOR, signatureAttachment } from "@/server/signature";
@@ -12,10 +15,12 @@ import { statusWhatsAppUrl, type EmailStatus } from "@/server/status";
 import { listJobTasks } from "@/server/tasks";
 
 
-export type LinkedJob = { id: string; code: string; title: string; workspace: Workspace; status: Status; createdAt: Date };
+export type LinkedJob = { id: string; code: string; title: string; categories: CategoryRef[]; status: Status; createdAt: Date };
 
 export type TimelineItem =
   | { kind: "note"; id: string; at: Date; author: string; body: string }
+  /** The customer opened the link of a quote version for the first time (not a `note`: it has no author). */
+  | { kind: "quote_open"; id: string; at: Date; version: number }
   | {
       kind: "status";
       id: string;
@@ -52,7 +57,15 @@ export type JobQuote = {
     ip: string | null;
     /** Operator who recorded a phone / email / in-person answer. */
     recordedBy: string | null;
+    /** Answered on the link after the printed validity ended. */
+    afterExpiry: boolean;
   } | null;
+  /** The printed validity ended on this day (end of day, Rome), or null (no validity set). */
+  validUntil: Date | null;
+  /** Link of the current version with its tracking, or null (nothing was sent through a link). */
+  link: JobQuoteLink | null;
+  /** Earlier versions, newest first, without the visit list. */
+  olderLinks: JobQuoteLink[];
 };
 
 /** Operator view of the receipt signature (the image is served by /api/files/<imageId>). */
@@ -95,12 +108,15 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
 
   const linkedConds = [eq(job.linkedJobId, id)];
   if (j.linkedJobId) linkedConds.push(eq(job.id, j.linkedJobId));
-  const linked: LinkedJob[] = db
-    .select({ id: job.id, code: job.code, title: job.title, workspace: job.workspace, status: job.status, createdAt: job.createdAt })
+  const linkedRows = db
+    .select({ id: job.id, code: job.code, title: job.title, status: job.status, createdAt: job.createdAt })
     .from(job)
     .where(or(...linkedConds))
     .orderBy(asc(job.createdAt))
     .all();
+  const catalogs = loadJobCatalogs(db, [id, ...linkedRows.map((l) => l.id)]);
+  const linked: LinkedJob[] = linkedRows.map((l) => ({ ...l, categories: catalogs.get(l.id)?.categories ?? [] }));
+  const { categories, services } = catalogs.get(id)!;
 
   const assignees = db
     .select({ id: user.id, name: user.name })
@@ -121,6 +137,7 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
     .filter((e) => e.to === "proposta_inviata")
     .reverse()
     .forEach((e, i) => quoteVersionOf.set(e.id, i + 1));
+  const quoteLinks = listJobQuoteLinks(db, id, baseUrl);
   const notes = db.select().from(note).where(eq(note.jobId, id)).orderBy(desc(note.createdAt)).all();
   const latestEventId = events[0]?.id;
   const timeline: TimelineItem[] = [
@@ -137,6 +154,9 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
       ...(e.id === latestEventId && e.to === j.status ? { whatsappUrl: statusWhatsAppUrl(db, id, e.to, baseUrl) } : {}),
       ...(quoteVersionOf.has(e.id) ? { quoteVersion: quoteVersionOf.get(e.id) } : {}),
     })),
+    ...quoteLinks.flatMap((l) =>
+      l.firstOpenedAt ? [{ kind: "quote_open" as const, id: `quote-open-${l.token}`, at: l.firstOpenedAt, version: l.version }] : [],
+    ),
   ].sort((a, b) => b.at.getTime() - a.at.getTime());
 
   const photos = listAttachments(db, id, "foto").map((a) => ({ id: a.id, createdAt: a.createdAt }));
@@ -162,8 +182,12 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
                 name: answer.name ?? null,
                 ip: answer.ip ?? null,
                 recordedBy: answer.byUserId ? nameOf(answer.byUserId) : null,
+                afterExpiry: !!answer.afterExpiry,
               }
             : null,
+          validUntil: j.quoteSentAt ? quoteValidUntil(j.quoteSentAt, getSettings(db).quote.validityDays) : null,
+          link: quoteLinks.find((l) => l.version === j.quoteVersion) ?? null,
+          olderLinks: quoteLinks.filter((l) => l.version !== j.quoteVersion).map((l) => ({ ...l, views: [] })),
         }
       : null;
 
@@ -198,7 +222,8 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
   void signTokenExpiresAt;
   void rawSignature;
   return {
-    job: { ...safeJob, domain },
+    /** `categories` / `services`: the project's own (archived ones included). */
+    job: { ...safeJob, domain, categories, services },
     customer: row.customer,
     linked,
     assignees,
@@ -207,6 +232,10 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
     photos,
     emailEnabled,
     staleDays: settings.staleDays,
+    /** The quote send dialog starts with the PDF attached (Impostazioni › Preventivi). */
+    attachPdfByDefault: settings.quote.attachPdfByDefault,
+    /** VAT rate % of the quote settings: the send dialog and the card show the gross amount. */
+    vatRate: settings.quote.vatRate,
     quote,
     signature,
     signLink,

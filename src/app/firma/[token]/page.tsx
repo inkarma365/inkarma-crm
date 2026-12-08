@@ -4,9 +4,7 @@ import { cache, type ReactNode } from "react";
 import { CircleCheck, Clock } from "lucide-react";
 import { PublicContacts, PublicFooter, PublicHeader, PublicShell } from "@/components/public/shell";
 import { SignPanel } from "@/components/public/sign-panel";
-import { WS_DOT } from "@/components/shell/nav-items";
 import { getDb } from "@/db/client";
-import type { Workspace } from "@/domain/catalog";
 import { DECLARATION } from "@/domain/documents";
 import { formatDate, formatWhen } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -41,11 +39,11 @@ function Frame({ page, children }: { page: Exclude<SignPage, { state: "not_found
   );
 }
 
-function WorkspaceLine({ page }: { page: { workspace: Workspace; workspaceLabel: string } }) {
+function CategoriesLine({ page }: { page: { categoriesLabel: string } }) {
   return (
     <p className="flex items-center gap-2 text-xs font-medium tracking-wider text-muted-foreground uppercase">
-      <span className={cn("size-2 rounded-full", WS_DOT[page.workspace])} aria-hidden />
-      {page.workspaceLabel}
+      <span className="size-2 rounded-full bg-brand" aria-hidden />
+      {page.categoriesLabel}
     </p>
   );
 }
@@ -97,7 +95,7 @@ export default async function SignPageRoute({ params }: Props) {
   return (
     <Frame page={page}>
       <section aria-labelledby="sign-title" className={card}>
-        <WorkspaceLine page={page} />
+        <CategoriesLine page={page} />
         <h1 id="sign-title" className="mt-3">
           <span className="block text-sm text-muted-foreground">Firma della scheda progetto</span>
           <span className="mt-0.5 block text-2xl font-semibold tracking-tight break-words sm:text-3xl">{page.title}</span>
@@ -108,8 +106,8 @@ export default async function SignPageRoute({ params }: Props) {
         </p>
         <dl className="mt-5 grid gap-4 border-t pt-4 text-sm sm:grid-cols-[1fr_auto]">
           <div className="min-w-0">
-            <dt className="text-muted-foreground">Tipo di progetto</dt>
-            <dd className="mt-1.5 font-medium break-words">{page.typeLabel || "—"}</dd>
+            <dt className="text-muted-foreground">Servizi</dt>
+            <dd className="mt-1.5 font-medium break-words">{page.servicesLabel || "—"}</dd>
           </div>
           <div>
             <dt className="text-muted-foreground">Aperto il</dt>

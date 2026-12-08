@@ -26,10 +26,11 @@ const customer = { id: "c1", kind: "privato" as const, name: "Mario", companyNam
 
 function filled(o: Partial<IntakeDraft> = {}): IntakeDraft {
   return {
-    ...emptyDraft("web"),
+    ...emptyDraft(),
     customer,
     title: "Sito vetrina",
-    projectType: "sito_vetrina",
+    categoryIds: ["siti_web"],
+    serviceIds: ["sito_vetrina"],
     description: "Sito di cinque pagine",
     ...o,
   };
@@ -41,48 +42,55 @@ describe("draft (de)serialization", () => {
       urgency: "priorita",
       deadline: "2027-03-15",
       domain: { id: "d1", name: "rossi.it" },
-      linkedJob: { id: "j1", code: "MKT-2026-0001" },
+      linkedJob: { id: "j1", code: "PRJ-2026-0001" },
       assigneeIds: ["u1", "u2"],
     });
-    const back = parseDraft(serializeDraft(d, new Date("2026-12-02T10:00:00Z")), "web")!;
+    const back = parseDraft(serializeDraft(d, new Date("2026-12-02T10:00:00Z")))!;
     expect(back.draft).toEqual(d);
     expect(back.savedAt.toISOString()).toBe("2026-12-02T10:00:00.000Z");
     expect(back.ignoredOnce).toBe(false);
   });
-  it("rejects corrupt data, other workspace and unknown project types", () => {
-    expect(parseDraft(null, "web")).toBeNull();
-    expect(parseDraft("{nope", "web")).toBeNull();
-    expect(parseDraft(serializeDraft(filled(), new Date()), "mkt")).toBeNull();
-    const raw = serializeDraft(filled({ projectType: "seo" }), new Date());
-    expect(parseDraft(raw, "web")!.draft.projectType).toBe("");
+  it("rejects corrupt data; unknown ids are kept (the server validates them)", () => {
+    expect(parseDraft(null)).toBeNull();
+    expect(parseDraft("{nope")).toBeNull();
+    const raw = serializeDraft(filled({ categoryIds: ["marketing", "marketing", "zzz"], serviceIds: ["seo"] }), new Date());
+    expect(parseDraft(raw)!.draft).toMatchObject({ categoryIds: ["marketing", "zzz"], serviceIds: ["seo"] });
+    const hand = JSON.parse(raw);
+    hand.draft.categoryIds = "marketing";
+    hand.draft.serviceIds = [1, null, "seo"];
+    expect(parseDraft(JSON.stringify(hand))!.draft).toMatchObject({ categoryIds: [], serviceIds: ["seo"] });
   });
   it("drops drafts of the repair-shop version (v1) and of unknown versions", () => {
-    expect(DRAFT_VERSION).toBe(2);
+    expect(DRAFT_VERSION).toBe(3);
     const raw = JSON.parse(serializeDraft(filled(), new Date("2026-12-02T10:00:00Z")));
-    expect(parseDraft(JSON.stringify(raw), "web")).not.toBeNull();
-    expect(parseDraft(JSON.stringify({ ...raw, v: 1 }), "web")).toBeNull();
-    expect(parseDraft(JSON.stringify({ ...raw, v: 99 }), "web")).toBeNull();
+    expect(parseDraft(JSON.stringify(raw))).not.toBeNull();
+    expect(parseDraft(JSON.stringify({ ...raw, v: 1 }))).toBeNull();
+    expect(parseDraft(JSON.stringify({ ...raw, v: 99 }))).toBeNull();
     // a v1 draft as the old app wrote it
     const v1 = { v: 1, savedAt: "2026-12-02T10:00:00.000Z", draft: { workspace: "rd", deviceType: "hdd", devices: [{ serial: "X" }], secret: "" } };
-    expect(parseDraft(JSON.stringify(v1), "web")).toBeNull();
+    expect(parseDraft(JSON.stringify(v1))).toBeNull();
   });
   it("sanitizes a hand-edited draft: bad deadline, urgency and assignees fall back", () => {
     const raw = JSON.parse(serializeDraft(filled(), new Date()));
     Object.assign(raw.draft, { deadline: "31/12/2026", urgency: "boh", assigneeIds: ["u1", 5, null] });
-    const d = parseDraft(JSON.stringify(raw), "web")!.draft;
+    const d = parseDraft(JSON.stringify(raw))!.draft;
     expect(d.deadline).toBe("");
     expect(d.urgency).toBe("standard");
     expect(d.assigneeIds).toEqual(["u1"]);
   });
-  it("per-workspace, per-user key", () => {
-    expect(draftKey("mkt", "u1")).toBe("intake-draft-mkt:u1");
-    expect(draftKey("mkt", "u1")).not.toBe(draftKey("mkt", "u2"));
-    expect(draftKey("mkt", "u1")).not.toBe(draftKey("web", "u1"));
+  it("a v2 draft (work line + project type) is dropped, not migrated", () => {
+    const v2 = { v: 2, savedAt: "2026-12-02T10:00:00.000Z", draft: { workspace: "web", projectType: "seo", title: "Vecchio" } };
+    expect(parseDraft(JSON.stringify(v2))).toBeNull();
+  });
+  it("per-user key", () => {
+    expect(draftKey("u1")).toBe("intake-draft-u1");
+    expect(draftKey("u1")).not.toBe(draftKey("u2"));
   });
   it("clearIntakeDrafts removes every intake draft and nothing else", () => {
     const m = new Map([
-      ["intake-draft-web:u1", "a"],
-      ["intake-draft-mkt:u2", "b"],
+      ["intake-draft-u1", "a"],
+      ["intake-draft-u2:new", "b"],
+      ["intake-draft-web:u3", "legacy"],
       ["sidebar_state", "c"],
     ]);
     const storage = {
@@ -96,37 +104,37 @@ describe("draft (de)serialization", () => {
     expect([...m.keys()]).toEqual(["sidebar_state"]);
   });
   it("each draft carries its own intakeId, kept across save and reload", () => {
-    const a = emptyDraft("web");
-    const b = emptyDraft("web");
+    const a = emptyDraft();
+    const b = emptyDraft();
     expect(a.intakeId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(a.intakeId).not.toBe(b.intakeId);
     expect(newIntakeId()).not.toBe(newIntakeId());
     const d = filled();
-    expect(parseDraft(serializeDraft(d, new Date()), "web")!.draft.intakeId).toBe(d.intakeId);
+    expect(parseDraft(serializeDraft(d, new Date()))!.draft.intakeId).toBe(d.intakeId);
     // an old draft without one (or with garbage) gets a fresh id
     const raw = JSON.parse(serializeDraft(d, new Date()));
     raw.draft.intakeId = "<script>";
-    expect(parseDraft(JSON.stringify(raw), "web")!.draft.intakeId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(parseDraft(JSON.stringify(raw))!.draft.intakeId).toMatch(/^[0-9a-f-]{36}$/);
   });
   it("empty draft is empty, a typed title or a prefilled customer is not", () => {
-    expect(isDraftEmpty(emptyDraft("web"))).toBe(true);
-    expect(isDraftEmpty({ ...emptyDraft("web"), title: "  " })).toBe(true);
-    expect(isDraftEmpty({ ...emptyDraft("web"), title: "A" })).toBe(false);
-    expect(isDraftEmpty({ ...emptyDraft("web"), customer })).toBe(false);
+    expect(isDraftEmpty(emptyDraft())).toBe(true);
+    expect(isDraftEmpty({ ...emptyDraft(), title: "  " })).toBe(true);
+    expect(isDraftEmpty({ ...emptyDraft(), title: "A" })).toBe(false);
+    expect(isDraftEmpty({ ...emptyDraft(), customer })).toBe(false);
   });
   it("emptyDraft takes the prefill", () => {
-    const d = emptyDraft("mkt", { customer, projectType: "seo", domain: { id: "d1", name: "rossi.it" } });
-    expect(d).toMatchObject({ workspace: "mkt", customer, projectType: "seo", domain: { id: "d1", name: "rossi.it" }, urgency: "standard" });
+    const d = emptyDraft({ customer, categoryIds: ["marketing"], serviceIds: ["seo"], domain: { id: "d1", name: "rossi.it" } });
+    expect(d).toMatchObject({ customer, categoryIds: ["marketing"], serviceIds: ["seo"], domain: { id: "d1", name: "rossi.it" }, urgency: "standard" });
   });
 });
 
 describe("validateDraft", () => {
   it("required fields have Italian messages next to the field", () => {
-    const e = validateDraft(emptyDraft("web"));
+    const e = validateDraft(emptyDraft());
     expect(e).toEqual({
       customerId: "Seleziona o crea un cliente",
       title: "Scrivi il nome del progetto",
-      projectType: "Scegli il tipo di progetto",
+      categoryIds: "Scegli almeno una categoria",
       description: "Descrivi il brief (almeno 3 caratteri)",
     });
   });
@@ -135,11 +143,12 @@ describe("validateDraft", () => {
     expect(validateDraft(filled({ deadline: "2027-03-15" }))).toEqual({});
     expect(validateDraft(filled({ deadline: "2027-02-30" })).deadline).toBe("Data di consegna non valida");
   });
-  it("title is trimmed and capped at 120 characters; type must belong to the workspace", () => {
+  it("title is trimmed and capped at 120 characters; a category is required", () => {
     expect(validateDraft(filled({ title: "   " })).title).toBe("Scrivi il nome del progetto");
     expect(validateDraft(filled({ title: "x".repeat(120) })).title).toBeUndefined();
     expect(validateDraft(filled({ title: "x".repeat(121) })).title).toMatch(/al massimo 120/);
-    expect(validateDraft(filled({ workspace: "mkt" })).projectType).toBe("Scegli il tipo di progetto"); // sito_vetrina is a web type
+    expect(validateDraft(filled({ categoryIds: [] })).categoryIds).toBe("Scegli almeno una categoria");
+    expect(validateDraft(filled({ categoryIds: ["marketing"], serviceIds: [] }))).toEqual({});
   });
 });
 
@@ -147,10 +156,10 @@ describe("draftToPayload", () => {
   it("is accepted by the server schema; optional fields are omitted when empty", () => {
     const p = draftToPayload(filled({ title: "  Sito  ", description: " brief " }));
     expect(p).toEqual({
-      workspace: "web",
       customerId: "c1",
       title: "Sito",
-      projectType: "sito_vetrina",
+      categoryIds: ["siti_web"],
+      serviceIds: ["sito_vetrina"],
       description: "brief",
       urgency: "standard",
     });
@@ -162,7 +171,7 @@ describe("draftToPayload", () => {
         urgency: "emergenza",
         deadline: "2027-03-15",
         domain: { id: "d1", name: "rossi.it" },
-        linkedJob: { id: "j1", code: "MKT-2026-0001" },
+        linkedJob: { id: "j1", code: "PRJ-2026-0001" },
         assigneeIds: ["u1"],
       }),
     );
@@ -206,7 +215,7 @@ describe("submitIntake", () => {
   it("creates the project and returns the target url", () => {
     const { db, deps, payload } = setup();
     const r = submitIntake(db, payload(), "print", "u1", deps);
-    expect(r).toMatchObject({ ok: true, code: "WEB-2026-0001" });
+    expect(r).toMatchObject({ ok: true, code: "PRJ-2026-0001" });
     if (r.ok) expect(r.url).toBe(`/progetti/${r.jobId}?stampa=1`);
   });
   it("a repeated intakeId returns the project already created instead of a second one (M3)", () => {
@@ -243,15 +252,15 @@ describe("submitIntake", () => {
     const bad2 = submitIntake(db, p("T5"), "open", "u1", deps, "x".repeat(500));
     expect(bad.ok && bad2.ok && bad.jobId !== bad2.jobId).toBe(true);
   });
-  it("missing customer, title, type and brief are field errors", () => {
+  it("missing customer, title, category and brief are field errors", () => {
     const { db, deps, payload } = setup();
-    const r = submitIntake(db, { ...payload(), customerId: "", title: " ", projectType: "", description: "" }, "open", "u1", deps);
+    const r = submitIntake(db, { ...payload(), customerId: "", title: " ", categoryIds: [], serviceIds: [], description: "" }, "open", "u1", deps);
     expect(r).toEqual({
       ok: false,
       fieldErrors: {
         customerId: "Seleziona o crea un cliente",
         title: "Scrivi il nome del progetto",
-        projectType: "Scegli il tipo di progetto",
+        categoryIds: "Scegli almeno una categoria",
         description: "Descrivi il brief (almeno 3 caratteri)",
       },
     });
@@ -311,11 +320,11 @@ describe("submitIntake", () => {
       const other = createCustomer(s.db, { name: "Altro Cliente", phone: "320 0000000" });
       return { ...s, firstId: first.jobId, other };
     }
-    it("links another project of the same customer, in any work line", () => {
+    it("links another project of the same customer, in any category", () => {
       const { db, c, deps, firstId } = linkSetup();
-      const mkt = filled({ workspace: "mkt", projectType: "seo", customer: { ...customer, id: c.id }, title: "Campagna SEO" });
+      const mkt = filled({ categoryIds: ["marketing"], serviceIds: ["seo"], customer: { ...customer, id: c.id }, title: "Campagna SEO" });
       const r = submitIntake(db, { ...draftToPayload(mkt), linkedJobId: firstId }, "open", "u1", deps);
-      expect(r).toMatchObject({ ok: true, code: "MKT-2026-0001" });
+      expect(r).toMatchObject({ ok: true, code: "PRJ-2026-0002" });
     });
     it("a project of another customer → LINK_INVALID on linkedJobId", () => {
       const { db, deps, firstId, other, payload } = linkSetup();
@@ -344,7 +353,7 @@ describe("submitIntake", () => {
       void deps;
       const list = linkableJobs(db, c.id);
       expect(list.map((j) => j.title)).toEqual(["Secondo", "Sito vetrina"]);
-      expect(list[0]).toMatchObject({ id: second.jobId, code: "WEB-2026-0002", status: "brief" });
+      expect(list[0]).toMatchObject({ id: second.jobId, code: "PRJ-2026-0002", status: "brief" });
       expect(typeof list[0].createdAt).toBe("string");
       expect(linkableJobs(db, c.id, { exceptJobId: second.jobId }).map((j) => j.id)).toEqual([firstId]);
       expect(linkableJobs(db, c.id, { limit: 1 })).toHaveLength(1);

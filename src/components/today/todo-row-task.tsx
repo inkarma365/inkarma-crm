@@ -6,7 +6,7 @@ import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { completeTaskAction, reopenTaskAction } from "@/app/(app)/todo/actions";
 import { UrgencyBadge } from "@/components/job/status-badge";
-import { WS_DOT } from "@/components/shell/nav-items";
+import { categoryColorClass } from "@/domain/categories";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { TodoTask } from "@/domain/priority";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -87,7 +87,7 @@ export function TodoRowTask({ item, pinned, move, drag }: RowProps<TodoTask>) {
                 href={projectHref(item.job.id)}
                 className="-my-3 inline-flex min-h-11 items-center gap-1.5 font-mono font-medium text-foreground/80 underline-offset-4 hover:underline md:my-0 md:min-h-0"
               >
-                <span className={cn("size-2 rounded-full", WS_DOT[item.job.workspace])} aria-hidden />
+                <span className={cn("size-2 rounded-full", categoryColorClass(item.job.categories[0]?.color).dot)} aria-hidden />
                 {item.job.code}
               </Link>
             ) : (

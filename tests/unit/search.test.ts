@@ -17,8 +17,8 @@ function setup() {
   const mk = (o: Parameters<typeof projectInput>[1] & { customerId: string }) =>
     createJob(db, intakeInput.parse(projectInput(o.customerId, o)), "u1", deps).job;
   const a = mk({ customerId: mario.id, title: "Sito vetrina Rossi" });
-  const b = mk({ customerId: luisa.id, title: "Landing Primavera", projectType: "landing" });
-  const c = mk({ customerId: luisa.id, workspace: "mkt", projectType: "social", title: "Campagna Social Estate" });
+  const b = mk({ customerId: luisa.id, title: "Landing Primavera", serviceIds: ["landing"] });
+  const c = mk({ customerId: luisa.id, categoryIds: ["marketing"], serviceIds: ["social"], title: "Campagna Social Estate" });
   return { db, mario, luisa, a, b, c };
 }
 
@@ -112,7 +112,7 @@ describe("searchAll", () => {
 });
 
 describe("listCustomers", () => {
-  it("adds job counts across workspaces and filters by q", () => {
+  it("adds job counts across categories and filters by q", () => {
     const { db, luisa, mario, c } = setup();
     const rows = listCustomers(db);
     const l = rows.find((r) => r.id === luisa.id)!;

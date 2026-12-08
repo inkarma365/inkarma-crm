@@ -2,7 +2,7 @@
 
 import { Building2, Loader2, MapPin, Plus, UserRound } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import { createCustomerAction, searchCustomersAction } from "@/app/(app)/w/[ws]/nuova/actions";
+import { createCustomerAction, searchCustomersAction } from "@/app/(app)/progetti/nuovo/actions";
 import { AddressField, addressInputId, type AddressFieldErrors } from "@/components/address/address-field";
 import { Button } from "@/components/ui/button";
 import { Command, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";

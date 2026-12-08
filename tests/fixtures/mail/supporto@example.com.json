@@ -1,0 +1,101 @@
+{
+  "folders": [
+    {
+      "path": "INBOX",
+      "specialUse": "\\Inbox",
+      "messages": [
+        {
+          "minutesAgo": 60,
+          "messageId": "<errore-1@studioconti.example>",
+          "from": "Laura Conti <laura.conti@studioconti.example>",
+          "to": [
+            "supporto@example.com"
+          ],
+          "subject": "Il modulo contatti dà errore",
+          "headers": {
+            "Authentication-Results": "mx.example.com; spf=pass; dkim=pass; dmarc=pass"
+          },
+          "text": "Buongiorno, compilando il modulo contatti compare il messaggio della schermata qui sotto. Potete verificare?",
+          "html": "<p>Buongiorno, compilando il modulo contatti compare questo messaggio:</p><p><img src=\"cid:schermata@studioconti\" alt=\"Schermata dell'errore\"></p><p>Potete verificare?</p>",
+          "attachments": [
+            {
+              "filename": "schermata.png",
+              "mime": "image/png",
+              "base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+              "cid": "schermata@studioconti",
+              "inline": true
+            }
+          ]
+        },
+        {
+          "minutesAgo": 1000,
+          "messageId": "<scadenza-1@registro.example>",
+          "from": "Registro Domini <noreply@registro.example>",
+          "to": [
+            "supporto@example.com"
+          ],
+          "subject": "Il dominio panificioferri.example scade tra 20 giorni",
+          "headers": {
+            "Auto-Submitted": "auto-generated",
+            "Authentication-Results": "mx.example.com; spf=pass; dkim=pass; dmarc=pass"
+          },
+          "text": "Il dominio panificioferri.example scade tra 20 giorni. Rinnova dal pannello per evitare l'interruzione del sito e della posta."
+        },
+        {
+          "minutesAgo": 2900,
+          "messageId": "<accessi-1@neriimpianti.example>",
+          "from": "Sara Neri <sara@neriimpianti.example>",
+          "to": [
+            "supporto@example.com"
+          ],
+          "subject": "Nuova casella per il magazzino",
+          "flags": [
+            "\\Seen"
+          ],
+          "headers": {
+            "Authentication-Results": "mx.example.com; spf=pass; dkim=pass; dmarc=pass"
+          },
+          "text": "Ci serve una casella magazzino@ per i due nuovi colleghi. Quando potete attivarla?"
+        }
+      ]
+    },
+    {
+      "path": "Sent",
+      "specialUse": "\\Sent",
+      "messages": [
+        {
+          "minutesAgo": 2800,
+          "messageId": "<accessi-2@example.com>",
+          "inReplyTo": "<accessi-1@neriimpianti.example>",
+          "references": [
+            "<accessi-1@neriimpianti.example>"
+          ],
+          "from": "Supporto Esempio <supporto@example.com>",
+          "to": [
+            "Sara Neri <sara@neriimpianti.example>"
+          ],
+          "flags": [
+            "\\Seen"
+          ],
+          "subject": "Re: Nuova casella per il magazzino",
+          "text": "Buongiorno Sara, la attiviamo domani mattina e le mandiamo le istruzioni."
+        }
+      ]
+    },
+    {
+      "path": "Drafts",
+      "specialUse": "\\Drafts",
+      "messages": []
+    },
+    {
+      "path": "Junk",
+      "specialUse": "\\Junk",
+      "messages": []
+    },
+    {
+      "path": "Trash",
+      "specialUse": "\\Trash",
+      "messages": []
+    }
+  ]
+}

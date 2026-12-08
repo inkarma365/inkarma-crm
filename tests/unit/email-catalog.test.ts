@@ -45,7 +45,7 @@ describe("email kinds", () => {
       in_revisione: ["Segui il progetto", `${BASE}/s/esempio`],
       online: ["Segui il progetto", `${BASE}/s/esempio`],
       proposta_inviata: ["Vedi e approva la proposta", `${BASE}/s/esempio`],
-      quote: ["Vedi e approva la proposta", `${BASE}/s/esempio`],
+      quote: ["Apri il preventivo", `${BASE}/preventivo-esempio`],
       receipt: ["Segui il progetto", `${BASE}/s/esempio`],
       sign: ["Firma la scheda progetto", `${BASE}/firma/esempio`],
       share: ["Scarica i file", `${BASE}/t/esempio`],

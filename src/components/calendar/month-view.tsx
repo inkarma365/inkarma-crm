@@ -160,7 +160,7 @@ export function MonthView({
                   {events.length > 0 && (
                     <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center gap-0.5 md:hidden">
                       {events.slice(0, MAX_CHIPS).map((e) => (
-                        <span key={e.id} className={cn("size-1.5 rounded-full", EVENT_DOT[toneOf(e.workspace)])} />
+                        <span key={e.id} className={cn("size-1.5 rounded-full", EVENT_DOT[toneOf(e.categories)])} />
                       ))}
                     </div>
                   )}

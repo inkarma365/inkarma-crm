@@ -1,10 +1,11 @@
 import { projectHref } from "@/domain/paths";
 import type { Settings } from "@/domain/defaults";
 import { STATUS_LABELS, STATUSES, type Status } from "@/domain/status";
-import { formatEuro } from "@/lib/format";
+import { formatQuoteAmount } from "@/domain/quote-totals";
 import { exampleReminderVars } from "@/server/renewal-reminders";
-import { brandFromSettings } from "./brand";
+import { brandFromSettings, type BrandLogoImage } from "./brand";
 import {
+  BUTTON_PROPOSAL_QUOTE,
   projectMessageEmail,
   receiptEmail,
   renewalEmail,
@@ -23,6 +24,9 @@ import { composeEmail, type ComposedEmail } from "./send";
 
 export type EmailKindKey = Status | "quote" | "receipt" | "sign" | "share" | "team" | "renewal";
 
+/** The uploaded logo in a preview: shown from its public URL (a preview has no inline attachment). */
+export type LogoPreview = { image: BrandLogoImage; url: string };
+
 /** Unsaved text being edited by the admin: replaces the saved subject/body of an editable kind. */
 export type EmailDraft = { subject?: string; body?: string };
 
@@ -34,7 +38,7 @@ export type EmailKind = {
   /** True when the texts are edited in Impostazioni (status templates, proposal, renewals). */
   editable: boolean;
   description: string;
-  build(settings: Settings, ctx: { baseUrl: string; draft?: EmailDraft }): ComposedEmail;
+  build(settings: Settings, ctx: { baseUrl: string; draft?: EmailDraft; logo?: LogoPreview }): ComposedEmail;
 };
 
 /** Sample project used by every preview. */
@@ -58,16 +62,17 @@ export function sampleVars(settings: Settings, baseUrl: string, status: Status):
     tipo: SAMPLE.type,
     linea: SAMPLE.line,
     link: `${baseUrl.replace(/\/+$/, "")}/s/esempio`,
+    link_progetto: `${baseUrl.replace(/\/+$/, "")}/s/esempio`,
     azienda: settings.company.name,
-    importo: formatEuro(SAMPLE.amountCents),
+    importo: formatQuoteAmount(SAMPLE.amountCents, "azienda", settings.quote.vatRate),
     preventivo: SAMPLE.quote,
     stato: STATUS_LABELS[status],
     consegna: SAMPLE.delivery,
   };
 }
 
-const compose = (settings: Settings, parts: EmailParts): ComposedEmail =>
-  composeEmail(parts.subject, parts.content, brandFromSettings(settings));
+const compose = (settings: Settings, parts: EmailParts, logo?: LogoPreview): ComposedEmail =>
+  composeEmail(parts.subject, parts.content, { ...brandFromSettings(settings), ...(logo ? { logo: logo.image } : {}) }, logo ? { logoSrc: logo.url } : undefined);
 
 const statusKind = (key: Status, label: string): EmailKind => ({
   key,
@@ -75,10 +80,10 @@ const statusKind = (key: Status, label: string): EmailKind => ({
   audience: "cliente",
   editable: true,
   description: "Inviata al cliente quando il progetto passa a questo stato.",
-  build(settings, { baseUrl, draft }) {
+  build(settings, { baseUrl, draft, logo }) {
     const saved = settings.templates[key];
     const tpl = { subject: draft?.subject ?? saved.subject, body: draft?.body ?? saved.body };
-    return compose(settings, projectMessageEmail(tpl, sampleVars(settings, baseUrl, key), statusButtonLabel(key)));
+    return compose(settings, projectMessageEmail(tpl, sampleVars(settings, baseUrl, key), statusButtonLabel(key)), logo);
   },
 });
 
@@ -90,10 +95,15 @@ export const EMAIL_KINDS: readonly EmailKind[] = [
     audience: "cliente",
     editable: true,
     description: "Inviata con «Invia preventivo»: importo, dettaglio e pulsante per approvare.",
-    build(settings, { baseUrl, draft }) {
+    build(settings, { baseUrl, draft, logo }) {
       const saved = settings.quoteTemplate;
       const tpl = { subject: draft?.subject ?? saved.subject, body: draft?.body ?? saved.body };
-      return compose(settings, projectMessageEmail(tpl, sampleVars(settings, baseUrl, "proposta_inviata"), statusButtonLabel("proposta_inviata")));
+      return compose(settings, projectMessageEmail(
+          tpl,
+          // the quote email links to the quote page (sendQuote), not to the project page
+          { ...sampleVars(settings, baseUrl, "proposta_inviata"), link: `${baseUrl.replace(/\/+$/, "")}/preventivo-esempio` },
+          BUTTON_PROPOSAL_QUOTE,
+        ), logo);
     },
   },
   {
@@ -102,7 +112,7 @@ export const EMAIL_KINDS: readonly EmailKind[] = [
     audience: "cliente",
     editable: false,
     description: "La scheda del progetto in PDF (allegata) con il link per seguirlo.",
-    build: (settings, { baseUrl }) => compose(settings, receiptEmail(sampleVars(settings, baseUrl, "brief"))),
+    build: (settings, { baseUrl, logo }) => compose(settings, receiptEmail(sampleVars(settings, baseUrl, "brief")), logo),
   },
   {
     key: "sign",
@@ -110,8 +120,8 @@ export const EMAIL_KINDS: readonly EmailKind[] = [
     audience: "cliente",
     editable: false,
     description: "Invita il cliente a firmare la scheda progetto online (scheda allegata).",
-    build: (settings, { baseUrl }) =>
-      compose(settings, signLinkEmail(sampleVars(settings, baseUrl, "brief"), `${baseUrl.replace(/\/+$/, "")}/firma/esempio`, "16/12/2026")),
+    build: (settings, { baseUrl, logo }) =>
+      compose(settings, signLinkEmail(sampleVars(settings, baseUrl, "brief"), `${baseUrl.replace(/\/+$/, "")}/firma/esempio`, "16/12/2026"), logo),
   },
   {
     key: "share",
@@ -119,7 +129,7 @@ export const EMAIL_KINDS: readonly EmailKind[] = [
     audience: "cliente",
     editable: false,
     description: "Inviata a chi riceve un link con dei file dalla sezione File.",
-    build: (settings, { baseUrl }) =>
+    build: (settings, { baseUrl, logo }) =>
       compose(
         settings,
         shareEmail({
@@ -140,6 +150,7 @@ export const EMAIL_KINDS: readonly EmailKind[] = [
           hasPassword: true,
           url: `${baseUrl.replace(/\/+$/, "")}/t/esempio`,
         }),
+        logo,
       ),
   },
   {
@@ -148,7 +159,7 @@ export const EMAIL_KINDS: readonly EmailKind[] = [
     audience: "team",
     editable: false,
     description: "Email di avviso ai colleghi (nuovo progetto assegnato, scadenze…), se l'hanno attivata nel profilo.",
-    build: (settings, { baseUrl }) => {
+    build: (settings, { baseUrl, logo }) => {
       const root = baseUrl.replace(/\/+$/, "");
       return compose(
         settings,
@@ -157,6 +168,7 @@ export const EMAIL_KINDS: readonly EmailKind[] = [
           `${root}${projectHref("esempio")}`,
           `Notifica automatica del CRM inKarma. Puoi disattivare le email dal tuo profilo: ${root}/profilo`,
         ),
+        logo,
       );
     },
   },
@@ -166,9 +178,9 @@ export const EMAIL_KINDS: readonly EmailKind[] = [
     audience: "cliente",
     editable: true,
     description: "Servizi e domini in scadenza, con totale e IVA.",
-    build(settings, { draft }) {
+    build(settings, { draft, logo }) {
       const tpl = { subject: draft?.subject ?? settings.renewals.subject, body: draft?.body ?? settings.renewals.body };
-      return compose(settings, renewalEmail(tpl, exampleReminderVars(settings.company.name)));
+      return compose(settings, renewalEmail(tpl, exampleReminderVars(settings.company.name)), logo);
     },
   },
 ];

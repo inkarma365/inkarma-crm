@@ -1,15 +1,21 @@
 import { eq } from "drizzle-orm";
 import { z } from "@/lib/zod-it";
 import type { Db } from "@/db/client";
-import { job, jobAssignee, note, user, type QuoteResponse } from "@/db/schema";
+import { customer, job, jobAssignee, note, user, type QuoteResponse } from "@/db/schema";
 import { projectHref } from "@/domain/paths";
 import { cleanPersonName, NAME_ERROR, NAME_MAX, NAME_TOO_LONG, personNameError } from "@/domain/person-name";
 import { isTerminal, type Status } from "@/domain/status";
 import { formatEuro, formatWhen } from "@/lib/format";
+import { quoteValidUntil } from "@/domain/quote-follow-up";
+import { formatQuoteAmount } from "@/domain/quote-totals";
+import { quoteUrl } from "@/domain/quote-token";
 import type { Deps } from "@/server/deps";
 import { UserError } from "@/server/errors";
 import { fireNotify, type Job } from "@/server/jobs";
+import { renderQuotePdf } from "@/pdf/quote";
+import { createQuoteLink, loadQuotePdfData, quoteLinkByToken } from "@/server/quote-link";
 import { getSettings } from "@/server/settings";
+import { BUTTON_PROPOSAL_QUOTE } from "@/server/email/content";
 import { changeStatus, STALE_STATUS, type ChangeStatusResult } from "@/server/status";
 
 export type QuoteDecision = "approve" | "reject";
@@ -44,6 +50,13 @@ export function manualStatusError(to: Status, from?: Status): string | null {
   if (to === "proposta_inviata") return QUOTE_VIA_DIALOG;
   if (from === "proposta_inviata" && (to === "approvato" || to === "rifiutato")) return QUOTE_ANSWER_VIA_DIALOG;
   return null;
+}
+
+/** The job's quote amount as its customer reads it ("… + IVA" / "… IVA inclusa"); "" without a quote. */
+export function customerQuoteAmount(db: Db, j: Pick<Job, "customerId" | "quoteAmountCents">): string {
+  if (j.quoteAmountCents == null) return "";
+  const kind = db.select({ kind: customer.kind }).from(customer).where(eq(customer.id, j.customerId)).get()?.kind ?? "azienda";
+  return formatQuoteAmount(j.quoteAmountCents, kind, getSettings(db).quote.vatRate);
 }
 
 /** The current quote version awaits the customer's answer (the public form is shown). */
@@ -116,13 +129,20 @@ export type SendQuoteInput = {
    * same revision submitted twice (two tabs, a retry) creates one version, not two: STALE_STATUS.
    */
   expectedVersion?: number;
+  /** Attach the quote PDF to the email (default false; the send dialog passes the choice). */
+  attachPdf?: boolean;
 };
-export type SendQuoteResult = ChangeStatusResult & { version: number };
+export type SendQuoteResult = ChangeStatusResult & { version: number; token: string };
+
+/** `Preventivo-<code>-v<version>.pdf`. */
+export const quotePdfFilename = (code: string, version: number) => `Preventivo-${code}-v${version}.pdf`;
 
 /**
  * Sends (or revises) the quote: quoteVersion + 1, amount, description, quoteSentAt, previous
- * response cleared, status → proposta_inviata, and the `quoteTemplate` email ({{importo}},
- * {{preventivo}}, {{link}}). All job writes happen in one transaction with the status event.
+ * response cleared, status → proposta_inviata, a `quote_link` of this version, and the
+ * `quoteTemplate` email ({{importo}}, {{preventivo}}; {{link}} is the `/preventivo-<token>` page,
+ * {{link_progetto}} the project page; the PDF is attached with `attachPdf`). All job writes happen
+ * in one transaction with the status event and the link.
  *
  * A recorded answer is never lost: before it is cleared it is archived, in the same transaction,
  * as an internal note in the job timeline (archivedResponseText). If anything fails, neither the
@@ -136,6 +156,7 @@ export async function sendQuote(db: Db, input: SendQuoteInput, deps: Deps): Prom
   const description = validateQuote(input.amountCents, input.description);
   const now = deps.now();
   let version = 0;
+  let token = "";
   const r = await changeStatus(
     db,
     {
@@ -165,6 +186,15 @@ export async function sendQuote(db: Db, input: SendQuoteInput, deps: Deps): Prom
             })
             .run();
         }
+        token = createQuoteLink(tx, {
+          jobId: current.id,
+          version,
+          amountCents: input.amountCents,
+          description,
+          sentAt: now,
+          sentById: input.byUserId,
+          pdfAttached: !!input.attachPdf,
+        });
         return {
           quoteAmountCents: input.amountCents,
           quoteDescription: description,
@@ -173,10 +203,27 @@ export async function sendQuote(db: Db, input: SendQuoteInput, deps: Deps): Prom
           quoteResponse: null,
         };
       },
+      emailExtras: () => ({
+        link: quoteUrl(deps.baseUrl, token),
+        buttonLabel: BUTTON_PROPOSAL_QUOTE,
+        attachments: input.attachPdf
+          ? async () => {
+              const link = quoteLinkByToken(db, token)!;
+              const data = loadQuotePdfData(db, link.id, deps.baseUrl)!;
+              return [
+                {
+                  filename: quotePdfFilename(data.code, version),
+                  content: await renderQuotePdf(data),
+                  contentType: "application/pdf",
+                },
+              ];
+            }
+          : undefined,
+      }),
     },
     deps,
   );
-  return { ...r, version };
+  return { ...r, version, token };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -239,12 +286,38 @@ class QuoteBlocked extends Error {
 export async function respondToQuote(db: Db, rawInput: RespondInput, deps: Deps): Promise<RespondResult> {
   const input = respondSchema.parse(rawInput);
   const found = db.select().from(job).where(eq(job.publicToken, input.token)).get();
+  return respondToQuoteForJob(db, found, input, deps);
+}
+
+export type RespondByLinkInput = Omit<RespondInput, "token" | "version"> & { quoteToken: string };
+
+/**
+ * Same as respondToQuote, from `/preventivo-<token>`: the quote link resolves the job and fixes the
+ * version (the client cannot choose another one), so an answer from a superseded version is `stale`.
+ */
+export async function respondToQuoteByLink(db: Db, rawInput: RespondByLinkInput, deps: Deps): Promise<RespondResult> {
+  const { quoteToken, ...rest } = rawInput;
+  const link = quoteLinkByToken(db, quoteToken);
+  if (!link) return { result: "not_found", job: null };
+  const input = respondSchema.parse({ ...rest, token: link.token, version: link.version });
+  const found = db.select().from(job).where(eq(job.id, link.jobId)).get();
+  return respondToQuoteForJob(db, found, input, deps);
+}
+
+async function respondToQuoteForJob(
+  db: Db,
+  found: Job | undefined,
+  input: z.infer<typeof respondSchema>,
+  deps: Deps,
+): Promise<RespondResult> {
   if (!found) return { result: "not_found", job: null };
   const early = blocked(found, input.version);
   if (early) return { result: early, job: found };
 
   const decision = DECISION_STATUS[input.decision];
   const at = deps.now().getTime();
+  const validityDays = getSettings(db).quote.validityDays;
+  let afterExpiry = false;
   try {
     await changeStatus(
       db,
@@ -260,6 +333,12 @@ export async function respondToQuote(db: Db, rawInput: RespondInput, deps: Deps)
           const response: QuoteResponse = { decision, name: input.name, at, channel: "link", version: input.version };
           if (input.ip) response.ip = input.ip;
           if (input.userAgent) response.userAgent = input.userAgent.slice(0, 300);
+          // a late answer is still accepted (a yes is never lost) but flagged for the team
+          const until = current.quoteSentAt ? quoteValidUntil(current.quoteSentAt, validityDays) : null;
+          if (until && at > until.getTime()) {
+            response.afterExpiry = true;
+            afterExpiry = true;
+          }
           return { quoteResponse: response };
         },
       },
@@ -273,7 +352,7 @@ export async function respondToQuote(db: Db, rawInput: RespondInput, deps: Deps)
   const amount = found.quoteAmountCents == null ? "" : ` · ${formatEuro(found.quoteAmountCents)}`;
   fireNotify(deps, {
     userIds: assigneeIds(db, found.id),
-    title: `Preventivo ${decision} · ${found.code}`,
+    title: `Preventivo ${decision}${afterExpiry && decision === "approvato" ? " dopo la scadenza" : ""} · ${found.code}`,
     body: `${input.name}, dalla pagina pubblica${amount}`,
     url: projectHref(found.id),
   });

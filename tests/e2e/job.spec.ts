@@ -105,11 +105,11 @@ test("⌘K search by title opens the project", async ({ page, isMobile }) => {
   await expect(page.getByRole("heading", { level: 1, name: job.title })).toBeVisible();
 });
 
-test("workspace list shows the project and filters by status", async ({ page }) => {
-  await page.goto("/w/web?stato=tutte");
+test("project list shows the project and filters by status", async ({ page }) => {
+  await page.goto("/progetti?stato=tutte");
   const row = page.getByRole("link", { name: job.code });
   await expect(row.first()).toBeVisible();
-  await page.goto("/w/web?stato=annullato");
+  await page.goto("/progetti?stato=annullato");
   await expect(page.getByRole("link", { name: job.code })).toHaveCount(0);
 });
 

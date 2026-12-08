@@ -1,15 +1,19 @@
 import { z } from "zod";
+import { MODEL_SLUG } from "./mail/types";
+import { isTime } from "./rome-time";
+import { TICKET_ANTIBOT_LEVELS, TICKET_CATEGORIES, TICKET_LIMITS } from "./tickets/types";
 
 /** Placeholders available in status/quote messages (filled by `jobMessageContext` in server/status.ts). */
 export const MESSAGE_VARS = [
   { key: "cliente", label: "Nome del cliente (o ragione sociale)" },
   { key: "codice", label: "Codice progetto" },
   { key: "progetto", label: "Nome del progetto" },
-  { key: "tipo", label: "Tipo di progetto" },
-  { key: "linea", label: "Linea di lavoro (Siti ed e-commerce, Marketing e grafica)" },
-  { key: "link", label: "Link alla pagina del progetto" },
+  { key: "tipo", label: "Servizi del progetto (vuoto se nessuno)" },
+  { key: "linea", label: "Categorie del progetto (Siti web, Marketing…)" },
+  { key: "link", label: "Link della pagina del preventivo (negli altri messaggi: del progetto)" },
+  { key: "link_progetto", label: "Link alla pagina del progetto" },
   { key: "azienda", label: "Nome dell'azienda" },
-  { key: "importo", label: "Importo della proposta" },
+  { key: "importo", label: "Importo della proposta (azienda: «… + IVA», privato: «… IVA inclusa»)" },
   { key: "preventivo", label: "Descrizione della proposta" },
   { key: "stato", label: "Stato del progetto" },
   { key: "consegna", label: "Consegna prevista (vuoto se non indicata)" },
@@ -98,6 +102,15 @@ export const companyFields = {
       return false;
     }
   }, "Indirizzo web non valido (es. https://inkarma.it)"),
+  privacyUrl: trimmed(300).refine((v) => {
+    if (v === "") return true;
+    try {
+      const u = new URL(v);
+      return u.protocol === "https:" && u.hostname.includes(".");
+    } catch {
+      return false;
+    }
+  }, "Indirizzo non valido: deve iniziare con https://"),
 };
 
 export const companySchema = z.object(companyFields);
@@ -112,6 +125,7 @@ export const COMPANY_LABELS: Record<keyof typeof companyFields, string> = {
   email: "Email",
   pec: "PEC",
   website: "Sito web",
+  privacyUrl: "Informativa privacy (link)",
 };
 
 export const daysField = (k: keyof typeof DAYS_LIMITS) =>
@@ -208,4 +222,120 @@ export const healthSettingsSchema = z.strictObject({
   downAfterFailures: integerBetween(1, 12),
   alertUserIds: z.array(z.string().min(1, "Utente non valido"), { error: "Seleziona i destinatari degli avvisi" }),
   alertOnRecovery: z.boolean({ error: "Indica se inviare un avviso al ritorno in linea" }),
+});
+
+// ── Posta (Posta › Impostazioni) ─────────────────────────────────────────────────────────────
+
+export const BASE_INSTRUCTIONS_MAX = 8_000;
+
+const modelSetting = z.string({ error: "Scegli un modello" }).trim().max(200, "Nome del modello troppo lungo")
+  .regex(MODEL_SLUG, "Modello non valido: scrivi «produttore/modello»");
+
+export const aiSettingsSchema = z.strictObject({
+  defaultDraftModel: modelSetting,
+  defaultTriageModel: modelSetting,
+  monthlyBudgetUsd: z.number({ error: "Inserisci il budget mensile" })
+    .min(0, "Il budget non può essere negativo")
+    .max(10_000, "Il budget massimo è 10.000 dollari"),
+  triageBackfillDays: integerBetween(0, 30),
+  baseInstructions: z.string({ error: "Scrivi le istruzioni di base" })
+    .max(BASE_INSTRUCTIONS_MAX, `Testo troppo lungo (massimo ${BASE_INSTRUCTIONS_MAX} caratteri)`)
+    .refine((v) => v.trim() !== "", "Scrivi le istruzioni di base"),
+});
+
+export const mailSettingsSchema = z.strictObject({
+  undoSeconds: integerBetween(0, 30),
+  showSummaries: z.boolean({ error: "Indica se mostrare i riassunti" }),
+  followUpDays: integerBetween(1, 60),
+  maxAttachmentsMb: integerBetween(1, 25),
+  presetHost: z.string({ error: "Indirizzo non valido" }).trim()
+    .refine((v) => v === "" || isHealthHost(v), "Indirizzo non valido: scrivi solo il nome del server (es. mail.example.com)"),
+});
+
+// ── Link rapidi (Impostazioni › Link) ────────────────────────────────────────────────────────
+
+export const QUICK_LINK_LIMITS = { count: 20, label: 40, url: 500 } as const;
+
+/** Only http(s): the address becomes an href, so `javascript:` and `data:` must never get through. */
+export function isHttpUrl(value: string): boolean {
+  try {
+    const u = new URL(value);
+    return u.protocol === "https:" || u.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+
+export const quickLinkSchema = z.strictObject({
+  label: z.string({ error: "Inserisci il nome del link" }).trim()
+    .min(1, "Inserisci il nome del link")
+    .max(QUICK_LINK_LIMITS.label, `Massimo ${QUICK_LINK_LIMITS.label} caratteri`),
+  url: z.string({ error: "Inserisci l'indirizzo del link" }).trim()
+    .min(1, "Inserisci l'indirizzo del link")
+    .max(QUICK_LINK_LIMITS.url, `Massimo ${QUICK_LINK_LIMITS.url} caratteri`)
+    .refine(isHttpUrl, "Indirizzo non valido: deve iniziare con http:// o https://"),
+  adminOnly: z.boolean({ error: "Indica se il link è solo per gli amministratori" }),
+});
+
+export const quickLinksSchema = z.array(quickLinkSchema, { error: "Link non validi" })
+  .max(QUICK_LINK_LIMITS.count, `Al massimo ${QUICK_LINK_LIMITS.count} link`);
+
+// ── Preventivi (Impostazioni › Preventivi) ───────────────────────────────────────────────────
+
+export const QUOTE_NOTE_MAX = 120;
+export const QUOTE_VALIDITY_MAX = 365;
+export const VAT_RATE_MAX = 30;
+
+export const quoteSettingsSchema = z.strictObject({
+  amountNote: z.string({ error: "Inserisci la nota sull'importo" }).trim().max(QUOTE_NOTE_MAX, `Massimo ${QUOTE_NOTE_MAX} caratteri`),
+  vatRate: integerBetween(0, VAT_RATE_MAX),
+  validityDays: integerBetween(0, QUOTE_VALIDITY_MAX),
+  attachPdfByDefault: z.boolean({ error: "Valore non valido" }),
+});
+
+// ── Assistenza (Impostazioni › Assistenza) ───────────────────────────────────────────────────
+
+const slaHours = z
+  .tuple(
+    [integerBetween(1, 2000), integerBetween(1, 2000), integerBetween(1, 2000), integerBetween(1, 2000)],
+    { error: "Inserisci le ore per le quattro priorità" },
+  );
+
+/**
+ * The `tickets` block. `intakeSince` is accepted only so a form can send back the whole block: the
+ * server ignores it and sets it itself (when the email intake is turned on or the mailbox changes).
+ * `businessHours` and `sla` are always sent whole; `assignment` replaces the stored one.
+ */
+export const ticketSettingsSchema = z.strictObject({
+  enabled: z.boolean({ error: "Indica se attivare l'assistenza" }),
+  accountId: z.string({ error: "Scegli la casella di supporto" }).min(1, "Scegli la casella di supporto").max(100).nullable(),
+  emailIntake: z.boolean({ error: "Indica se le email diventano richieste" }),
+  intakeSince: z.string().max(40).nullable(),
+  emailAck: z.boolean({ error: "Indica se inviare la ricevuta" }),
+  aiTriage: z.boolean({ error: "Indica se usare lo smistamento AI" }),
+  aiAutoDraft: z.boolean({ error: "Indica se preparare la bozza AI" }),
+  csat: z.boolean({ error: "Indica se chiedere il voto" }),
+  antiBot: z.enum(TICKET_ANTIBOT_LEVELS, { error: "Scegli il livello antispam" }),
+  privacyUrl: z.string({ error: "Indirizzo non valido" }).trim().max(500, "Massimo 500 caratteri")
+    .refine((v) => v === "" || isHttpUrl(v), "Indirizzo non valido: deve iniziare con http:// o https://"),
+  intro: z.string({ error: "Testo non valido" }).max(TICKET_LIMITS.intro, `Massimo ${TICKET_LIMITS.intro} caratteri`),
+  assignment: z.partialRecord(z.enum(TICKET_CATEGORIES), z.string().min(1, "Utente non valido").max(100), { error: "Assegnazioni non valide" }),
+  businessHours: z
+    .strictObject({
+      days: z.array(integerBetween(0, 6), { error: "Scegli i giorni lavorativi" })
+        .min(1, "Scegli almeno un giorno lavorativo")
+        .refine((d) => new Set(d).size === d.length, "Giorni duplicati"),
+      start: z.string({ error: "Orario non valido" }).refine(isTime, "Orario non valido (formato HH:MM)"),
+      end: z.string({ error: "Orario non valido" }).refine(isTime, "Orario non valido (formato HH:MM)"),
+      holidays: z.boolean({ error: "Indica se escludere i festivi" }),
+    })
+    .refine((h) => !isTime(h.start) || !isTime(h.end) || h.start < h.end, "L'orario di chiusura deve essere dopo quello di apertura"),
+  sla: z.strictObject({
+    firstResponseHours: slaHours,
+    resolutionHours: slaHours,
+    urgent24x7: z.boolean({ error: "Indica se le urgenze contano le ore solari" }),
+  }),
+  autoResolveDays: integerBetween(0, 60),
+  autoCloseDays: integerBetween(1, 60),
+  reopenDays: integerBetween(1, 365),
 });

@@ -12,10 +12,9 @@ import {
   viewRange,
   type CalView,
   type CalWho,
-  type CalWs,
 } from "@/domain/calendar";
 import { addDaysKey, monthStartKey, romeTime } from "@/domain/rome-time";
-import { WORKSPACES } from "@/domain/catalog";
+import { categoryColorClass, type CategoryRef } from "@/domain/categories";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
@@ -31,12 +30,8 @@ const NAV_LABEL: Record<CalView, [string, string]> = {
   settimana: ["Settimana precedente", "Settimana successiva"],
   agenda: ["Giorni precedenti", "Giorni successivi"],
 };
-const WS_CHIPS = [
-  { key: "web", label: WORKSPACES.web.prefix, dot: "bg-ws-web" },
-  { key: "mkt", label: WORKSPACES.mkt.prefix, dot: "bg-ws-mkt" },
-] as const;
 
-type Chip = { href: string; label: string; active: boolean; dot?: string };
+type Chip = { href: string; label: string; active: boolean; dot?: string; /** Toggle in a multi-select group: state is spoken, not announced as the current page. */ multi?: boolean };
 
 /** One group of link chips (inside the shared horizontal scroller on phones). */
 function ChipGroup({ label, chips }: { label: string; chips: Chip[] }) {
@@ -48,7 +43,7 @@ function ChipGroup({ label, chips }: { label: string; chips: Chip[] }) {
             <Link
               href={c.href}
               scroll={false}
-              aria-current={c.active ? "page" : undefined}
+              aria-current={c.active && !c.multi ? "page" : undefined}
               className={cn(
                 "inline-flex h-11 items-center gap-1.5 rounded-full border px-3 text-sm whitespace-nowrap transition-colors md:h-8",
                 c.active ? "border-foreground bg-foreground text-background" : "hover:bg-muted",
@@ -56,6 +51,7 @@ function ChipGroup({ label, chips }: { label: string; chips: Chip[] }) {
             >
               {c.dot && <span className={cn("size-2 rounded-full", c.dot)} aria-hidden />}
               {c.label}
+              {c.multi && <span className="sr-only">{c.active ? ", filtro attivo — rimuovi" : " — aggiungi filtro"}</span>}
             </Link>
           </li>
         ))}
@@ -74,7 +70,7 @@ function periodTitle(view: CalView, date: string): string {
   return `${dayLabel(startKey, "d")} – ${dayLabel(last, "d MMM yyyy")}`;
 }
 
-type State = { view: CalView | null; date: string; who: CalWho; ws: CalWs };
+type State = { view: CalView | null; date: string; who: CalWho; categoryIds: string[] };
 
 function buildHref(s: State): string {
   const q = new URLSearchParams();
@@ -82,13 +78,13 @@ function buildHref(s: State): string {
   if (s.date) q.set("d", s.date);
   if (s.who === "miei") q.set("filtro", "miei");
   else if (s.who !== "tutti") q.set("persona", s.who);
-  if (s.ws) q.set("ws", s.ws);
+  for (const c of s.categoryIds) q.append("categoria", c);
   const str = q.toString();
   return `/calendario${str ? `?${str}` : ""}`;
 }
 
 /**
- * The calendar page body. View, date and filters live in the URL (`?vista=&d=&filtro=miei|persona=&ws=`). Without
+ * The calendar page body. View, date and filters live in the URL (`?vista=&d=&filtro=miei|persona=&categoria=`). Without
  * `vista` the view is automatic: Agenda below md, Month from md (both rendered, CSS picks one, so
  * there is no layout jump on load).
  */
@@ -97,16 +93,17 @@ export function CalendarView({
   date,
   today,
   who,
-  ws,
+  categoryIds,
   events,
   users,
   meId,
-}: State & { today: string; events: CalendarEvent[]; users: CalendarUser[]; meId: string }) {
+  categories,
+}: State & { today: string; events: CalendarEvent[]; users: CalendarUser[]; meId: string; /** Active categories: the filter chips. */ categories: CategoryRef[] }) {
   const router = useRouter();
   const hydrated = useHydrated();
   const isMobile = useIsMobile();
   const [dialog, setDialog] = useState<{ open: boolean; draft: EventDraft | null }>({ open: false, draft: null });
-  const state: State = { view, date, who, ws };
+  const state: State = { view, date, who, categoryIds };
   const dateParam = date === today ? "" : date;
   const href = (patch: Partial<State>) => buildHref({ ...state, date: dateParam, ...patch });
 
@@ -246,14 +243,18 @@ export function CalendarView({
           />
           <span aria-hidden className="h-6 w-px bg-border" />
           <ChipGroup
-            label="Workspace"
-            chips={WS_CHIPS.map((c) => ({
-              // a second click on the active workspace clears it
-              href: href({ ws: ws === c.key ? null : c.key }),
-              label: c.label,
-              dot: c.dot,
-              active: ws === c.key,
-            }))}
+            label="Categorie"
+            chips={[
+              { href: href({ categoryIds: [] }), label: "Tutte", active: categoryIds.length === 0 },
+              ...categories.map((c) => ({
+                // a second click on an active category removes it from the filter
+                href: href({ categoryIds: categoryIds.includes(c.id) ? categoryIds.filter((x) => x !== c.id) : [...categoryIds, c.id] }),
+                label: c.label,
+                dot: categoryColorClass(c.color).dot,
+                active: categoryIds.includes(c.id),
+                multi: true,
+              })),
+            ]}
           />
         </div>
       </div>

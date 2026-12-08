@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronsUpDown } from "lucide-react";
+import { ChevronsUpDown, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -16,12 +16,14 @@ import {
   SidebarRail,
   SidebarSeparator,
 } from "@/components/ui/sidebar";
-import { MAIN_NAV, SECONDARY_NAV, WS_DOT, isActivePath, type NavItem, type ShellUser } from "./nav-items";
+import { MailBadge } from "./mail-badge";
+import { MAIN_NAV, SECONDARY_NAV, isActivePath, visibleNav, type NavItem, type ShellFeatures, type ShellLink, type ShellUser } from "./nav-items";
+import { TicketBadge } from "./ticket-badge";
 import { NavPending } from "./nav-pending";
 import { NewIntakeSidebarButton } from "./new-intake-button";
 import { ROLE_LABEL, UserAvatar, UserMenu } from "./user-menu";
 
-function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
+function NavLink({ item, pathname, ticketBadge }: { item: NavItem; pathname: string; ticketBadge: number }) {
   const active = isActivePath(pathname, item.href);
   return (
     <SidebarMenuItem>
@@ -34,8 +36,11 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
         <Link href={item.href} aria-current={active ? "page" : undefined}>
           <item.icon className={active ? "text-brand" : undefined} />
           <span>{item.label}</span>
-          {item.workspace && (
-            <span className={`ml-auto size-2 rounded-full ${WS_DOT[item.workspace]}`} aria-hidden />
+          {item.badge === "mail" && (
+            <MailBadge className="ml-auto group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:top-0 group-data-[collapsible=icon]:right-0 group-data-[collapsible=icon]:ml-0 group-data-[collapsible=icon]:size-2.5 group-data-[collapsible=icon]:h-2.5 group-data-[collapsible=icon]:min-w-2.5 group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:[&>[aria-hidden]]:hidden" />
+          )}
+          {item.badge === "tickets" && (
+            <TicketBadge initial={ticketBadge} className="ml-auto group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:top-0 group-data-[collapsible=icon]:right-0 group-data-[collapsible=icon]:ml-0 group-data-[collapsible=icon]:size-2.5 group-data-[collapsible=icon]:h-2.5 group-data-[collapsible=icon]:min-w-2.5 group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:[&>[aria-hidden]]:hidden" />
           )}
           <NavPending className="inset-x-2 bottom-0.5" />
         </Link>
@@ -45,7 +50,7 @@ function NavLink({ item, pathname }: { item: NavItem; pathname: string }) {
 }
 
 /** Desktop sidebar (md and up), collapsible to icons. Hidden on mobile (see BottomNav). */
-export function AppSidebar({ user }: { user: ShellUser }) {
+export function AppSidebar({ user, links, features }: { user: ShellUser; links: ShellLink[]; features: ShellFeatures }) {
   const pathname = usePathname();
   const secondary = SECONDARY_NAV.filter((i) => !i.adminOnly || user.role === "admin");
   return (
@@ -78,8 +83,8 @@ export function AppSidebar({ user }: { user: ShellUser }) {
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {MAIN_NAV.map((item) => (
-                <NavLink key={item.href} item={item} pathname={pathname} />
+              {visibleNav(MAIN_NAV, features).map((item) => (
+                <NavLink key={item.href} item={item} pathname={pathname} ticketBadge={features.ticketBadge} />
               ))}
             </SidebarMenu>
           </SidebarGroupContent>
@@ -89,11 +94,33 @@ export function AppSidebar({ user }: { user: ShellUser }) {
           <SidebarGroupContent>
             <SidebarMenu>
               {secondary.map((item) => (
-                <NavLink key={item.href} item={item} pathname={pathname} />
+                <NavLink key={item.href} item={item} pathname={pathname} ticketBadge={features.ticketBadge} />
               ))}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
+        {links.length > 0 && (
+          <>
+            <SidebarSeparator />
+            <SidebarGroup>
+              <SidebarGroupContent>
+                <SidebarMenu aria-label="Link rapidi">
+                  {links.map((l) => (
+                    <SidebarMenuItem key={`${l.label}|${l.url}`}>
+                      <SidebarMenuButton asChild tooltip={l.label} className="h-10">
+                        <a href={l.url} target="_blank" rel="noopener noreferrer">
+                          <ExternalLink />
+                          <span>{l.label}</span>
+                          <span className="sr-only"> (si apre in una nuova scheda)</span>
+                        </a>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  ))}
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          </>
+        )}
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>

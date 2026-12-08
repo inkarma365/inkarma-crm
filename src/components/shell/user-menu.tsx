@@ -1,6 +1,6 @@
 "use client";
 
-import { LogOut, Monitor, Moon, Sparkles, Sun, UserRound } from "lucide-react";
+import { ExternalLink, LogOut, Monitor, Moon, Sparkles, Sun, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -21,7 +21,7 @@ import { signOut } from "@/lib/auth-client";
 import { initials } from "@/lib/format";
 import { guardedNavigate } from "@/lib/nav-guard";
 import { cleanupDeviceOnSignOut } from "@/lib/pwa";
-import { SECONDARY_NAV, type ShellUser } from "./nav-items";
+import { SECONDARY_NAV, type ShellLink, type ShellUser } from "./nav-items";
 
 /** `decorative`: the name is printed next to it, so screen readers skip the initials. */
 export function UserAvatar({ name, className, decorative = false }: { name: string; className?: string; decorative?: boolean }) {
@@ -40,12 +40,15 @@ export const ROLE_LABEL: Record<ShellUser["role"], string> = { admin: "Amministr
  */
 export function UserMenu({
   user,
+  links = [],
   trigger,
   withNav = false,
   side = "bottom",
   align = "end",
 }: {
   user: ShellUser;
+  /** Quick links, listed after the secondary destinations when `withNav`. */
+  links?: ShellLink[];
   trigger: ReactNode;
   withNav?: boolean;
   side?: "top" | "right" | "bottom" | "left";
@@ -83,6 +86,15 @@ export function UserMenu({
                   <item.icon />
                   {item.label}
                 </Link>
+              </DropdownMenuItem>
+            ))}
+            {links.map((l) => (
+              <DropdownMenuItem key={`${l.label}|${l.url}`} asChild className="min-h-11">
+                <a href={l.url} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink />
+                  {l.label}
+                  <span className="sr-only"> (si apre in una nuova scheda)</span>
+                </a>
               </DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />
