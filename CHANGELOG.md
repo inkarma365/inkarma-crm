@@ -54,6 +54,15 @@ Specifica in [docs/api/DESIGN.md](docs/api/DESIGN.md), piano in [docs/api/PLAN.m
   `keys.ts` non ha dipendenze di notifica: creazione, revoca e riduzione degli scope avvisano tutti gli admin dalle action
   (`notifyAdmins`). Test: `tests/unit/api-admin-actions.test.ts`, e2e `tests/e2e/api-keys.spec.ts`. `playwright.config.ts` passa
   `API_KEY_PEPPER` al server e2e (in produzione senza, `getPepper` lancia).
+- **Prime operazioni di business** (Task 5, `src/server/api/ops/{catalog,search,customers,services}.ts`, DTO in `src/server/api/dto/`):
+  `GET /catalog`, `GET /search` (solo i gruppi coperti dagli scope `*:read` della chiave), clienti (`GET/POST /customers`,
+  `GET/PATCH /customers/{id}`; i campi email, telefono, indirizzo e consenso privacy richiedono `customers:contact`, gli altri
+  `customers:write`), servizi (`GET/POST /customers/{id}/services`, `PATCH /services/{id}`, `renew`, `cancel`, `reactivate` con
+  `If-Match` sull'ETag del servizio: un secondo rinnovo con l'ETag vecchio risponde 412), `GET /renewals`, documenti cliente (elenco e
+  download in streaming con quota `download_bytes`). Un cambio di email o telefono fatto da un account di servizio valorizza
+  `customer.contactChangedByServiceAt`. `updateCustomer` e le scritture dei servizi accettano un controllo eseguito nella stessa
+  transazione della scrittura. Paginazione a cursore in `src/server/api/pagination.ts`, helper di test della denylist in
+  `tests/helpers/api-denylist.ts`.
 
 ### Assistenza: ticket di supporto collegati alla casella di supporto (`/tickets`, `/assistenza`)
 
