@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { z } from "zod";
 import { ATTACHMENT_KINDS, URGENCIES } from "@/db/schema";
 import { STATUSES } from "@/domain/status";
@@ -100,12 +101,20 @@ export const noteSchema = z.object({
 export type NoteDto = z.infer<typeof noteSchema>;
 
 /** Source IP of a quote answer or signature (they are archived in notes) is never shown. */
-const IP_IN_NOTE = /\bIP\s+[0-9a-fA-F:.]+/g;
+/** "IP" followed by a candidate token; only a token that is a real IPv4/IPv6 address is replaced. */
+const IP_IN_NOTE = /\b(IP\s+)([0-9a-fA-F:.]+)/g;
 const EMAIL_IN_NOTE = /[^\s<>,;"']+@[^\s<>,;"']+\.[^\s<>,;"']+/g;
+
+/** A trailing dot or colon ends the sentence, not the address: it stays in the text. */
+function redactIp(whole: string, prefix: string, token: string): string {
+  const addr = token.replace(/[.:]+$/, "");
+  if (isIP(addr) === 0) return whole;
+  return `${prefix}[ip hidden]${token.slice(addr.length)}`;
+}
 
 /** `customers`: the key has `customers:read`; without it addresses written in a note are hidden. */
 export function toNoteDto(n: Note, authorName: string, opts: { customers: boolean }): NoteDto {
-  let body = n.body.replace(IP_IN_NOTE, "").replace(/ ,/g, ",");
+  let body = n.body.replace(IP_IN_NOTE, redactIp);
   if (!opts.customers) body = body.replace(EMAIL_IN_NOTE, "[email hidden]");
   return { id: n.id, authorId: n.authorId, authorName, untrusted: { body }, createdAt: iso(n.createdAt) };
 }

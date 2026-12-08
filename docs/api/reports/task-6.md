@@ -71,3 +71,14 @@ Modificati: `src/server/api/ops/{jobs,tasks,events}.ts`, `src/server/{quote,job-
 5. **`tasks.list` per progetto** mostra anche attività di altri assegnatari: è la visibilità della pagina progetto, ma richiede `jobs:read`; chi vuole un'attività «non accessibile» invisibile anche lì dovrebbe filtrare per assegnatario.
 6. **Ordine dello storico stati** per eventi con lo stesso millisecondo (solo nei test con orologio fisso): ordinati per `at` poi `id`.
 7. File nuovi in LF, come i Task 2-5 (git avvisa che li convertirà con `autocrlf`).
+
+## Fix round 1: redazione IP nelle note
+
+Problema (review): la regex `IP\s+[0-9a-fA-F:.]+` cancellava qualunque parola esadecimale dopo «IP» («IP fisso» diventava «isso»), mangiava il punto finale di «IP 1.2.3.4.» e il `.replace(/ ,/g, ",")` globale riscriveva testo non collegato.
+
+Modifica in `src/server/api/dto/jobs.ts`: la regex ora cattura solo il candidato dopo «IP»; la funzione `redactIp` toglie punti e due punti finali dal candidato e lo sostituisce con `[ip hidden]` solo se `node:net` `isIP` lo riconosce come IPv4 valido (4 ottetti 0-255) o IPv6 (incluso IPv4-mapped). Ogni altro carattere resta intatto; il replace globale delle virgole è stato rimosso. Il punto o i due punti finali restano nel testo.
+
+Test nuovo `tests/unit/api-note-redaction.test.ts` (5 test): «IP fisso», «IP del server», «IP 1.2.3.4.», IPv4 con virgola, IPv6, IPv4-mapped, «999.1.1.1» e «1.2.3» non redatti, punteggiatura non toccata.
+
+Comando: `npx vitest run tests/unit/api-note-redaction.test.ts tests/unit/api-ops-jobs.test.ts`
+Esito: 2 file passati, 28 test passati. `npx tsc --noEmit -p .` pulito.
