@@ -57,6 +57,13 @@ export function claim(db: Db, c: ClaimInput): ClaimResult {
   });
 }
 
+/** Frees a reservation that never reached the handler (quota or precondition refused): the client can retry with the same key. A `done` row is left alone. */
+export function release(db: Db, c: { apiKeyId: string; key: string }): void {
+  db.delete(apiIdempotency)
+    .where(and(eq(apiIdempotency.apiKeyId, c.apiKeyId), eq(apiIdempotency.key, c.key), eq(apiIdempotency.state, "pending")))
+    .run();
+}
+
 /**
  * Stores the answer of a reserved request. Also fills a reservation already closed as `unknown` (the
  * handler finished late): a retry then replays the real outcome.
