@@ -37,6 +37,7 @@ BETTER_AUTH_SECRET=$(openssl rand -base64 32)
 BETTER_AUTH_URL=https://crm.example.test
 PUBLIC_BASE_URL=https://crm.example.test
 SECRETS_KEY=$(openssl rand -base64 32)
+API_KEY_PEPPER=$(openssl rand -base64 32)
 EOF
 
 step "--check refuses a .env readable by others"

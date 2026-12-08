@@ -162,6 +162,10 @@ GOOGLE_PLACES_API_KEY=
 GOOGLE_CALENDAR_CLIENT_ID=
 GOOGLE_CALENDAR_CLIENT_SECRET=
 
+# --- API esterna per agenti AI: chiave dei hash delle chiavi API (obbligatoria, salvo API_DISABLED=1) ---
+API_KEY_PEPPER=<openssl rand -base64 32>
+# API_DISABLED=1   # spegne l'API esterna (vince sull'impostazione in Impostazioni → API)
+
 # TRUSTED_PROXY_HOPS=   # vuota con nginx di CloudPanel: vedi sotto
 ```
 
@@ -173,6 +177,8 @@ GOOGLE_CALENDAR_CLIENT_SECRET=
 | `BETTER_AUTH_URL` | sì | `https://<dominio>` (cookie di sessione `Secure`) |
 | `BETTER_AUTH_SECRET` | sì | almeno 32 caratteri. Firma le sessioni e i link ICS del calendario |
 | `SECRETS_KEY` | sì | 32 byte in base64. Cifra password e chiavi di cifratura dei clienti |
+| `API_KEY_PEPPER` | sì, salvo `API_DISABLED=1` | almeno 32 byte in base64 o esadecimale (`openssl rand -base64 32`). Chiave dei hash delle chiavi API esterne: **non perderla né cambiarla**, altrimenti tutte le chiavi smettono di funzionare. Il controllo del deploy la richiede |
+| `API_DISABLED` | no | `1` spegne l'API esterna (`/api/v1/*`, `/api/mcp` rispondono 503) e vince sempre sull'impostazione «API esterna attiva» |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | no | push. Il «subject» VAPID è l'email aziendale di Impostazioni (o `PUBLIC_BASE_URL`) |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | no | lasciala vuota (solo ripiego lato server, non usata dalla build) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | no | email ai clienti e al team |

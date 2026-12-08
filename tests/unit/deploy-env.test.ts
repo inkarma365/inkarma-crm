@@ -26,6 +26,7 @@ const good = {
   GOOGLE_CALENDAR_CLIENT_ID: "id.apps.googleusercontent.com",
   GOOGLE_CALENDAR_CLIENT_SECRET: "gcal-secret",
   OPENROUTER_API_KEY: "openrouter-key",
+  API_KEY_PEPPER: Buffer.alloc(32, 9).toString("base64"),
 };
 const opts = { appDir, envMode: 0o100600, platform: "linux" as const };
 
@@ -117,6 +118,19 @@ describe("deployEnvReport", () => {
     const r = deployEnvReport({ ...good, TICKET_DNS: "fake" }, opts);
     expect(r.errors.join()).toMatch(/TICKET_DNS=fake/);
     expect(deployEnvReport({ ...good, TICKET_DNS: "" }, opts).errors).toEqual([]);
+  });
+
+  it("API_KEY_PEPPER: required (32 bytes, base64 or hex) unless API_DISABLED=1", () => {
+    const without = { ...good, API_KEY_PEPPER: "" };
+    expect(deployEnvReport(without, opts).errors.join()).toMatch(/API_KEY_PEPPER non impostata/);
+    expect(deployEnvReport({ ...without, API_DISABLED: "1" }, opts).errors).toEqual([]);
+    expect(deployEnvReport({ ...without, API_DISABLED: "0" }, opts).errors.join()).toMatch(/API_KEY_PEPPER non impostata/);
+    expect(deployEnvReport({ ...good, API_KEY_PEPPER: "c2hvcnQ=" }, opts).errors.join()).toMatch(/API_KEY_PEPPER non valida/);
+    expect(deployEnvReport({ ...good, API_KEY_PEPPER: "not base64 !!" }, opts).errors.join()).toMatch(/API_KEY_PEPPER non valida/);
+    expect(deployEnvReport({ ...good, API_KEY_PEPPER: Buffer.alloc(32, 3).toString("hex") }, opts).errors).toEqual([]);
+    expect(deployEnvReport({ ...good, API_KEY_PEPPER: Buffer.alloc(48, 3).toString("base64") }, opts).errors).toEqual([]);
+    expect(deployEnvReport(good, opts).errors.join()).not.toContain(good.API_KEY_PEPPER); // messages never carry values
+    for (const k of ["API_KEY_PEPPER", "API_DISABLED"]) expect(DEPLOY_ENV_KEYS).toContain(k);
   });
 
   it("warns, without failing, when push or email will be off", () => {
