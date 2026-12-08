@@ -6,7 +6,7 @@
  *
  * Every function resolves to a `TicketMailResult` and never throws. Guards: never to a mailbox of
  * the CRM or to an automated address (`no-reply`, `mailer-daemon`…), and at most 3 per hour / 10
- * per day to the same address (`takeAutoMailSlot`). Each carries `Auto-Submitted` so other robots
+ * per day to the same address for each kind: confirmation, receipt, other (`takeAutoMailSlot`). Each carries `Auto-Submitted` so other robots
  * (and our own intake) never answer it.
  */
 import { and, asc, eq, isNotNull } from "drizzle-orm";
@@ -28,12 +28,12 @@ import { composeMail, newMessageId, type ComposeAttachment } from "@/server/mail
 import { getSmtpPort, type SmtpPort } from "@/server/mail/send/smtp";
 import { getSettings } from "@/server/settings";
 import { UserError } from "@/server/errors";
-import { takeAutoMailSlot } from "./antibot";
+import { reserveAutoMailSlot, type AutoMailKind } from "./antibot";
 import { recordEvent, ticketConfig, type TicketRow } from "./core";
 
 export type TicketMailDeps = { smtp?: SmtpPort; now?: Date; baseUrl?: string };
 export type TicketMailFailure = "limite" | "automatico" | "casella" | "non_pronto" | "errore";
-export type TicketMailResult = { sent: true } | { sent: false; reason: TicketMailFailure; error?: string };
+export type TicketMailResult = { sent: true } | { sent: false; reason: TicketMailFailure; error?: string; retry?: "ora" | "giorno" };
 
 /** Link to the customer portal of a ticket. */
 export function portalUrl(t: Pick<TicketRow, "publicToken">, baseUrl: string = publicBaseUrl()): string {
@@ -92,7 +92,8 @@ async function deliver(db: Db, o: Outgoing, deps: TicketMailDeps): Promise<Ticke
       .flatMap((a) => [a.email.toLowerCase(), a.username.toLowerCase()]),
   );
   if (own.has(to)) return fail(o, db, now, "casella");
-  if (!takeAutoMailSlot(db, to, now)) return fail(o, db, now, "limite");
+  const refused = reserveAutoMailSlot(db, to, now, o.kind satisfies AutoMailKind);
+  if (refused) return { ...fail(o, db, now, "limite"), retry: refused } as TicketMailResult;
 
   let secrets: string[] = [];
   try {

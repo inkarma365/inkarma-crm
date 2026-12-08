@@ -3,21 +3,23 @@
  * the support mailbox: every message is examined once (`ticket_mail_link`), then either added to the
  * ticket it belongs to, or it opens a new ticket, or it is ignored with a reason. SERVER ONLY.
  *
- * What the sync stores about a message is all this module knows: `isBulk`, `spamScore`, the Posta
- * category and the sender. The `Auto-Submitted` header itself is not persisted, so automatic mail is
- * recognised by those signals and by the sender's address (`no-reply`, `mailer-daemon`, …).
+ * What the sync stores about a message is all this module knows: `isAutomated` (Auto-Submitted and
+ * similar headers), `isBulk`, `spamScore`, `auth`, the Posta category and the sender. Automatic mail is
+ * also recognised by the sender's address (`no-reply`, `mailer-daemon`, …).
  */
 import { and, asc, desc, eq, gt, inArray, isNull, lt, or } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { mailAccount, mailDraft, mailFolder, mailMessage, ticket, ticketBlock, ticketMailLink, ticketMessage } from "@/db/schema";
-import { domainOf, isEmailAddress, normalizeEmail } from "@/domain/mail/addresses";
+import { mailAccount, mailDraft, mailFolder, mailMessage, ticket, ticketMailLink, ticketMessage } from "@/db/schema";
+import { isEmailAddress, normalizeEmail } from "@/domain/mail/addresses";
 import { SPAM_CERTAIN_SCORE } from "@/domain/mail/heuristics";
 import { stripQuotedText } from "@/domain/mail/text";
 import { ancestorIds } from "@/domain/mail/thread";
 import { ticketBaseSubject, ticketCode } from "@/domain/tickets/code";
 import { matchTicket, type MatchTicket, type TicketMatch } from "@/domain/tickets/match";
+import { ackUnsafe } from "@/domain/mail/heuristics";
 import { isAutomatedAddress } from "@/domain/tickets/text";
 import type { SendPush } from "@/server/push";
+import { isBlocked } from "./antibot";
 import { addCustomerMessage, activationNotices, createTicket, notifyTicket, resolveMerged, ticketConfig, type TicketNotice, type TicketRow } from "./core";
 
 export type IntakeDeps = { now: () => Date; sendPush?: SendPush };
@@ -39,25 +41,14 @@ type Message = typeof mailMessage.$inferSelect;
 
 // ── Deciding ─────────────────────────────────────────────────────────────────────────────────
 
-function isBlockedSender(db: Db, address: string): boolean {
-  const email = normalizeEmail(address);
-  const domain = domainOf(email);
-  const rows = db
-    .select({ id: ticketBlock.id })
-    .from(ticketBlock)
-    .where(or(and(eq(ticketBlock.kind, "email"), eq(ticketBlock.value, email)), and(eq(ticketBlock.kind, "dominio"), eq(ticketBlock.value, domain))))
-    .limit(1)
-    .all();
-  return rows.length > 0;
-}
-
 /** Senders that must never be answered or turned into a ticket, whatever the subject says. */
 function senderReason(db: Db, m: Message, own: Set<string>): string | null {
   const from = normalizeEmail(m.fromAddress);
   if (!from || !isEmailAddress(from)) return "mittente non valido";
   if (own.has(from)) return "mittente: una casella del CRM";
   if (isAutomatedAddress(from)) return "mittente automatico";
-  if (isBlockedSender(db, from)) return "mittente bloccato";
+  if (isBlocked(db, from)) return "mittente bloccato";
+  if (m.isAutomated) return "automatico";
   if (m.isBulk) return "invio massivo";
   if (m.spamScore !== null && m.spamScore >= SPAM_CERTAIN_SCORE) return "spam certo per il server";
   return null;
@@ -71,13 +62,16 @@ function newTicketReason(m: Message): string | null {
 
 // ── Matching ─────────────────────────────────────────────────────────────────────────────────
 
-/** Addresses seen in the ticket's conversation besides the requester (earlier senders and Cc). */
+/**
+ * Addresses seen in the ticket's conversation besides the requester: senders and Cc of the messages
+ * that did NOT come from a stranger (a `foreignSender` message never makes its sender a participant).
+ */
 function participantsOf(db: Db, ticketId: string): string[] {
   const rows = db
     .select({ from: mailMessage.fromAddress, cc: mailMessage.cc })
     .from(ticketMessage)
     .innerJoin(mailMessage, eq(mailMessage.id, ticketMessage.mailMessageId))
-    .where(eq(ticketMessage.ticketId, ticketId))
+    .where(and(eq(ticketMessage.ticketId, ticketId), eq(ticketMessage.foreignSender, false)))
     .all();
   const out = new Set<string>();
   for (const r of rows) {
@@ -219,6 +213,8 @@ function examine(db: Db, m: Message, ctx: { own: Set<string>; canCreate: boolean
       body: bodyOf(m),
       mailMessageId: m.id,
       emailMessageId: m.messageId,
+      // a sender that fails SPF/DMARC may be forged: never send it an acknowledgement
+      skipAck: !!m.auth && ackUnsafe(m.auth),
     },
     { now },
   );

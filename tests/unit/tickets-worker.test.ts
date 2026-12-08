@@ -1,14 +1,15 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db/client";
-import { mailDraft, ticket, ticketEvent, ticketPowUsed, ticketRate } from "@/db/schema";
+import { mailDraft, ticket, ticketEvent, ticketMessage, ticketPowUsed, ticketRate } from "@/db/schema";
 import { createTicket, setStatus } from "@/server/tickets/core";
 import { runTicketMaintenance, runTicketTick, sendPendingNotices, UNCONFIRMED_HOURS } from "@/server/tickets/worker";
 import { emailInput, NOW, op1, ticketDb, webInput } from "./tickets-kit";
 import { DAY, subscribe, supportInbox, ticketDeps } from "./tickets-mail-kit";
 
-const mocks = vi.hoisted(() => ({ ack: vi.fn(), resolved: vi.fn() }));
+const mocks = vi.hoisted(() => ({ ack: vi.fn(), resolved: vi.fn(), purge: vi.fn() }));
 vi.mock("@/server/tickets/emails", () => ({ sendAckEmail: mocks.ack, sendResolvedEmail: mocks.resolved }));
+vi.mock("@/server/tickets/files", async (orig) => ({ ...(await orig<typeof import("@/server/tickets/files")>()), deleteTicketUploads: mocks.purge }));
 
 const row = (db: Db, id: string) => db.select().from(ticket).where(eq(ticket.id, id)).get()!;
 const events = (db: Db, id: string, type: string) => db.select().from(ticketEvent).where(eq(ticketEvent.ticketId, id)).all().filter((e) => e.type === type);
@@ -18,7 +19,14 @@ const deps = (now: Date) => ticketDeps(null, now);
 beforeEach(() => {
   mocks.ack.mockReset().mockResolvedValue({ sent: true });
   mocks.resolved.mockReset().mockResolvedValue({ sent: true });
+  mocks.purge.mockReset().mockResolvedValue(undefined);
 });
+
+/** The staff answered: first reply recorded, a staff message in the conversation. */
+function answered(db: Db, id: string, at: Date) {
+  db.update(ticket).set({ firstResponseAt: at }).where(eq(ticket.id, id)).run();
+  db.insert(ticketMessage).values({ id: `m-${id}`, ticketId: id, kind: "staff", source: "crm", body: "Risposta", createdAt: at }).run();
+}
 
 describe("SLA warnings", () => {
   it("warn once when at risk, once when breached, and not for waiting tickets", async () => {
@@ -41,9 +49,52 @@ describe("SLA warnings", () => {
     expect(row(db, t.id).slaBreachedAt).not.toBeNull();
   });
 
+  it("K5: the first-response warning does not hide the resolution one (marks cleared or not)", async () => {
+    for (const clear of [true, false]) {
+      const db = ticketDb();
+      subscribe(db, ["op1"]);
+      const t = createTicket(db, emailInput, { now: NOW }).ticket;
+      const first = row(db, t.id).firstResponseDueAt!;
+      expect((await runTicketMaintenance(db, deps(new Date(first.getTime() - 60_000)).deps)).warned).toBe(1);
+      expect(row(db, t.id).slaWarnedAt).not.toBeNull();
+      // the reply goes out a minute before the first-response deadline
+      const replied = new Date(first.getTime() - 30_000);
+      db.update(ticket).set({ firstResponseAt: replied, ...(clear ? { slaWarnedAt: null, slaBreachedAt: null } : {}) }).where(eq(ticket.id, t.id)).run();
+      const res = row(db, t.id).resolutionDueAt!;
+      const a = deps(new Date(res.getTime() - 60_000));
+      expect((await runTicketMaintenance(db, a.deps)).warned).toBe(1);
+      expect((await runTicketMaintenance(db, a.deps)).warned).toBe(0);
+      expect(events(db, t.id, "sla_avviso")).toHaveLength(2);
+      expect((await runTicketMaintenance(db, deps(new Date(res.getTime() + 3600_000)).deps)).breached).toBe(1);
+    }
+  });
+
+  it("K13: a warning another worker took in the meantime is not notified again", async () => {
+    const db = ticketDb();
+    subscribe(db, ["op1"]);
+    const a = createTicket(db, emailInput, { now: NOW }).ticket;
+    const b = createTicket(db, { ...emailInput, subject: "Seconda" }, { now: NOW }).ticket;
+    const due = row(db, a.id).firstResponseDueAt!;
+    const now = new Date(due.getTime() - 60_000);
+    const { deps: d, pushed } = ticketDeps(null, now, {
+      // while the first ticket is notified, the other worker warns the second one
+      sendPush: async (_s, m) => {
+        pushed.push(m);
+        db.update(ticket).set({ slaWarnedAt: now }).where(eq(ticket.id, b.id)).run();
+        return "ok";
+      },
+    });
+    const out = await runTicketMaintenance(db, d);
+    expect(out.warned).toBe(1);
+    expect(events(db, a.id, "sla_avviso").length + events(db, b.id, "sla_avviso").length).toBe(1);
+    expect(pushed).toHaveLength(1);
+  });
+
   it("does not warn tickets waiting for the customer or resolved", async () => {
     const db = ticketDb();
     const t = createTicket(db, emailInput, { now: NOW }).ticket;
+    // after the first reply the waiting pauses the resolution deadline (before it, the first-response one keeps running)
+    answered(db, t.id, NOW);
     setStatus(db, t.id, "in_attesa_cliente", { kind: "staff", userId: "op1" }, { now: NOW });
     const out = await runTicketMaintenance(db, deps(later(30 * DAY)).deps);
     expect(out.warned + out.breached).toBe(0);
@@ -54,6 +105,7 @@ describe("automatic status changes", () => {
   it("resolves a ticket after autoResolveDays of waiting, then closes it after autoCloseDays", async () => {
     const db = ticketDb({ autoResolveDays: 7, autoCloseDays: 7 });
     const t = createTicket(db, emailInput, { now: NOW }).ticket;
+    answered(db, t.id, NOW);
     setStatus(db, t.id, "in_attesa_cliente", { kind: "staff", userId: "op1" }, { now: NOW });
     expect((await runTicketMaintenance(db, deps(later(6 * DAY)).deps)).autoResolved).toBe(0);
     expect(row(db, t.id).status).toBe("in_attesa_cliente");
@@ -67,6 +119,17 @@ describe("automatic status changes", () => {
     expect((await runTicketMaintenance(db, deps(later(10 * DAY)).deps)).autoClosed).toBe(0);
     expect((await runTicketMaintenance(db, deps(later(16 * DAY)).deps)).autoClosed).toBe(1);
     expect(row(db, t.id).status).toBe("chiuso");
+  });
+
+  it("K6: never resolves a ticket the staff has not answered (no first reply, or no staff message)", async () => {
+    const db = ticketDb({ autoResolveDays: 7 });
+    const silent = createTicket(db, emailInput, { now: NOW }).ticket;
+    const flagOnly = createTicket(db, { ...emailInput, subject: "Solo data" }, { now: NOW }).ticket;
+    db.update(ticket).set({ firstResponseAt: NOW }).where(eq(ticket.id, flagOnly.id)).run();
+    for (const t of [silent, flagOnly]) setStatus(db, t.id, "in_attesa_cliente", { kind: "staff", userId: "op1" }, { now: NOW });
+    expect((await runTicketMaintenance(db, deps(later(30 * DAY)).deps)).autoResolved).toBe(0);
+    expect(row(db, silent.id).status).toBe("in_attesa_cliente");
+    expect(row(db, flagOnly.id).status).toBe("in_attesa_cliente");
   });
 
   it("autoResolveDays 0 never resolves", async () => {
@@ -88,6 +151,16 @@ describe("purges", () => {
     expect(db.select().from(ticket).where(eq(ticket.id, old.id)).get()).toBeUndefined();
     expect(row(db, fresh.id)).toBeDefined();
     expect(row(db, mail.id)).toBeDefined();
+  });
+
+  it("K7: the row goes first (conditional), the files only after", async () => {
+    const db = ticketDb();
+    const old = createTicket(db, webInput, { now: NOW }).ticket;
+    mocks.purge.mockImplementation(async (id: string) => {
+      expect(db.select().from(ticket).where(eq(ticket.id, id)).get()).toBeUndefined();
+    });
+    await runTicketMaintenance(db, deps(later((UNCONFIRMED_HOURS + 1) * 3_600_000)).deps);
+    expect(mocks.purge).toHaveBeenCalledWith(old.id);
   });
 
   it("deletes rate rows older than 2 days and expired proofs of work", async () => {

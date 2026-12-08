@@ -38,11 +38,28 @@ nel file SQL) e colonna `mail_draft.ticketId`. Novità n. 12. Nessuna nuova dipe
 - **Antibot**: prova di lavoro SHA-256 firmata (17/19 bit, +3 sotto carico), trappola, tempo minimo 3 s, limiti per IP/indirizzo/ticket
   in `ticket_rate`, controllo DNS del dominio, blocchi, tetto di 3 email automatiche/ora per indirizzo.
 - **Trappole**: i file Posta `src/server/mail/send/{compose,smtp}.ts` hanno ora `ComposeInput.headers` (`Auto-Submitted`, ecc.) e
-  `ComposeAttachment.cid`. Posta non salva `Auto-Submitted` in ingresso: le email automatiche si riconoscono da indirizzo, bulk,
-  punteggio spam e categoria. `ticket_pow_used` e `ticket_rate` si scrivono solo dal codice dei ticket. Dietro nginx serve `X-Real-IP`
+  `ComposeAttachment.cid`. Le email automatiche si riconoscono da `mail_message.isAutomated` (vedi le correzioni sotto), indirizzo,
+  bulk, punteggio spam e categoria. `ticket_pow_used` e `ticket_rate` si scrivono solo dal codice dei ticket. Dietro nginx serve `X-Real-IP`
   (vedi docs/deploy.md): senza, tutti i clienti condividono lo stesso limite per IP.
 - **Test**: unit `tests/unit/tickets-*.test.ts`, e2e `tests/e2e/tickets.spec.ts` (usa `TICKET_DNS=fake` da `playwright.config.ts`).
   `vitest.config.ts`: `testTimeout` 30 s, perché la prova di lavoro e i grafi di import delle rotte superano 5 s sotto carico.
+- **Correzioni dopo le revisioni** (Kimi K3.1 Pro, Opus 5.5 due volte; correzioni Sonnet, resoconti `docs/assistenza/reports/F*`,
+  `G*`, `H.md`, revisioni `R-*.md`). Migrazione `20261208153405_assistenza_correzioni`: colonna `mail_message.isAutomated` (la sync
+  ora salva `Auto-Submitted`/`X-Autoreply`/`Precedence: auto_reply`) e indice unico parziale `mail_draft_ticket_open_uq` (una sola
+  bozza aperta per ticket).
+  - *Sicurezza*: unione solo tra richieste dello stesso indirizzo (prima mostrava la conversazione alla persona sbagliata), con
+    anteprima e controlli ripetuti nella transazione; le richieste web mai confermate (anche se spam) sono invisibili agli
+    operatori («Richiesta non trovata»), l'amministratore le vede senza link al portale; il passaggio a «nuovo» lo fa solo la
+    conferma del cliente; un estraneo che scrive con il codice del ticket resta estraneo anche al secondo messaggio.
+  - *Antibot*: prova di lavoro verificata prima di leggere gli allegati, consumata prima degli scarti silenziosi; soglia di bit
+    base (non quella di carico) per le sfide già emesse; 20 tentativi falliti/ora per IP; email automatiche con limiti per tipo e
+    tetto complessivo solo per conferme e recuperi; messaggio onesto quando il limite delle conferme è pieno.
+  - *Email*: autorisponditori ignorati; niente ricevuta a mittenti con DMARC fallito o SPF fallito senza DKIM valido; blocchi
+    anche sui sottodomini.
+  - *SLA*: la prima risposta corre anche in «in attesa del cliente»; il cambio di priorità conserva le pause passate; avvisi una sola
+    volta anche con due worker; nessuna risoluzione automatica di richieste mai risposte.
+  - *Dati*: spostamento allegati atomico; pulizia dei non confermati cancella la riga prima dei file; `getSettings` legge solo le
+    chiavi delle impostazioni; bozza AI manuale rispetta il budget mensile; bozza automatica ritentata (max 3, mai inviata).
 
 ### Croato, fase 0: fondamenta i18n (nulla di visibile nel CRM)
 
@@ -101,6 +118,34 @@ Specifica in [docs/posta/DESIGN.md](docs/posta/DESIGN.md) (dati, flussi, sicurez
 - **Test**: unitari `tests/unit/mail-*.test.ts`, `ai-*.test.ts`; e2e `tests/e2e/posta.spec.ts` (caselle, lettura con analisi,
   invio solo dopo l'approvazione e annullamento, bozze, scrivania, iscrizioni, accessi dell'operatore). `playwright.config.ts` avvia
   il server con i trasporti finti.
+- **Correzioni dopo la revisione** (due Sonnet, due Terra, GLM; Kimi non raggiungibile, 429):
+  - *Sincronizzazione*: al massimo 4 giri IMAP insieme per processo; lease rinnovato a ogni messaggio; se lo spostamento chiesto da
+    una regola fallisce, i messaggi tornano da riprendere al giro dopo; `relocate` che trova l'UID di destinazione già occupato
+    sposta bozze, correzioni e ticket sulla riga che resta; riconnessione IDLE con jitter.
+  - *HTML ostile*: niente più formato `dataTable` (colspan enormi); `src/domain/mail/html-shape.ts` misura in un passo profondità
+    (> 400) e chiusure orfane (> 2000) e in quel caso testo e visualizzazione passano da un semplice strip dei tag invece che da
+    `html-to-text`/`sanitize-html`; blocchi `<style>` trovati con `indexOf` e regex `url(` non ambigua (entrambe erano
+    quadratiche); `@import`/`@font-face` tolti con uno spazio, così `@im@import x;port` non si ricompone.
+  - *Approvazione e bozze*: Ctrl+Invio non approva per 1 s dopo che la bozza è comparsa né con il tasto tenuto premuto; niente
+    approvazione con allegati in caricamento o falliti; chiudere una finestra di scrittura salva prima (se il salvataggio fallisce la
+    finestra resta aperta, la seconda chiusura rinuncia); «Annulla invio» vale finché la bozza è `programmata`, anche oltre
+    l'orario; un inoltro il cui originale non c'è più va in errore invece di partire senza allegati.
+  - *Smistamento*: phishing e spam decisi dall'AI non generano bozze automatiche; con OpenRouter fuori uso (chiave, credito,
+    limiti, rete) l'email torna in coda dopo 5-30 min invece di consumare i tentativi; messaggi d'errore distinti per modello
+    rimosso, moderazione, nessun fornitore senza conservazione dati, richiesta rifiutata.
+  - *Bozze AI*: il contesto cliente segue l'indirizzo a cui si risponde (Reply-To), non il mittente tecnico.
+  - *Viste*: le email posticipate non compaiono in «In attesa», «Con stella», «Spam» (sì in «Da approvare»); in «In attesa di
+    risposta» un autorisponditore, un avviso di mancata consegna o un invio massivo nello stesso thread non contano come risposta;
+    il contatore «Bozze e programmate» non conta le email nuove aperte e chiuse vuote (come la pagina); le statistiche
+    «Iscrizioni» ignorano Spam e Cestino; «Applica ora» delle regole dice che vale per l'Arrivo.
+  - *Smistamento in background*: le caselle disattivate non vengono più smistate alla ripresa; «Riprova» su un'email corretta a
+    mano non riapre «da rispondere» e nessuna bozza automatica nasce su email corrette a mano.
+  - *Disiscrizioni*: il mailto invia sempre e solo «unsubscribe»; rifiutato se nel frattempo l'indirizzo è cambiato; non si
+    rispedisce entro 10 minuti; il one-click chiude subito la risposta del sito.
+  - *Sicurezza*: un amministratore declassato a operatore perde le righe di `mail_account_access` (prima tenevano solo la scelta
+    delle notifiche e poi davano accesso); cambiare server IMAP o SMTP richiede di reinserire la password; stampa e URL diretto non
+    caricano immagini esterne per phishing e cartella spam; nomi dei file senza surrogati spezzati; il limite di 512 KB delle skill
+    .zip è controllato anche sulle dimensioni lette da fflate.
 - **Limiti noti**: l'adattatore IMAP reale è provato con il server finto, non ancora contro una casella vera; «Salva nei File» non c'è;
   l'elenco iscrizioni non è paginato.
 

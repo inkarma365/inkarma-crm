@@ -8,6 +8,7 @@ import {
   isBusinessTime,
   isItalianHoliday,
   promiseText,
+  resolutionDueAfterPriorityChange,
   slaDueDates,
   slaInfo,
   slaState,
@@ -137,10 +138,16 @@ describe("waiting pause", () => {
       resolvedAt: null,
       closedAt: null,
     };
-    const p = transitionPatch(t, "in_lavorazione", "cliente", at("2026-12-03", "09:00"), settings);
+    const p = transitionPatch({ ...t, firstResponseAt: at("2026-12-02", "10:00") }, "in_lavorazione", "cliente", at("2026-12-03", "09:00"), settings);
     expect(p.resolutionDueAt).toEqual(at("2026-12-03", "15:00"));
     expect(p.waitingSince).toBeNull();
     expect(p.slaWarnedAt).toBeNull();
+    expect(p.slaBreachedAt).toBeNull();
+    // G2/#2: no first reply yet: the marks belong to the first-response deadline, which never paused
+    const noReply = transitionPatch(t, "in_lavorazione", "cliente", at("2026-12-03", "09:00"), settings);
+    expect(noReply.resolutionDueAt).toEqual(at("2026-12-03", "15:00"));
+    expect(noReply).not.toHaveProperty("slaWarnedAt");
+    expect(noReply).not.toHaveProperty("slaBreachedAt");
     const enter = transitionPatch({ ...t, status: "in_lavorazione", waitingSince: null }, "in_attesa_cliente", "staff", at("2026-12-03", "10:00"), settings);
     expect(enter.waitingSince).toEqual(at("2026-12-03", "10:00"));
     expect(enter.resolutionDueAt).toBeUndefined();
@@ -178,6 +185,26 @@ describe("slaState", () => {
   });
   it("pauses while waiting for the customer", () => {
     expect(slaState({ ...base, status: "in_attesa_cliente", firstResponseAt: at("2026-12-02", "10:00") }, at("2026-12-20", "10:00"), settings)).toBe("in_pausa");
+  });
+  it("keeps the first-response deadline running while waiting for the customer (K6)", () => {
+    const waiting = { ...base, status: "in_attesa_cliente" };
+    expect(slaInfo(waiting, at("2026-12-02", "11:00"), settings)).toMatchObject({ state: "ok", kind: "prima_risposta" });
+    expect(slaState(waiting, at("2026-12-02", "15:30"), settings)).toBe("a_rischio");
+    expect(slaState(waiting, at("2026-12-03", "10:00"), settings)).toBe("scaduto");
+    // once the first reply is given, waiting pauses the resolution deadline
+    expect(slaInfo({ ...waiting, firstResponseAt: at("2026-12-02", "10:00") }, at("2026-12-30", "10:00"), settings)).toMatchObject({ state: "in_pausa", kind: "risoluzione" });
+  });
+  it("keeps the shift of finished pauses when the priority changes (K10)", () => {
+    const start = at("2026-12-02", "09:00");
+    const normal = slaDueDates(1, start, settings).resolutionDueAt;
+    const paused = shiftDueForPause(normal, at("2026-12-02", "12:00"), at("2026-12-03", "12:00"), 1, settings)!; // 9 business hours of pause
+    expect(paused.getTime()).toBeGreaterThan(normal.getTime());
+    const raised = resolutionDueAfterPriorityChange(paused, 1, 2, start, settings);
+    const fresh = slaDueDates(2, start, settings).resolutionDueAt;
+    expect(raised.getTime() - fresh.getTime()).toBeGreaterThan(0);
+    expect(businessMsBetween(fresh, raised, settings.businessHours)).toBe(9 * H);
+    // no pause: just the new budget
+    expect(resolutionDueAfterPriorityChange(normal, 1, 2, start, settings)).toEqual(fresh);
   });
   it("is rispettato when everything was on time, scaduto when not", () => {
     const done = { ...base, status: "risolto", firstResponseAt: at("2026-12-02", "10:00"), resolvedAt: at("2026-12-03", "10:00") };

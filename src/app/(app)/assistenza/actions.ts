@@ -21,11 +21,13 @@ import {
   bulkUpdate,
   createTicketTask,
   markSpam,
+  mergePreview,
   mergeTickets,
   notSpam,
   updateTicketFields,
   type BulkAction,
   type FieldsPatch,
+  type MergePreview,
 } from "@/server/tickets/staff";
 import { toReplyDraft, type ReplyDraftDto } from "@/server/tickets/staff-reply";
 
@@ -94,6 +96,16 @@ export async function mergeAction(ticket: string, target: string): Promise<Done<
   });
 }
 
+export async function mergePreviewAction(ticket: string, target: string): Promise<Done<{ preview: MergePreview }>> {
+  return run("assistenza/anteprima-unione", (db, user) => {
+    const code = target.trim().replace(/^#/, "");
+    if (!code) throw new UserError("Scrivi il codice della richiesta (es. T-1004)");
+    const found = findTicket(db, code);
+    if (!found) throw new UserError("Non trovo quella richiesta");
+    return { preview: mergePreview(db, user, ticket, found.id) };
+  });
+}
+
 export async function spamAction(ticket: string, block?: "email" | "dominio"): Promise<Done> {
   return run("assistenza/spam", (db, user) => {
     markSpam(db, user, ticket, block ? { block } : {});
@@ -131,6 +143,7 @@ export async function retriageAction(ticket: string): Promise<Done> {
   return run("assistenza/rianalizza", (db, user) => {
     const t = findTicket(db, ticket);
     if (!t) throw new UserError(TICKET_NOT_FOUND);
+    if (t.status === "da_confermare") throw new UserError("In attesa di conferma del cliente");
     retriageTicket(db, user, t.id);
     refresh(ticket);
     return {};

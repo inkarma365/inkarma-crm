@@ -1,12 +1,13 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import type { Db } from "@/db/client";
-import { aiRun, mailAccount, mailDraft, ticket, ticketEvent, ticketMessage } from "@/db/schema";
+import { aiRun, mailAccount, mailDraft, setting, ticket, ticketEvent, ticketMessage } from "@/db/schema";
 import { updateSettings } from "@/server/settings";
 import { createTicket, setCategory, setPriority } from "@/server/tickets/core";
 import {
   generateTicketDraft,
   requeueSkippedTickets,
+  retryAutoDrafts,
   retriageTicket,
   runTicketAiTick,
   similarTickets,
@@ -180,6 +181,15 @@ describe("the queue", () => {
     expect(row(db, t.id)).toMatchObject({ aiStatus: "da_fare", aiAttempts: 0 });
   });
 
+  it("requeues skipped tickets created within the last 7 days, not older ones", async () => {
+    const { db, t } = setup();
+    await triageTicket(db, t.id, ticketDeps(null, NOW).deps);
+    const { llm } = spyLlm(() => triage());
+    expect(requeueSkippedTickets(db, ticketDeps(llm, new Date(NOW.getTime() + 6 * 24 * 3600_000)).deps)).toBe(1);
+    await triageTicket(db, t.id, ticketDeps(null, NOW).deps);
+    expect(requeueSkippedTickets(db, ticketDeps(llm, new Date(NOW.getTime() + 8 * 24 * 3600_000)).deps)).toBe(0);
+  });
+
   it("retriageTicket queues again, and refuses when the mailbox AI is off or for outsiders", () => {
     const { db, t } = setup();
     db.update(ticket).set({ aiStatus: "fatto" }).where(eq(ticket.id, t.id)).run();
@@ -223,6 +233,63 @@ describe("the automatic draft", () => {
   });
 });
 
+describe("automatic draft retry", () => {
+  const later = (ms: number) => new Date(NOW.getTime() + ms);
+
+  it("retries a temporary failure with a backoff, at most three attempts, and never sends", async () => {
+    const { db, t } = setup({ aiAutoDraft: true });
+    let failDraft = true;
+    const spy = spyLlm((req) => (JSON.stringify(req).includes("ticket_triage") ? triage() : failDraft ? new Error("giù") : undefined) as never);
+    expect(await triageTicket(db, t.id, ticketDeps(spy.llm, NOW).deps)).toBe("fatto");
+    expect(drafts(db)).toHaveLength(0);
+    expect(row(db, t.id).aiDraftedAt).toBeNull();
+    // too early
+    expect(await retryAutoDrafts(db, ticketDeps(spy.llm, later(60_000)).deps)).toBe(0);
+    // second attempt fails again, third succeeds
+    expect(await retryAutoDrafts(db, ticketDeps(spy.llm, later(3 * 60_000)).deps)).toBe(1);
+    expect(drafts(db)).toHaveLength(0);
+    failDraft = false;
+    expect(await retryAutoDrafts(db, ticketDeps(spy.llm, later(60 * 60_000)).deps)).toBe(1);
+    const [d] = drafts(db);
+    expect(d).toMatchObject({ status: "da_approvare", origin: "ai", approvedById: null });
+    expect(db.select().from(setting).all().some((r) => r.key.startsWith("ticket_autodraft:"))).toBe(false);
+  });
+
+  it("two interleaved passes: the loser never touches the row, the attempt counter is not reset (D)", async () => {
+    const { db, t } = setup({ aiAutoDraft: true });
+    let calls = 0;
+    const spy = spyLlm((req) => {
+      if (JSON.stringify(req).includes("ticket_triage")) return triage();
+      calls++;
+      return new Error("giù") as never;
+    });
+    await triageTicket(db, t.id, ticketDeps(spy.llm, NOW).deps);
+    const key = `ticket_autodraft:${t.id}`;
+    const attempts = () => (db.select().from(setting).all().find((r) => r.key === key)?.value as { attempts: number } | undefined)?.attempts;
+    expect(attempts()).toBe(1);
+    const at = later(3 * 60_000);
+    // both passes read the row before either finishes: the second starts while the first is inside the model call
+    const winner = retryAutoDrafts(db, ticketDeps(spy.llm, at).deps);
+    const loser = retryAutoDrafts(db, ticketDeps(spy.llm, at).deps);
+    expect(await loser).toBe(0);
+    expect(await winner).toBe(1);
+    expect(attempts()).toBe(2);
+    expect(calls).toBe(2);
+  });
+
+  it("gives up after three failed attempts", async () => {
+    const { db, t } = setup({ aiAutoDraft: true });
+    const spy = spyLlm((req) => (JSON.stringify(req).includes("ticket_triage") ? triage() : new Error("giù")) as never);
+    await triageTicket(db, t.id, ticketDeps(spy.llm, NOW).deps);
+    await retryAutoDrafts(db, ticketDeps(spy.llm, later(3 * 60_000)).deps);
+    await retryAutoDrafts(db, ticketDeps(spy.llm, later(30 * 60_000)).deps);
+    expect(await retryAutoDrafts(db, ticketDeps(spy.llm, later(24 * 3600_000)).deps)).toBe(0);
+    expect(drafts(db)).toHaveLength(0);
+    expect(db.select().from(setting).all().some((r) => r.key.startsWith("ticket_autodraft:"))).toBe(false);
+    expect(row(db, t.id).aiDraftedAt).not.toBeNull();
+  });
+});
+
 describe("generateTicketDraft", () => {
   it("writes the text into the ticket's single draft, with instructions", async () => {
     const { db, t } = setup();
@@ -244,6 +311,23 @@ describe("generateTicketDraft", () => {
     await expect(generateTicketDraft(db, outsider, t.id, {}, ticketDeps(spyLlm().llm, NOW).deps)).rejects.toThrow();
     db.update(ticket).set({ status: "spam" }).where(eq(ticket.id, t.id)).run();
     await expect(generateTicketDraft(db, op1, t.id, {}, ticketDeps(spyLlm().llm, NOW).deps)).rejects.toThrow();
+  });
+
+  it("refuses with no model call when the monthly budget is spent (K8)", async () => {
+    const { db, t } = setup();
+    updateSettings(db, { ai: { monthlyBudgetUsd: 0 } } as never, NOW);
+    const spy = spyLlm();
+    await expect(generateTicketDraft(db, op1, t.id, {}, ticketDeps(spy.llm, NOW).deps)).rejects.toThrow("Budget AI del mese esaurito");
+    expect(spy.requests).toHaveLength(0);
+    expect(drafts(db)).toHaveLength(0);
+  });
+
+  it("refuses when the AI is off for the mailbox (K8)", async () => {
+    const { db, t } = setup();
+    db.update(mailAccount).set({ aiEnabled: false }).where(eq(mailAccount.id, "sup")).run();
+    const spy = spyLlm();
+    await expect(generateTicketDraft(db, op1, t.id, {}, ticketDeps(spy.llm, NOW).deps)).rejects.toThrow();
+    expect(spy.requests).toHaveLength(0);
   });
 
   it("does nothing without a model", async () => {
@@ -269,5 +353,40 @@ describe("similarTickets", () => {
     expect(found.map((f) => f.id)).toEqual([old.id]);
     expect(similarTickets(db, "missing")).toEqual([]);
     void ticketMessage;
+  });
+
+  const later = (ms: number) => new Date(NOW.getTime() + ms);
+
+  it("G3 M4: at most two drafts are retried per pass, the oldest wait first", async () => {
+    const db = ticketDb({ aiAutoDraft: true });
+    const ids = [1, 2, 3].map((i) => createTicket(db, { ...emailInput, subject: `s${i}`, requesterEmail: `c${i}@example.com` }, { now: NOW }).ticket.id);
+    ids.forEach((id, i) => db.insert(setting).values({ key: `ticket_autodraft:${id}`, value: { attempts: 1, retryAt: NOW.getTime() + i } }).run());
+    const spy = spyLlm(() => new Error("giù") as never);
+    expect(await retryAutoDrafts(db, ticketDeps(spy.llm, later(3 * 60_000)).deps)).toBe(2);
+    // the two tried now wait again: the next pass takes the third
+    expect(await retryAutoDrafts(db, ticketDeps(spy.llm, later(3 * 60_000)).deps)).toBe(1);
+  });
+
+  it("G3 M4: the retries do not hold the triage queue back", async () => {
+    const db = ticketDb({ aiAutoDraft: true });
+    const t = createTicket(db, emailInput, { now: NOW }).ticket;
+    const other = createTicket(db, { ...emailInput, subject: "altro", requesterEmail: "x@example.com" }, { now: NOW }).ticket;
+    db.insert(setting).values({ key: `ticket_autodraft:${other.id}`, value: { attempts: 1, retryAt: NOW.getTime() } }).run();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let triaged = false;
+    const spy = spyLlm((req) => {
+      if (JSON.stringify(req).includes("ticket_triage")) {
+        triaged = true;
+        return triage();
+      }
+      return gate as never;
+    });
+    const tick = runTicketAiTick(db, ticketDeps(spy.llm, later(3 * 60_000)).deps);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(triaged).toBe(true); // the triage ran while the retried draft was still waiting for the model
+    release();
+    await tick;
+    expect(t.id).toBeTruthy();
   });
 });

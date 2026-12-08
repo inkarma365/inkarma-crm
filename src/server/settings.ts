@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import { mailAccount, setting, user } from "@/db/schema";
@@ -94,7 +94,7 @@ function dropLegacy(key: string, value: unknown): unknown {
  */
 function readStored(db: Db): Json {
   const out: Json = {};
-  for (const row of db.select().from(setting).all()) {
+  for (const row of db.select().from(setting).where(inArray(setting.key, Object.keys(DEFAULT_SETTINGS))).all()) {
     if (Object.hasOwn(DEFAULT_SETTINGS, row.key)) out[row.key] = dropLegacy(row.key, row.value);
   }
   return out;

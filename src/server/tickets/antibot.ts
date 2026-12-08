@@ -126,9 +126,68 @@ export const AUTO_MAIL_LIMITS: readonly RateLimit[] = [
   { windowMs: DAY, max: 10 },
 ];
 
-/** True when an automatic email to `address` may go out (and records it). */
-export function takeAutoMailSlot(db: Db, address: string, now: Date): boolean {
-  return takeSlot(db, emailBucket("automail", address), AUTO_MAIL_LIMITS, now);
+/** The kinds of automatic email, each with its own counters (a confirmation never eats the room of a receipt). */
+export type AutoMailKind = "conferma" | "ricevuta" | "risolta" | "recupero" | "altro";
+
+/** Kinds an anonymous visitor can trigger (the public form, the recovery of the link): only these count towards the overall cap. */
+const CAPPED_KINDS: readonly AutoMailKind[] = ["conferma", "recupero"];
+
+/** Overall cap of automatic emails to one address, whatever the kind: 6 per hour and 15 per day. */
+export const AUTO_MAIL_TOTAL_LIMITS: readonly RateLimit[] = [
+  { windowMs: HOUR, max: 6 },
+  { windowMs: DAY, max: 15 },
+];
+
+/** Why an automatic email was refused: an hourly limit is full («ora») or a daily one («giorno»). */
+export type AutoMailRefusal = "ora" | "giorno";
+
+/**
+ * Takes a slot for an automatic email of `kind` to `address`: null when taken (and recorded), else why
+ * not. The limits of the kind always apply; the overall cap only to the kinds an anonymous visitor can
+ * trigger (confirmation, recovery), so receipts and «resolved» notices cannot be starved by them. All in
+ * ONE transaction: when something is full nothing is recorded.
+ */
+export function reserveAutoMailSlot(db: Db, address: string, now: Date, kind: AutoMailKind = "altro"): AutoMailRefusal | null {
+  const kindBucket = emailBucket(`automail:${kind}`, address);
+  const totalBucket = emailBucket("automail:totale", address);
+  const capped = CAPPED_KINDS.includes(kind);
+  return db.transaction(
+    (tx) => {
+      const t = tx as unknown as Db;
+      const full: RateLimit[] = [];
+      for (const l of AUTO_MAIL_LIMITS) if (count(t, kindBucket, l.windowMs, now) >= l.max) full.push(l);
+      if (capped) for (const l of AUTO_MAIL_TOTAL_LIMITS) if (count(t, totalBucket, l.windowMs, now) >= l.max) full.push(l);
+      if (full.length) return full.every((l) => l.windowMs === HOUR) ? "ora" : "giorno";
+      hit(t, kindBucket, now);
+      if (capped) hit(t, totalBucket, now);
+      return null;
+    },
+    { behavior: "immediate" },
+  );
+}
+
+/** True when an automatic email of `kind` to `address` may go out (and records it). */
+export function takeAutoMailSlot(db: Db, address: string, now: Date, kind: AutoMailKind = "altro"): boolean {
+  return reserveAutoMailSlot(db, address, now, kind) === null;
+}
+
+/** Failed proof-of-work attempts per IP: at most 20 an hour, then «Troppe richieste». */
+export const POW_FAIL_LIMITS: readonly RateLimit[] = [{ windowMs: HOUR, max: 20 }];
+
+/** True when `ip` already failed too many challenges in the last hour. Nothing is recorded. */
+export function powFailBlocked(db: Db, ip: string | null, now: Date): boolean {
+  if (!ip) return false;
+  return POW_FAIL_LIMITS.some((l) => count(db, ipBucket("powfail", ip), l.windowMs, now) >= l.max);
+}
+
+/** Records one failed challenge of `ip`. */
+export function recordPowFail(db: Db, ip: string | null, now: Date): void {
+  if (ip) hit(db, ipBucket("powfail", ip), now);
+}
+
+/** True when `bucket` still has room in every limit (nothing recorded): a cheap early check before the real `takeSlot`. */
+export function hasRoom(db: Db, bucket: string, limits: readonly RateLimit[], now: Date): boolean {
+  return limits.every((l) => count(db, bucket, l.windowMs, now) < l.max);
 }
 
 /** Deletes old rate events and used challenges (called by the worker). */
@@ -215,12 +274,15 @@ function safeEqual(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+export type StatelessResult = { ok: true; id: string; exp: number } | { ok: false; reason: ChallengeFailure };
+
 /**
- * Checks a solved challenge: signature (constant time), not expired, at least 3 s since it was
- * issued, bits not below the current minimum, the hash, and single use (`ticket_pow_used` insert:
- * a conflict means somebody — maybe the other process — already redeemed it).
+ * The stateless half of the check, safe to run BEFORE reading any upload: signature (constant
+ * time), not expired, at least 3 s since it was issued, bits not below the level of the SETTINGS
+ * (the load surcharge only applies to challenges issued from now on: one issued before a burst is
+ * still honest), and the hash. Writes nothing and never consumes the challenge.
  */
-export function verifyChallenge(db: Db, challenge: string, nonce: string, now: Date): ChallengeResult {
+export function verifyChallengeStateless(db: Db, challenge: string, nonce: string, now: Date): StatelessResult {
   const parts = splitChallenge(challenge);
   if (!parts) return { ok: false, reason: "invalida" };
   if (!safeEqual(parts.signature, mac(POW_LABEL, parts.payload))) return { ok: false, reason: "invalida" };
@@ -228,15 +290,29 @@ export function verifyChallenge(db: Db, challenge: string, nonce: string, now: D
   if (!p) return { ok: false, reason: "invalida" };
   if (p.exp <= now.getTime()) return { ok: false, reason: "scaduta" };
   if (now.getTime() - p.iat < POW_MIN_AGE_MS) return { ok: false, reason: "troppo_presto" };
-  if (p.bits < currentPowBits(db, now)) return { ok: false, reason: "difficolta" };
+  if (p.bits < POW_BITS[getSettings(db).tickets.antiBot]) return { ok: false, reason: "difficolta" };
   if (!checkPow(p.salt, nonce, p.bits, nodeSha256)) return { ok: false, reason: "soluzione" };
+  // read only: a challenge already spent never gets as far as the files (nor works as an oracle)
+  if (db.select({ id: ticketPowUsed.id }).from(ticketPowUsed).where(eq(ticketPowUsed.id, p.id)).get()) return { ok: false, reason: "gia_usata" };
+  return { ok: true, id: p.id, exp: p.exp };
+}
+
+/** Single use (`ticket_pow_used` insert): a conflict means somebody — maybe the other process — already redeemed it. */
+export function consumeChallenge(db: Db, id: string, exp: number): ChallengeResult {
   const res = db
     .insert(ticketPowUsed)
-    .values({ id: p.id, expiresAt: new Date(p.exp) })
+    .values({ id, expiresAt: new Date(exp) })
     .onConflictDoNothing()
     .run();
   if (Number(res.changes) === 0) return { ok: false, reason: "gia_usata" };
   return { ok: true };
+}
+
+/** Both halves at once (flows without uploads): stateless check, then the single-use consumption. */
+export function verifyChallenge(db: Db, challenge: string, nonce: string, now: Date): ChallengeResult {
+  const s = verifyChallengeStateless(db, challenge, nonce, now);
+  if (!s.ok) return s;
+  return consumeChallenge(db, s.id, s.exp);
 }
 
 /** What the form tells the customer for each failure. */

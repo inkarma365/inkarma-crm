@@ -474,7 +474,7 @@ describe("portal view", () => {
     const t = confirmTicket(db, createTicket(db, { ...webInput, requesterPhone: "+39 333 0000000" }, { now: NOW }).ticket.id, { now: NOW })!;
     const draft = (status: "bozza" | "da_approvare" | "programmata" | "inviata" | "errore") => {
       const id = randomUUID();
-      db.insert(mailDraft).values({ id, accountId: "sup", kind: "nuova", status, ticketId: t.id, sentAt: status === "inviata" ? at(60_000) : null, createdAt: NOW, updatedAt: NOW } as typeof mailDraft.$inferInsert).run();
+      db.insert(mailDraft).values({ id, accountId: "sup", kind: "nuova", status, ticketId: status === "inviata" ? t.id : null, /* open drafts: one per ticket (mail_draft_ticket_open_uq), the portal joins by mailDraftId */ sentAt: status === "inviata" ? at(60_000) : null, createdAt: NOW, updatedAt: NOW } as typeof mailDraft.$inferInsert).run();
       return id;
     };
     const msg = (kind: "staff" | "nota", body: string, mailDraftId: string | null, n: number, authorName = "Anna Verdi") =>

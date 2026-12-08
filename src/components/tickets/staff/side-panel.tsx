@@ -212,9 +212,11 @@ export function SidePanel({ data }: { data: SideData }) {
             </Link>
           </Button>
         )}
-        <Button variant="outline" size="sm" className="h-11 md:h-8" onClick={copy}>
-          <Copy aria-hidden /> Copia link del portale
-        </Button>
+        {data.portalUrl && (
+          <Button variant="outline" size="sm" className="h-11 md:h-8" onClick={copy}>
+            <Copy aria-hidden /> Copia link del portale
+          </Button>
+        )}
       </div>
 
       <Dialog open={pick} onOpenChange={setPick}>

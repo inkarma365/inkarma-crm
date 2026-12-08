@@ -1136,6 +1136,8 @@ export const mailMessage = sqliteTable(
     listUnsubscribe: text("listUnsubscribe"),
     listUnsubscribePost: bool("listUnsubscribePost").notNull().default(false),
     isBulk: bool("isBulk").notNull().default(false),
+    /** Auto-Submitted / X-Autoreply / Precedence auto_reply…: auto-replies, never answered by the Assistenza intake. */
+    isAutomated: bool("isAutomated").notNull().default(false),
     auth: json<AuthResults>("auth"),
     spamScore: real("spamScore"),
     // triage
@@ -1221,6 +1223,12 @@ export const mailDraft = sqliteTable(
     index("mail_draft_account_status_idx").on(t.accountId, t.status),
     index("mail_draft_replyToMessageId_idx").on(t.replyToMessageId),
     index("mail_draft_threadId_idx").on(t.threadId),
+    // one open reply draft per ticket (same statuses as `openReplyDraft` in tickets/replies.ts)
+    uniqueIndex("mail_draft_ticket_open_uq")
+      .on(t.ticketId)
+      .where(
+        sql`${t.ticketId} IS NOT NULL AND ${t.status} IN ('generazione','bozza','da_approvare','errore','programmata','in_invio')`,
+      ),
   ],
 );
 

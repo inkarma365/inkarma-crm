@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db/client";
 import { customer, domainName, mailAccount, pushSubscription, setting, ticket, ticketEvent, ticketMessage } from "@/db/schema";
 import { romeToUtc } from "@/domain/rome-time";
-import { addBusinessMs } from "@/domain/tickets/sla";
+import { addBusinessMs, businessMsBetween, slaDueDates } from "@/domain/tickets/sla";
 import type { TicketEventType } from "@/domain/tickets/types";
 import { getSettings, updateSettings } from "@/server/settings";
 import {
@@ -409,7 +409,15 @@ describe("setStatus", () => {
     const t = createTicket(db, webInput, { now: NOW }).ticket;
     setStatus(db, t.id, "spam", staff(), { now: later(H) });
     const back = setStatus(db, t.id, "nuovo", staff(), { now: later(2 * H) });
-    expect(back.firstResponseDueAt).not.toBeNull();
+    // never confirmed by the customer: back to the double opt-in, not activated by staff (K2)
+    expect(back).toMatchObject({ status: "da_confermare", confirmedAt: null });
+  });
+  it("never lets staff or the system confirm an unconfirmed ticket (K2)", () => {
+    const db = ticketDb();
+    const t = createTicket(db, webInput, { now: NOW }).ticket;
+    expect(() => setStatus(db, t.id, "nuovo", staff(), { now: later(H) })).toThrow("non è consentito");
+    expect(() => setStatus(db, t.id, "nuovo", { kind: "sistema" }, { now: later(H) })).toThrow("non è consentito");
+    expect(db.select().from(ticket).where(eq(ticket.id, t.id)).get()).toMatchObject({ status: "da_confermare", confirmedAt: null });
   });
   it("confirms an unconfirmed ticket through da_confermare → nuovo", () => {
     const db = ticketDb();
@@ -436,6 +444,20 @@ describe("priority, category and assignment", () => {
     const r2 = setPriority(db, t.id, 0, staff(), { now: later(3 * H) });
     expect(r2.firstResponseDueAt).toEqual(at("2026-12-02", "14:00"));
     expect(r2.resolutionDueAt).toEqual(addBusinessMs(NOW, 120 * H, getSettings(db).tickets.businessHours));
+  });
+  it("a priority change after a finished pause keeps the pause in the resolution deadline (K10)", () => {
+    const { db, t } = setup();
+    const bh = getSettings(db).tickets.businessHours;
+    db.update(ticket).set({ firstResponseAt: later(H) }).where(eq(ticket.id, t.id)).run();
+    setStatus(db, t.id, "in_attesa_cliente", staff(), { now: later(H) }); // Wed 11:00
+    const resume = at("2026-12-03", "11:00"); // Thu 11:00: 9 business hours later
+    setStatus(db, t.id, "in_lavorazione", { kind: "cliente" }, { now: resume });
+    const afterPause = db.select().from(ticket).where(eq(ticket.id, t.id)).get()!;
+    const base = slaDueDates(1, t.confirmedAt ?? t.createdAt, getSettings(db).tickets).resolutionDueAt;
+    expect(businessMsBetween(base, afterPause.resolutionDueAt!, bh)).toBe(9 * H);
+    const r = setPriority(db, t.id, 2, staff(), { now: at("2026-12-03", "12:00") });
+    const fresh = slaDueDates(2, t.confirmedAt ?? t.createdAt, getSettings(db).tickets).resolutionDueAt;
+    expect(businessMsBetween(fresh, r.resolutionDueAt!, bh)).toBe(9 * H);
   });
   it("urgent tickets count calendar hours", () => {
     const { db, t } = setup();
@@ -576,5 +598,26 @@ describe("notifyTicket", () => {
     await expect(notifyTicket(db, { kind: "nuovo", ticketId: t.id }, p)).resolves.toBeUndefined();
     expect(p.calls).toEqual([]);
     err.mockRestore();
+  });
+});
+
+describe("SLA marks across the waiting pause (G2 #2)", () => {
+  it("keeps the warning of the first-response deadline when the customer answers", () => {
+    const db = ticketDb();
+    const t = createTicket(db, { ...emailInput }, { now: NOW }).ticket;
+    const warnedAt = later(5 * H);
+    db.update(ticket).set({ slaWarnedAt: warnedAt }).where(eq(ticket.id, t.id)).run();
+    setStatus(db, t.id, "in_attesa_cliente", staff(), { now: later(6 * H) });
+    setStatus(db, t.id, "in_lavorazione", { kind: "cliente" }, { now: later(30 * H) });
+    // no first reply was ever given: the mark must stay, or the worker would warn a second time for the same due date
+    expect(get(db, t.id).slaWarnedAt).toEqual(warnedAt);
+  });
+  it("still resets the marks once the first reply was given", () => {
+    const db = ticketDb();
+    const t = createTicket(db, { ...emailInput }, { now: NOW }).ticket;
+    db.update(ticket).set({ slaWarnedAt: later(5 * H), firstResponseAt: later(4 * H) }).where(eq(ticket.id, t.id)).run();
+    setStatus(db, t.id, "in_attesa_cliente", staff(), { now: later(6 * H) });
+    setStatus(db, t.id, "in_lavorazione", { kind: "cliente" }, { now: later(30 * H) });
+    expect(get(db, t.id).slaWarnedAt).toBeNull();
   });
 });

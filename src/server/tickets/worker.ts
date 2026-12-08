@@ -10,8 +10,9 @@
  */
 import { and, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { mailDraft, ticket } from "@/db/schema";
+import { mailDraft, ticket, ticketMessage } from "@/db/schema";
 import { slaInfo } from "@/domain/tickets/sla";
+import { UNCONFIRMED_HOURS } from "@/domain/tickets/status";
 import { ACTIVE_STATUSES, type TicketStatus } from "@/domain/tickets/types";
 import type { AiDeps } from "@/server/ai/deps";
 import type { SmtpPort } from "@/server/mail/send/smtp";
@@ -27,8 +28,8 @@ export const TICKET_TICK_MS = 20_000;
 export const TICKET_MAINTENANCE_MS = 5 * 60_000;
 const WARMUP_MS = 30_000;
 const DAY_MS = 86_400_000;
-/** Unconfirmed web tickets are deleted after this long. */
-export const UNCONFIRMED_HOURS = 48;
+/** Unconfirmed web tickets are deleted after this long (one threshold, shared with `notSpam`). */
+export { UNCONFIRMED_HOURS };
 /** Failed attempts of an automatic email before it is given up. */
 export const NOTICE_MAX_ATTEMPTS = 3;
 /** An email held back by the per-address limit is given up after this long. */
@@ -170,7 +171,33 @@ export type TicketMaintenanceResult = {
   purgedRates: number;
 };
 
-/** SLA warnings: once per deadline (`slaWarnedAt` / `slaBreachedAt`, cleared when the deadline moves). */
+/**
+ * An indicator (`slaWarnedAt` / `slaBreachedAt`) that predates the first reply belongs to the
+ * first-response deadline: once the reply is given it no longer counts for the resolution one.
+ */
+function activeMark(mark: Date | null, firstResponseAt: Date | null): Date | null {
+  if (!mark) return null;
+  return firstResponseAt && mark.getTime() < firstResponseAt.getTime() ? null : mark;
+}
+
+/** Takes an indicator atomically (compare-and-swap on what was read): true when this process set it. */
+function takeMark(db: Db, t: TicketRow, column: "slaWarnedAt" | "slaBreachedAt", now: Date, extra: Partial<typeof ticket.$inferInsert> = {}): boolean {
+  const col = column === "slaWarnedAt" ? ticket.slaWarnedAt : ticket.slaBreachedAt;
+  const prev = t[column];
+  const changes = db
+    .update(ticket)
+    .set({ [column]: now, ...extra })
+    .where(and(eq(ticket.id, t.id), prev ? eq(col, prev) : isNull(col)))
+    .run().changes;
+  return Number(changes) === 1;
+}
+
+/**
+ * SLA warnings: once per deadline (`slaWarnedAt` / `slaBreachedAt`, cleared when the deadline moves;
+ * marks older than the first reply are those of the first-response deadline and do not count for the
+ * resolution one). The mark is taken with a conditional UPDATE and the notice goes out only when this
+ * process took it, so two workers never notify twice.
+ */
 async function slaPass(db: Db, deps: TicketWorkerDeps): Promise<{ warned: number; breached: number }> {
   const now = deps.now();
   const { settings } = ticketConfig(db);
@@ -179,19 +206,30 @@ async function slaPass(db: Db, deps: TicketWorkerDeps): Promise<{ warned: number
   const open = db.select().from(ticket).where(inArray(ticket.status, ACTIVE)).all();
   for (const t of open) {
     const info = slaInfo(t, now, settings);
-    if (info.state === "scaduto" && !t.slaBreachedAt) {
-      db.update(ticket).set({ slaBreachedAt: now, slaWarnedAt: t.slaWarnedAt ?? now }).where(eq(ticket.id, t.id)).run();
+    const warnedAt = activeMark(t.slaWarnedAt, t.firstResponseAt);
+    const breachedAt = activeMark(t.slaBreachedAt, t.firstResponseAt);
+    if (info.state === "scaduto" && !breachedAt) {
+      if (!takeMark(db, t, "slaBreachedAt", now, { slaWarnedAt: warnedAt ?? now })) continue;
       recordEvent(db, t.id, "sla_scaduto", { kind: "sistema" }, { note: info.kind ?? "" }, { now });
       await notifyTicket(db, { kind: "sla_scaduto", ticketId: t.id }, { sendPush: deps.sendPush });
       breached++;
-    } else if (info.state === "a_rischio" && !t.slaWarnedAt) {
-      db.update(ticket).set({ slaWarnedAt: now }).where(eq(ticket.id, t.id)).run();
+    } else if (info.state === "a_rischio" && !warnedAt) {
+      if (!takeMark(db, t, "slaWarnedAt", now)) continue;
       recordEvent(db, t.id, "sla_avviso", { kind: "sistema" }, { note: info.kind ?? "" }, { now });
       await notifyTicket(db, { kind: "sla_rischio", ticketId: t.id }, { sendPush: deps.sendPush });
       warned++;
     }
   }
   return { warned, breached };
+}
+
+function hasStaffMessage(db: Db, ticketId: string): boolean {
+  return !!db
+    .select({ id: ticketMessage.id })
+    .from(ticketMessage)
+    .where(and(eq(ticketMessage.ticketId, ticketId), eq(ticketMessage.kind, "staff")))
+    .limit(1)
+    .get();
 }
 
 /**
@@ -214,6 +252,8 @@ export async function runTicketMaintenance(db: Db, deps: TicketWorkerDeps): Prom
     const waiting = db.select().from(ticket).where(eq(ticket.status, "in_attesa_cliente")).all();
     for (const t of waiting) {
       if ((t.waitingSince ?? t.updatedAt).getTime() > cutoff) continue;
+      // never close a ticket the staff has not answered
+      if (!t.firstResponseAt || !hasStaffMessage(db, t.id)) continue;
       setStatus(db, t.id, "risolto", system, { now });
       out.autoResolved++;
     }
@@ -242,8 +282,13 @@ export async function runTicketMaintenance(db: Db, deps: TicketWorkerDeps): Prom
       .where(and(eq(ticket.status, "da_confermare"), lt(ticket.createdAt, cutoff)))
       .all();
     for (const { id } of stale) {
+      // the row goes first, with the condition again: files of a ticket confirmed in the meantime stay
+      const gone = db
+        .delete(ticket)
+        .where(and(eq(ticket.id, id), eq(ticket.status, "da_confermare"), lt(ticket.createdAt, cutoff)))
+        .run().changes;
+      if (Number(gone) !== 1) continue;
       await deleteTicketUploads(id).catch(() => undefined);
-      db.delete(ticket).where(and(eq(ticket.id, id), eq(ticket.status, "da_confermare"))).run();
       out.purgedUnconfirmed++;
     }
     return 0;

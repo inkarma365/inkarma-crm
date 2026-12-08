@@ -37,8 +37,10 @@ export async function deleteTicketUploads(ticketId: string): Promise<void> {
 }
 
 /**
- * Moves files from one ticket's folder to another's (merge). Returns the ids actually moved; a
- * missing file is skipped. Invalid ids throw before anything moves.
+ * Moves files from one ticket's folder to another's (merge, reply that opens a new ticket).
+ * All-or-nothing on the disk: when a move fails, the ones already moved are put back and the error
+ * is thrown. Returns the ids actually moved when everything went well; a missing file is skipped.
+ * Invalid ids throw before anything moves.
  */
 export async function moveTicketUploads(fromTicketId: string, toTicketId: string, fileIds: readonly string[]): Promise<string[]> {
   const from = ticketUploadsDir(fromTicketId);
@@ -47,13 +49,21 @@ export async function moveTicketUploads(fromTicketId: string, toTicketId: string
   if (fileIds.length === 0 || from === to) return [];
   await mkdir(/*turbopackIgnore: true*/ to, { recursive: true });
   const moved: string[] = [];
-  for (const id of fileIds) {
-    try {
-      await rename(/*turbopackIgnore: true*/ ticketUploadPath(fromTicketId, id), ticketUploadPath(toTicketId, id));
-      moved.push(id);
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+  try {
+    for (const id of fileIds) {
+      try {
+        await rename(/*turbopackIgnore: true*/ ticketUploadPath(fromTicketId, id), ticketUploadPath(toTicketId, id));
+        moved.push(id);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+      }
     }
+  } catch (e) {
+    // put back what already moved (best effort: the original error is the one that matters)
+    await Promise.all(
+      moved.map((id) => rename(/*turbopackIgnore: true*/ ticketUploadPath(toTicketId, id), ticketUploadPath(fromTicketId, id)).catch(() => {})),
+    );
+    throw e;
   }
   return moved;
 }

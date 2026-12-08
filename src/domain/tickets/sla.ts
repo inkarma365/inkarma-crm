@@ -155,6 +155,27 @@ export function slaDueDates(
   };
 }
 
+/**
+ * The resolution due date after a priority change, keeping the shift the finished pauses already
+ * gave: the time between the budget of the old priority (from `start`) and the current due date is
+ * carried over onto the budget of the new one. Without pauses it is just the new budget.
+ */
+export function resolutionDueAfterPriorityChange(
+  currentDue: Date | null,
+  oldPriority: TicketPriority | number,
+  newPriority: TicketPriority | number,
+  start: Date,
+  settings: Pick<TicketSettings, "businessHours" | "sla">,
+): Date {
+  const fresh = slaDueDates(newPriority, start, settings).resolutionDueAt;
+  if (!currentDue) return fresh;
+  const oldBase = slaDueDates(oldPriority, start, settings).resolutionDueAt;
+  if (currentDue.getTime() <= oldBase.getTime()) return fresh;
+  const shiftMs = spanMs(oldBase, currentDue, slaCalendar(oldPriority, settings));
+  const cfg = slaCalendar(newPriority, settings);
+  return cfg === "24x7" ? new Date(fresh.getTime() + shiftMs) : addBusinessMs(fresh, shiftMs, cfg);
+}
+
 // ── State ────────────────────────────────────────────────────────────────────────────────────
 
 export type SlaStateName = "ok" | "a_rischio" | "scaduto" | "in_pausa" | "rispettato";
@@ -192,7 +213,8 @@ function spanMs(a: Date, b: Date, cfg: SlaConfig): number {
  * Where the ticket stands against its SLA at `now`:
  * - not confirmed / spam: `ok` without a deadline;
  * - resolved or closed: `rispettato` when both deadlines were met, else `scaduto`;
- * - waiting for the customer: `in_pausa`;
+ * - waiting for the customer: `in_pausa` for the resolution deadline only; the first-response
+ *   deadline keeps running until the first reply is given;
  * - active: the first-response deadline until the first reply, then the resolution one: `scaduto`
  *   past it, `a_rischio` from 80% of the time consumed, else `ok`.
  * `consumed` is `1 - remaining/total` (a pause lengthens `total`, so it reads slightly low after one).
@@ -212,7 +234,8 @@ export function slaInfo(t: SlaTicket, now: Date, settings: Pick<TicketSettings, 
   const firstPending = !t.firstResponseAt && !!t.firstResponseDueAt;
   const kind = firstPending ? "prima_risposta" : t.resolutionDueAt ? "risoluzione" : null;
   const dueAt = firstPending ? t.firstResponseDueAt : t.resolutionDueAt;
-  if (waiting) return { state: "in_pausa", kind, dueAt, remainingMs: null, consumed: null };
+  // waiting pauses the resolution deadline only: the first reply is still owed to the customer
+  if (waiting && !firstPending) return { state: "in_pausa", kind, dueAt, remainingMs: null, consumed: null };
   if (!kind || !dueAt) return NONE;
   const start = t.confirmedAt ?? t.createdAt;
   if (now.getTime() >= dueAt.getTime()) {

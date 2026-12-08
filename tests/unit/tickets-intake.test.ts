@@ -237,6 +237,76 @@ describe("what is ignored", () => {
   });
 });
 
+describe("F2 corrections", () => {
+  it("K4: automatic mail (isAutomated) is ignored, never a ticket nor an acknowledgement", async () => {
+    const { db, mail, run } = setup();
+    const id = mail({ isAutomated: true, fromAddress: "persona@example.com" });
+    await run();
+    expect(tickets(db)).toHaveLength(0);
+    expect(links(db)).toEqual([expect.objectContaining({ mailMessageId: id, outcome: "ignorato", reason: "automatico" })]);
+  });
+
+  it("K4: an automatic reply to an existing ticket is not added to it either", async () => {
+    const { db, mail, run } = setup();
+    const t = createTicket(db, emailInput, { now: NOW }).ticket;
+    mail({ subject: `Risposta automatica [T-${t.number}]`, isAutomated: true });
+    await run();
+    expect(messages(db, t.id)).toHaveLength(1);
+  });
+
+  it("K11: a blocked domain also blocks its subdomains", async () => {
+    const { db, mail, run } = setup();
+    db.insert(ticketBlock).values({ id: "b1", kind: "dominio", value: "example.org", createdAt: NOW } as never).run();
+    mail({ fromAddress: "x@mail.example.org" });
+    await run();
+    expect(tickets(db)).toHaveLength(0);
+    expect(links(db)[0]).toMatchObject({ outcome: "ignorato", reason: "mittente bloccato" });
+  });
+
+  it("O1: the second message of a stranger is still flagged as foreign", async () => {
+    const { db, mail, run } = setup();
+    const t = createTicket(db, emailInput, { now: NOW }).ticket;
+    mail({ subject: `Re: [T-${t.number}] x`, fromAddress: "collega@example.net", fromName: "Giulia", date: at(MIN), receivedAt: at(MIN) });
+    mail({ subject: `Re: [T-${t.number}] x`, fromAddress: "collega@example.net", fromName: "Giulia", date: at(2 * MIN), receivedAt: at(2 * MIN) });
+    await run();
+    const foreign = messages(db, t.id).filter((m) => m.foreignSender);
+    expect(foreign).toHaveLength(2);
+  });
+
+  it("O5: a failed DMARC or SPF means no acknowledgement; the ticket is created anyway", async () => {
+    const { db, mail, run } = setup();
+    mail({ auth: { dmarc: "fail" }, fromAddress: "a@example.com" });
+    mail({ auth: { spf: "fail", dkim: "fail", dmarc: "none" }, fromAddress: "b@example.com" });
+    mail({ auth: { spf: "pass", dkim: "pass", dmarc: "pass" }, fromAddress: "c@example.com" });
+    // G3 #3: a DMARC pass wins over a failed SPF (forwarded mail), as in the Posta heuristics
+    mail({ auth: { spf: "fail", dkim: "pass", dmarc: "pass" }, fromAddress: "d@example.com" });
+    await run();
+    const rows = tickets(db);
+    expect(rows).toHaveLength(4);
+    const by = (e: string) => rows.find((t) => t.requesterEmail === e)!;
+    expect(by("a@example.com").ackSentAt).not.toBeNull();
+    expect(by("b@example.com").ackSentAt).not.toBeNull();
+    expect(by("c@example.com").ackSentAt).toBeNull();
+    expect(by("d@example.com").ackSentAt).toBeNull();
+  });
+});
+
+describe("H: acknowledgement to spoofed senders (A)", () => {
+  it("SPF fail/softfail without a DKIM pass and without DMARC pass gets no acknowledgement", async () => {
+    const { db, mail, run } = setup();
+    mail({ auth: { spf: "fail", dkim: "none", dmarc: "none" }, fromAddress: "a@example.com" });
+    mail({ auth: { spf: "softfail" }, fromAddress: "b@example.com" });
+    mail({ auth: { spf: "fail", dkim: "pass", dmarc: "pass" }, fromAddress: "c@example.com" });
+    mail({ auth: { spf: "fail", dkim: "pass" }, fromAddress: "d@example.com" });
+    await run();
+    const by = (e: string) => tickets(db).find((t) => t.requesterEmail === e)!;
+    expect(by("a@example.com").ackSentAt).not.toBeNull();
+    expect(by("b@example.com").ackSentAt).not.toBeNull();
+    expect(by("c@example.com").ackSentAt).toBeNull();
+    expect(by("d@example.com").ackSentAt).toBeNull();
+  });
+});
+
 describe("findTicketFor", () => {
   it("returns null when nothing matches", () => {
     const { db, mail } = setup();

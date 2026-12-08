@@ -4,12 +4,13 @@ import { mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { eq } from "drizzle-orm";
-import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Db } from "@/db/client";
 import { customer, job, mailDraft, ticket, ticketBlock, ticketEvent, ticketMessage } from "@/db/schema";
 import type { TicketEventType } from "@/domain/tickets/types";
 import { updateSettings } from "@/server/settings";
 import { addCustomerMessage, assignTicket, createTicket, setStatus, type TicketRow } from "@/server/tickets/core";
+import * as files from "@/server/tickets/files";
 import { ticketUploadPath } from "@/server/tickets/files";
 import {
   addBlock,
@@ -26,6 +27,7 @@ import {
   listCanned,
   listTickets,
   markSpam,
+  mergePreview,
   mergeTickets,
   notSpam,
   parseTicketView,
@@ -39,6 +41,11 @@ import {
   updateTicketFields,
 } from "@/server/tickets/staff";
 import { admin, emailInput, NOW, op1, op2, outsider, ticketDb } from "./tickets-kit";
+
+vi.mock("@/server/tickets/files", async (orig) => {
+  const m = await orig<typeof import("@/server/tickets/files")>();
+  return { ...m, moveTicketUploads: vi.fn(m.moveTicketUploads) };
+});
 
 const root = mkdtempSync(path.join(os.tmpdir(), "crm-ticket-staff-"));
 const saved = process.env.DATA_DIR;
@@ -230,16 +237,19 @@ describe("detail", () => {
       db.insert(mailDraft).values({ id, accountId: "sup", kind: "nuova", status: draftStatus, ticketId: t.id, sendAt: later(n * 1000), error: draftStatus === "errore" ? "SMTP giù" : null, createdAt: NOW, updatedAt: NOW } as typeof mailDraft.$inferInsert).run();
       db.insert(ticketMessage).values({ id: randomUUID(), ticketId: t.id, kind: "staff", source: "crm", authorName: "op1", body: `risposta ${draftStatus}`, mailDraftId: id, createdAt: later(n * 1000) }).run();
     };
-    (["bozza", "programmata", "inviata", "errore", "scartata"] as const).forEach((s, i) => addReply(s, i + 1));
-    const d = getTicketDetail(db, op1, t.id);
-    const staff = d.messages.filter((m) => m.kind === "staff");
-    expect(staff.map((m) => [m.body, m.reply?.status])).toEqual([
-      ["risposta programmata", "programmata"],
-      ["risposta inviata", "inviata"],
-      ["risposta errore", "errore"],
-    ]);
-    expect(staff[2].reply?.error).toBe("SMTP giù");
-    expect(staff[0].reply?.draftId).toBeTruthy();
+    // only one open draft per ticket exists (unique index): the same draft goes through its states
+    addReply("inviata", 1);
+    addReply("scartata", 2);
+    addReply("bozza", 3);
+    const open = db.select().from(mailDraft).where(eq(mailDraft.status, "bozza")).get()!;
+    const shown = () => getTicketDetail(db, op1, t.id).messages.filter((m) => m.kind === "staff");
+    expect(shown().map((m) => [m.body, m.reply?.status])).toEqual([["risposta inviata", "inviata"]]);
+    db.update(mailDraft).set({ status: "errore", error: "SMTP giù" }).where(eq(mailDraft.id, open.id)).run();
+    expect(shown().map((m) => m.reply?.status)).toEqual(["inviata", "errore"]);
+    expect(shown()[1].reply?.error).toBe("SMTP giù");
+    db.update(mailDraft).set({ status: "programmata" }).where(eq(mailDraft.id, open.id)).run();
+    expect(shown().map((m) => m.reply?.status)).toEqual(["inviata", "programmata"]);
+    expect(shown()[0].reply?.draftId).toBeTruthy();
   });
 });
 
@@ -367,6 +377,46 @@ describe("merge", () => {
     const r = addCustomerMessage(db, source.id, { body: "ancora io", source: "email" }, { now: later(4 * H) });
     expect(r.ticket.id).toBe(target.id);
   });
+  it("refuses to merge tickets of different requesters, whatever the case of the address (K1)", async () => {
+    const db = ticketDb();
+    const alice = make(db, { requesterEmail: "alice@example.com" });
+    const bob = make(db, { requesterEmail: "bob@example.com" });
+    await expect(mergeTickets(db, op1, alice.id, bob.id, { now: NOW })).rejects.toThrow("solo richieste dello stesso cliente");
+    await expect(mergeTickets(db, op1, bob.id, alice.id, { now: NOW })).rejects.toThrow("stesso indirizzo email");
+    expect(get(db, alice.id)).toMatchObject({ status: "nuovo", mergedIntoId: null });
+    expect(db.select().from(ticketMessage).where(eq(ticketMessage.ticketId, bob.id)).all()).toHaveLength(1);
+    expect(mergePreview(db, op1, alice.id, bob.id)).toMatchObject({ code: `T-${bob.number}`, requesterEmail: "bob@example.com", messageCount: 1, sameRequester: false });
+    // same address in another case still merges, and the preview says so
+    db.update(ticket).set({ requesterEmail: "Alice@Example.com" }).where(eq(ticket.id, bob.id)).run();
+    expect(mergePreview(db, op1, alice.id, bob.id).sameRequester).toBe(true);
+    await mergeTickets(db, op1, alice.id, bob.id, { now: NOW });
+    expect(get(db, alice.id).mergedIntoId).toBe(bob.id);
+  });
+  it("puts the files back and keeps the drafts when the merge fails (K9)", async () => {
+    const db = ticketDb();
+    const fileId = randomUUID();
+    const source = make(db, { attachments: [uploadOf(fileId)] });
+    const target = make(db);
+    const open = randomUUID();
+    db.insert(mailDraft).values({ id: open, accountId: "sup", kind: "nuova", status: "bozza", ticketId: source.id, createdAt: NOW, updatedAt: NOW } as typeof mailDraft.$inferInsert).run();
+    const move = vi.mocked(files.moveTicketUploads);
+    // the move itself fails: nothing is merged, the draft stays
+    move.mockRejectedValueOnce(new Error("EACCES"));
+    await expect(mergeTickets(db, op1, source.id, target.id, { now: NOW })).rejects.toThrow("allegati");
+    expect(get(db, source.id).mergedIntoId).toBeNull();
+    expect(db.select().from(mailDraft).where(eq(mailDraft.id, open)).get()!.status).toBe("bozza");
+    // the move works but the transaction then fails: the files go back
+    move.mockClear();
+    move.mockImplementationOnce(async () => {
+      db.update(ticket).set({ requesterEmail: "cambiato@example.com" }).where(eq(ticket.id, source.id)).run(); // the check inside the transaction fails
+      return [fileId];
+    });
+    move.mockResolvedValueOnce([fileId]);
+    await expect(mergeTickets(db, op1, source.id, target.id, { now: NOW })).rejects.toThrow("stesso indirizzo email");
+    expect(move.mock.calls[1]).toEqual([target.id, source.id, [fileId]]);
+    expect(get(db, source.id).mergedIntoId).toBeNull();
+    expect(db.select().from(mailDraft).where(eq(mailDraft.id, open)).get()!.status).toBe("bozza");
+  });
   it("refuses itself, chains, merged sources and unsuitable tickets", async () => {
     const db = ticketDb();
     const a = make(db);
@@ -409,7 +459,46 @@ describe("merge", () => {
   });
 });
 
+describe("unconfirmed tickets (double opt-in, K2)", () => {
+  it("are not openable nor changeable by staff", async () => {
+    const db = ticketDb();
+    const t = make(db, { channel: "web", status: "da_confermare" });
+    const other = make(db);
+    expect(() => getTicketDetail(db, op1, t.id)).toThrow("Richiesta non trovata");
+    expect(() => getTicketDetail(db, admin, t.id)).toThrow("Richiesta non trovata");
+    expect(() => updateTicketFields(db, op1, t.id, { priority: 3 })).toThrow("Richiesta non trovata");
+    expect(() => updateTicketFields(db, admin, t.id, { status: "nuovo" })).toThrow("conferma del cliente");
+    expect(() => changeTicketStatus(db, op1, t.id, "nuovo")).toThrow("Richiesta non trovata");
+    expect(() => addNote(db, op1, t.id, "ciao")).toThrow("Richiesta non trovata");
+    expect(() => markSpam(db, op1, t.id)).toThrow("Richiesta non trovata");
+    await expect(mergeTickets(db, op1, t.id, other.id)).rejects.toThrow("Richiesta non trovata");
+    await expect(mergeTickets(db, op1, other.id, t.id)).rejects.toThrow("Richiesta non trovata");
+    expect(() => mergePreview(db, op1, other.id, t.id)).toThrow("Richiesta non trovata");
+    expect(bulkUpdate(db, op1, [t.id], { kind: "stato", status: "nuovo" }).failed).toHaveLength(1);
+    expect(get(db, t.id)).toMatchObject({ status: "da_confermare", priority: 1, confirmedAt: null });
+    expect(db.select().from(ticketMessage).where(eq(ticketMessage.ticketId, t.id)).all()).toHaveLength(1);
+  });
+  it("cannot be activated through spam and «non spam»", () => {
+    const db = ticketDb();
+    const t = make(db, { channel: "web", status: "da_confermare" });
+    expect(markSpam(db, admin, t.id).status).toBe("spam");
+    expect(notSpam(db, admin, t.id, { now: later(H) }).status).toBe("da_confermare");
+  });
+});
+
 describe("spam", () => {
+  it("refuses spam and «non spam» on a merged ticket, in bulk too (K12)", async () => {
+    const db = ticketDb();
+    const a = make(db);
+    const b = make(db);
+    await mergeTickets(db, op1, a.id, b.id, { now: NOW });
+    expect(() => markSpam(db, op1, a.id)).toThrow(`Richiesta unita a T-${b.number}`);
+    expect(() => notSpam(db, op1, a.id)).toThrow(`Richiesta unita a T-${b.number}`);
+    const r = bulkUpdate(db, op1, [a.id], { kind: "spam" });
+    expect(r.done).toEqual([]);
+    expect(r.failed).toEqual([{ id: a.id, error: `Richiesta unita a T-${b.number}: lavora su quella` }]);
+    expect(get(db, a.id).status).toBe("chiuso");
+  });
   it("marks and unmarks spam", () => {
     const db = ticketDb();
     const t = make(db);
@@ -572,5 +661,200 @@ describe("uploads lookup", () => {
     expect(findTicketUpload(db, op1, t.id, randomUUID())).toBeNull();
     expect(findTicketUpload(db, op1, t.id, "../etc/passwd")).toBeNull();
     expect(findTicketUpload(db, op1, "T-1000", file)).toBeNull();
+  });
+});
+
+describe("never-confirmed web requests marked as spam (G2 #5, #8, M6)", () => {
+  const spamWeb = (db: Db, createdAt = NOW) => {
+    const t = make(db, { channel: "web", status: "da_confermare" }, createdAt);
+    markSpam(db, admin, t.id, {}, { now: createdAt });
+    return t;
+  };
+  it("is hidden from operators and shown to administrators without the portal token", () => {
+    const db = ticketDb();
+    const t = spamWeb(db);
+    expect(() => getTicketDetail(db, op1, t.id)).toThrow("Richiesta non trovata");
+    const d = getTicketDetail(db, admin, t.id);
+    expect(d.restricted).toBe(true);
+    expect(d.ticket.publicToken).toBe("");
+    expect(getTicketDetail(db, admin, make(db).id).restricted).toBe(false);
+  });
+  it("is left out of the spam view and its counter for operators", () => {
+    const db = ticketDb();
+    const t = spamWeb(db);
+    const normal = make(db);
+    markSpam(db, op1, normal.id);
+    expect(codes(db, filter("spam"), admin)).toHaveLength(2);
+    expect(codes(db, filter("spam"), op1)).toEqual([`T-${normal.number}`]);
+    expect(listTickets(db, op1, filter("spam"), 1, { now: NOW }).counts.spam).toBe(1);
+    expect(listTickets(db, admin, filter("spam"), 1, { now: NOW }).counts.spam).toBe(2);
+    expect(t.id).toBeTruthy();
+  });
+  it("cannot be edited nor activated by operators with «non spam»", () => {
+    const db = ticketDb();
+    const t = spamWeb(db);
+    expect(() => notSpam(db, op1, t.id)).toThrow("Richiesta non trovata");
+    expect(() => updateTicketFields(db, admin, t.id, { priority: 3 })).toThrow("conferma del cliente");
+    expect(get(db, t.id).status).toBe("spam");
+    expect(notSpam(db, admin, t.id, { now: later(H) }).status).toBe("da_confermare");
+  });
+  it("refuses «non spam» once the cleanup would delete it (older than 48 hours)", () => {
+    const db = ticketDb();
+    const t = spamWeb(db);
+    expect(() => notSpam(db, admin, t.id, { now: later(49 * H) })).toThrow("Richiesta mai confermata dal cliente e scaduta: non si può ripristinare");
+    expect(get(db, t.id).status).toBe("spam");
+    expect(notSpam(db, admin, t.id, { now: later(47 * H) }).status).toBe("da_confermare");
+  });
+  it("does not affect an old confirmed ticket or an email one", () => {
+    const db = ticketDb();
+    const t = make(db);
+    markSpam(db, op1, t.id);
+    expect(notSpam(db, op1, t.id, { now: later(100 * H) }).status).toBe("nuovo");
+  });
+});
+
+describe("merge: drafts, preview and rechecks (G2 #6 #7 #9)", () => {
+  const draft = (db: Db, ticketId: string, status: string) => {
+    const id = randomUUID();
+    db.insert(mailDraft).values({ id, accountId: "sup", kind: "nuova", status, ticketId, createdAt: NOW, updatedAt: NOW } as typeof mailDraft.$inferInsert).run();
+    return id;
+  };
+  it("asks to wait when the source has a reply being sent or scheduled, even if the target has an open draft", async () => {
+    for (const status of ["programmata", "in_invio"]) {
+      const db = ticketDb();
+      const source = make(db);
+      const target = make(db);
+      draft(db, target.id, "da_approvare"); // the automatic AI draft
+      draft(db, source.id, status);
+      await expect(mergeTickets(db, op1, source.id, target.id, { now: NOW })).rejects.toThrow("Attendi l'invio della risposta in corso prima di unire");
+      expect(get(db, source.id).mergedIntoId).toBeNull();
+      expect(db.select().from(mailDraft).where(eq(mailDraft.ticketId, source.id)).all()).toHaveLength(1);
+    }
+  });
+  it("merges when the source only has a sent reply and an editable draft, with an open draft on the target", async () => {
+    const db = ticketDb();
+    const source = make(db);
+    const target = make(db);
+    const open = draft(db, target.id, "da_approvare");
+    draft(db, source.id, "inviata");
+    await mergeTickets(db, op1, source.id, target.id, { now: NOW });
+    expect(db.select().from(mailDraft).where(eq(mailDraft.id, open)).get()?.ticketId).toBe(target.id);
+  });
+  it("turns a violation of the open-draft index inside the transaction into a clear error and restores the files", async () => {
+    const db = ticketDb();
+    const source = make(db);
+    const target = make(db);
+    draft(db, target.id, "da_approvare");
+    // a reply starts being sent right after the first check, before the transaction
+    const moveSpy = vi.mocked(files.moveTicketUploads);
+    moveSpy.mockImplementationOnce(async () => {
+      draft(db, source.id, "in_invio");
+      return [];
+    });
+    await expect(mergeTickets(db, op1, source.id, target.id, { now: NOW })).rejects.toThrow("Attendi l'invio della risposta");
+    expect(get(db, source.id).mergedIntoId).toBeNull();
+  });
+  it("rechecks every condition inside the transaction and puts the files back", async () => {
+    const db = ticketDb();
+    const fileId = randomUUID();
+    const source = make(db, { attachments: [{ id: fileId, filename: "a.png", mime: "image/png", size: 3 }] });
+    const target = make(db);
+    const other = make(db);
+    await mkdir(path.dirname(ticketUploadPath(source.id, fileId)), { recursive: true });
+    await writeFile(ticketUploadPath(source.id, fileId), "abc");
+    // while the files move, another merge sends the source elsewhere and the target becomes spam
+    vi.mocked(files.moveTicketUploads).mockImplementationOnce(async (from, to, ids) => {
+      db.update(ticket).set({ mergedIntoId: other.id }).where(eq(ticket.id, source.id)).run();
+      return (await vi.importActual<typeof import("@/server/tickets/files")>("@/server/tickets/files")).moveTicketUploads(from, to, ids);
+    });
+    await expect(mergeTickets(db, op1, source.id, target.id, { now: NOW })).rejects.toThrow("già stata unita");
+    expect(existsSync(ticketUploadPath(source.id, fileId))).toBe(true);
+    expect(get(db, source.id).mergedIntoId).toBe(other.id);
+    expect(db.select().from(ticketMessage).where(eq(ticketMessage.ticketId, target.id)).all()).toHaveLength(1);
+  });
+  it("rechecks the status of the target inside the transaction", async () => {
+    const db = ticketDb();
+    const source = make(db);
+    const target = make(db);
+    vi.mocked(files.moveTicketUploads).mockImplementationOnce(async () => {
+      db.update(ticket).set({ status: "spam" }).where(eq(ticket.id, target.id)).run();
+      return [];
+    });
+    await expect(mergeTickets(db, op1, source.id, target.id, { now: NOW })).rejects.toThrow("Non si possono unire richieste spam");
+    expect(get(db, source.id).mergedIntoId).toBeNull();
+  });
+  it("mergePreview applies the checks of the source: confirmed, not merged", async () => {
+    const db = ticketDb();
+    const unconfirmed = make(db, { channel: "web", status: "da_confermare" });
+    const a = make(db);
+    const b = make(db);
+    const c = make(db);
+    expect(() => mergePreview(db, op1, unconfirmed.id, c.id)).toThrow("Richiesta non trovata");
+    expect(mergePreview(db, op1, a.id, c.id).sameRequester).toBe(true);
+    await mergeTickets(db, op1, a.id, b.id, { now: NOW });
+    expect(() => mergePreview(db, op1, a.id, c.id)).toThrow("Richiesta non trovata");
+    expect(() => mergePreview(db, outsider, b.id, c.id)).toThrow("Non hai accesso all'assistenza");
+  });
+});
+
+describe("H: operators never learn that an unconfirmed request exists (C)", () => {
+  it("markSpam on a never-confirmed web ticket already spam: admin only, operators get «non trovata»", () => {
+    const db = ticketDb();
+    const t = make(db, { channel: "web", status: "da_confermare" });
+    markSpam(db, admin, t.id, {}, { now: NOW });
+    expect(get(db, t.id).status).toBe("spam");
+    expect(() => markSpam(db, op1, t.id, { block: "email" })).toThrow("Richiesta non trovata");
+    expect(db.select().from(ticketBlock).all()).toHaveLength(0);
+    expect(() => markSpam(db, admin, t.id, { block: "email" }, { now: NOW })).not.toThrow();
+    expect(db.select().from(ticketBlock).all()).toHaveLength(1);
+  });
+
+  it("every staff path says «non trovata» to operators; administrators are told why", async () => {
+    const db = ticketDb();
+    const t = make(db, { channel: "web", status: "da_confermare" });
+    const other = make(db);
+    const gone = "Richiesta non trovata";
+    expect(() => updateTicketFields(db, op1, t.id, { priority: 3 })).toThrow(gone);
+    expect(() => addNote(db, op1, t.id, "x")).toThrow(gone);
+    expect(() => mergePreview(db, op1, other.id, t.id)).toThrow(gone);
+    expect(() => mergePreview(db, op1, t.id, other.id)).toThrow(gone);
+    await expect(mergeTickets(db, op1, other.id, t.id)).rejects.toThrow(gone);
+    await expect(mergeTickets(db, op1, t.id, other.id)).rejects.toThrow(gone);
+    expect(() => updateTicketFields(db, admin, t.id, { priority: 3 })).toThrow("conferma del cliente");
+  });
+});
+
+describe("H: concurrent merges on the same ticket (M9)", () => {
+  it("a second merge touching a ticket being merged is refused; the lock is released afterwards", async () => {
+    const db = ticketDb();
+    const a = make(db);
+    const b = make(db);
+    const c = make(db);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    vi.mocked(files.moveTicketUploads).mockImplementationOnce(async () => {
+      await gate;
+      return [];
+    });
+    const first = mergeTickets(db, op1, a.id, b.id, { now: NOW });
+    await expect(mergeTickets(db, op1, c.id, b.id, { now: NOW })).rejects.toThrow("Unione già in corso su questa richiesta");
+    await expect(mergeTickets(db, op1, a.id, c.id, { now: NOW })).rejects.toThrow("Unione già in corso su questa richiesta");
+    release();
+    await first;
+    expect(get(db, a.id).mergedIntoId).toBe(b.id);
+    await mergeTickets(db, op1, c.id, b.id, { now: NOW });
+    expect(get(db, c.id).mergedIntoId).toBe(b.id);
+  });
+
+  it("the lock is released when a merge fails", async () => {
+    const db = ticketDb();
+    const a = make(db);
+    const b = make(db);
+    vi.mocked(files.moveTicketUploads).mockRejectedValueOnce(new Error("disco"));
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(mergeTickets(db, op1, a.id, b.id, { now: NOW })).rejects.toThrow("spostare gli allegati");
+    err.mockRestore();
+    await mergeTickets(db, op1, a.id, b.id, { now: NOW });
+    expect(get(db, a.id).mergedIntoId).toBe(b.id);
   });
 });
