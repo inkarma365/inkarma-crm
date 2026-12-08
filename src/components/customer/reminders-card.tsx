@@ -11,7 +11,7 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import { requireUser } from "@/lib/session";
 import { getDeps } from "@/server/deps";
 import { UserError, userMessage } from "@/server/errors";
-import { nextPlannedReminder, resendReminder } from "@/server/renewal-reminders";
+import { nextPlannedReminder, overdueWindowDays, resendReminder } from "@/server/renewal-reminders";
 import { listRenewals } from "@/server/renewals";
 import { getSettings } from "@/server/settings";
 
@@ -54,9 +54,17 @@ export async function CustomerRemindersCard({ customerId }: { customerId: string
       desc(renewalReminder.id),
     ).all();
   const now = new Date();
-  const fromKey = romeDateKey(now);
-  const items = listRenewals(db, { customerId, fromKey, toKey: hasEmail ? addDaysKey(fromKey, 120) : undefined });
-  const upcoming = hasEmail ? nextPlannedReminder(items, rows, getSettings(db).renewals, now) : null;
+  const today = romeDateKey(now);
+  const { renewals } = getSettings(db);
+  // expired services can still get a sollecito; the next 120 days of reminders can concern an item
+  // due up to a year later (own notice days)
+  const items = listRenewals(db, {
+    customerId,
+    fromKey: addDaysKey(today, -overdueWindowDays(renewals)),
+    toKey: hasEmail ? addDaysKey(today, 120 + 365) : undefined,
+  });
+  const upcoming = hasEmail ? nextPlannedReminder(items, rows, renewals, now) : null;
+  const nextIsOverdue = upcoming?.items.every((item) => item.dueDate < upcoming.date);
   const warnNoEmail = !hasEmail && items.some((item) => item.reminderEnabled);
   if (!rows.length && !upcoming && !warnNoEmail) return null;
 
@@ -71,7 +79,7 @@ export async function CustomerRemindersCard({ customerId }: { customerId: string
         )}
         {upcoming && (
           <p className="text-sm">
-            <span className="font-medium">Prossimo promemoria:</span>{" "}
+            <span className="font-medium">{nextIsOverdue ? "Prossimo sollecito:" : "Prossimo promemoria:"}</span>{" "}
             {formatDate(upcoming.date)} ({upcoming.items.map((item) => item.label).join(", ")})
           </p>
         )}
@@ -86,6 +94,7 @@ export async function CustomerRemindersCard({ customerId }: { customerId: string
                       <Badge variant={row.status === "errore" ? "destructive" : row.status === "inviata" ? "default" : "secondary"}>
                         {STATUS_LABELS[row.status]}
                       </Badge>
+                      {row.leadDays < 0 && <Badge variant="outline">Sollecito</Badge>}
                       <span>Scadenza {formatDate(row.dueDate)}</span>
                       {row.status === "inviata" && row.sentAt && (
                         <span className="text-muted-foreground">Invio {formatDateTime(row.sentAt)}</span>

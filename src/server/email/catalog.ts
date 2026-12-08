@@ -21,7 +21,7 @@ import { composeEmail, type ComposedEmail } from "./send";
  * Rinnovi. Each kind builds the same content the real sender builds, from sample data.
  */
 
-export type EmailKindKey = Status | "quote" | "receipt" | "sign" | "share" | "team" | "renewal";
+export type EmailKindKey = Status | "quote" | "receipt" | "sign" | "share" | "team" | "renewal" | "overdue";
 
 /** Unsaved text being edited by the admin: replaces the saved subject/body of an editable kind. */
 export type EmailDraft = { subject?: string; body?: string };
@@ -168,7 +168,21 @@ export const EMAIL_KINDS: readonly EmailKind[] = [
     description: "Servizi e domini in scadenza, con totale e IVA.",
     build(settings, { draft }) {
       const tpl = { subject: draft?.subject ?? settings.renewals.subject, body: draft?.body ?? settings.renewals.body };
-      return compose(settings, renewalEmail(tpl, exampleReminderVars(settings.company.name)));
+      const vars = exampleReminderVars(settings.company.name, { instructions: settings.payments.instructions });
+      return compose(settings, renewalEmail(tpl, vars));
+    },
+  },
+  {
+    key: "overdue",
+    label: "Sollecito di pagamento",
+    audience: "cliente",
+    editable: true,
+    description: "Servizi scaduti e non ancora rinnovati.",
+    build(settings, { draft }) {
+      const { overdueSubject, overdueBody } = settings.renewals;
+      const tpl = { subject: draft?.subject ?? overdueSubject, body: draft?.body ?? overdueBody };
+      const vars = exampleReminderVars(settings.company.name, { overdue: true, instructions: settings.payments.instructions });
+      return compose(settings, renewalEmail(tpl, vars, { overdue: true }));
     },
   },
 ];

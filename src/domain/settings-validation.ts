@@ -1,3 +1,4 @@
+import { PAYMENT_INSTRUCTIONS_MAX, PAYMENT_METHODS, type PaymentMethod } from "./payment";
 import { z } from "zod";
 
 /** Placeholders available in status/quote messages (filled by `jobMessageContext` in server/status.ts). */
@@ -22,6 +23,7 @@ export const RENEWAL_VARS = [
   { key: "giorni", label: "Giorni mancanti alla scadenza" },
   { key: "elenco", label: "Voci in scadenza e relativi importi" },
   { key: "totale", label: "Totale degli importi noti" },
+  { key: "pagamento", label: "Istruzioni di pagamento dei metodi usati dalle voci" },
 ] as const;
 
 export const RENEWAL_KEYS = RENEWAL_VARS.map((v) => v.key);
@@ -132,7 +134,16 @@ export const renewalTemplateSchema = z.strictObject({
   body: templateText(RENEWAL_KEYS, BODY_MAX).refine((text) => text.trim() !== "", "Inserisci il testo dell'email"),
 });
 
+export const OVERDUE_LIMITS = { min: 1, max: 90, count: 3 } as const;
+
 export const renewalSettingsSchema = renewalTemplateSchema.extend({
+  overdueEnabled: z.boolean({ error: "Indica se inviare i solleciti" }),
+  overdueDays: z.array(integerBetween(OVERDUE_LIMITS.min, OVERDUE_LIMITS.max), { error: "Inserisci i giorni dei solleciti" })
+    .min(1, "Inserisci almeno un sollecito")
+    .max(OVERDUE_LIMITS.count, "Inserisci al massimo tre solleciti")
+    .refine((days) => new Set(days).size === days.length, "Inserisci giorni dei solleciti diversi tra loro"),
+  overdueSubject: templateText(RENEWAL_KEYS, SUBJECT_MAX).refine((text) => text.trim() !== "", "Inserisci l'oggetto del sollecito"),
+  overdueBody: templateText(RENEWAL_KEYS, BODY_MAX).refine((text) => text.trim() !== "", "Inserisci il testo del sollecito"),
   enabled: z.boolean({ error: "Indica se inviare i promemoria" }),
   leadDays: z.array(integerBetween(1, 120), { error: "Inserisci i giorni di preavviso" })
     .min(1, "Inserisci almeno un preavviso")
@@ -141,6 +152,15 @@ export const renewalSettingsSchema = renewalTemplateSchema.extend({
   shortPeriodLeadDays: integerBetween(1, 30),
   sendHour: integerBetween(0, 23),
   bccCompany: z.boolean({ error: "Indica se inviare una copia all'azienda" }),
+});
+
+const instruction = z.string().max(PAYMENT_INSTRUCTIONS_MAX, `Al massimo ${PAYMENT_INSTRUCTIONS_MAX} caratteri per metodo`).optional();
+
+/** An empty string clears the instructions of a method (a missing key keeps the stored one). */
+export const paymentSettingsSchema = z.strictObject({
+  instructions: z.strictObject(
+    Object.fromEntries(PAYMENT_METHODS.map((m) => [m, instruction])) as Record<PaymentMethod, typeof instruction>,
+  ),
 });
 
 export const monitoringSettingsSchema = z.strictObject({

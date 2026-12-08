@@ -19,6 +19,7 @@ describe("email kinds", () => {
       "share",
       "team",
       "renewal",
+      "overdue",
     ]);
     expect(EMAIL_KINDS.filter((k) => !k.editable).map((k) => k.key)).toEqual(["receipt", "sign", "share", "team"]);
     expect(findEmailKind("nope")).toBeUndefined();
@@ -34,7 +35,7 @@ describe("email kinds", () => {
     expect(mail.text.trim().length).toBeGreaterThan(40);
     const fullText = `${mail.subject}\n${mail.text}`;
     expect(fullText).not.toMatch(/Dataflow|dispositivo|pratica|riconsegn|custodia|seriale/i);
-    if (kind.audience === "cliente" && kind.key !== "renewal") {
+    if (kind.audience === "cliente" && kind.key !== "renewal" && kind.key !== "overdue") {
       expect(fullText).toMatch(/Mario Rossi|Gentile|Buongiorno/);
     }
   });

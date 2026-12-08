@@ -11,6 +11,7 @@ import {
   healthSettingsSchema,
   MESSAGE_KEYS,
   monitoringSettingsSchema,
+  paymentSettingsSchema,
   renewalSettingsSchema,
   SUBJECT_MAX,
   templateText,
@@ -40,6 +41,7 @@ const patchSchema = z
     quoteTemplate: z.object({ subject, body }).partial().strict(),
     staleDays: daysField("staleDays"),
     renewals: renewalSettingsSchema.partial(),
+    payments: paymentSettingsSchema.partial(),
     monitoring: monitoringSettingsSchema.partial(),
     health: healthSettingsSchema.partial(),
   })
