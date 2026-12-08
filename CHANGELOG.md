@@ -16,9 +16,9 @@ Regole:
 ### Servizi aggiuntivi, pagamenti, solleciti e registro email
 
 Progetto: [docs/servizi-aggiuntivi/design.md](docs/servizi-aggiuntivi/design.md).
-Commit: `938fe82` schema, `9fd2ed5` registro email, `228b27a` aggiuntivi e pagamenti, `4287884` avvisi e solleciti.
-Migrazione: `drizzle/20261208123220_servizi_aggiuntivi` (nuova tabella `email_log`; `service` + `parentServiceId`,
-`paymentMethod`, `reminderDays`; `renewal_log` + `paymentStatus`, `paymentMethod`, `paidAt`, `paidById`, `paymentNote`).
+Commit: `938fe82` schema, `9fd2ed5` registro email, `228b27a` aggiuntivi e pagamenti, `4287884` avvisi e solleciti, `596dff1` correzioni dopo la revisione.
+Migrazione: `drizzle/20261208130859_servizi_aggiuntivi` (nuova tabella `email_log`; `service` + `parentServiceId`,
+`paymentMethod`, `reminderDays`, `renewalAnchorDay`; `renewal_log` + `paymentStatus`, `paymentMethod`, `paidAt`, `paidById`, `paymentNote`).
 
 **Cosa e dove**
 
@@ -30,25 +30,36 @@ Migrazione: `drizzle/20261208123220_servizi_aggiuntivi` (nuova tabella `email_lo
   `currentStage` in `src/server/renewal-reminders.ts`); `{{pagamento}}` con le istruzioni di `settings.payments`.
 - Registro delle email automatiche: `withEmailLog` (`src/server/email-log.ts`) avvolge il mailer in `getDeps()`;
   pagina `/email` e riquadro «Ultime email» nella scheda cliente, solo amministratori; il monitor worker cancella le
-  righe oltre 365 giorni e marca «sconosciuta» quelle ferme «in invio» da più di un'ora. La Posta non c'entra.
+  righe oltre 365 giorni, ne svuota testo e html oltre 90 e marca «sconosciuta» quelle ferme «in invio» da più
+  di un'ora (se l'invio poi finisce, l'esito vero la sovrascrive). La Posta non c'entra.
+- Un destinatario `to` rifiutato dal server è un errore (`recipientRefused`), anche se la copia nascosta è partita:
+  vale per il registro e per il promemoria, che resta riprovabile.
 
 **Trappole**
 
-- **Al primo avvio partono solleciti.** Prima, passata la scadenza, non partiva più nulla. Ora un servizio scaduto da
-  non più di 45 giorni (ultimo sollecito + 30) e non segnato come rinnovato riceve un sollecito, anche se il cliente ha
-  già pagato fuori dal CRM. Prima di pubblicare: registrare i rinnovi mancanti, oppure spegnere i solleciti in
-  Impostazioni › Rinnovi subito dopo il deploy, prima dell'ora di invio. (Il §4.2 del progetto descrive in modo
-  inesatto il comportamento precedente.)
-- Un testo di promemoria già personalizzato e salvato non acquista da solo `{{pagamento}}`: va inserito a mano.
+- **I solleciti sono spenti finché un amministratore non li accende** (Impostazioni › Rinnovi e avvisi). Riguardano
+  solo i servizi che scadono dal giorno dell'accensione (`settings.renewals.overdueFrom`, scritto da
+  `saveRenewalsForm`, mai dal client); spegnendo e riaccendendo la data riparte da quel giorno, quindi chi era scaduto
+  prima non ne riceve più. Con `overdueFrom` vuoto non parte nulla, anche se `overdueEnabled` è vero.
+- Un testo di promemoria già personalizzato e salvato non acquista da solo `{{pagamento}}`: va inserito a mano (l'editor ora lo segnala e ha il pulsante per inserirlo).
 - `mailer.send` ora richiede `meta` (tipo e collegamenti): una chiamata nuova senza `meta` non compila, di proposito.
   Il registro non blocca mai un invio.
-- Il registro conserva per un anno il testo delle email, compresi i link personali (file, firma, stato progetto).
-  Chi accede al database o ai backup li legge.
+- Il registro conserva per 90 giorni il testo delle email, compresi i link personali (file, firma, stato progetto).
+  Chi accede al database o ai backup li legge. Dopo restano solo oggetto, destinatari ed esito, e non si reinvia.
+- Ogni riga si reinvia una volta sola (`email_log.resentAt`, presa in modo atomico): se anche il nuovo tentativo
+  fallisce, si reinvia quello.
+- I timeout SMTP (`SMTP_TIMEOUTS`) sono di inattività, non un tetto sull'intero invio: restano molto sotto l'ora
+  dopo la quale il registro considera interrotto un invio.
+- Un promemoria con il cliente rifiutato viene riprovato fino a 3 volte: la copia nascosta aziendale arriva ogni volta.
 - Reinviare dal registro non aggiorna l'esito mostrato sul progetto o sulla condivisione di file.
 - «Registra rinnovo» su un dominio scrive la scadenza manuale (+1 anno): usarlo solo se il rinnovo presso il registrar
   è già fatto, altrimenti il CRM smette di segnalare quella scadenza.
-- `nextRenewalKey` àncora il giorno alla data di inizio solo se la scadenza corrente segue ancora quella serie: un
-  aggiuntivo allineato (o una data corretta a mano) mantiene il proprio giorno.
+- `service.renewalAnchorDay` è il giorno del mese che i rinnovi mantengono (31 gen → 28 feb → 31 mar), scritto dal
+  server quando la scadenza viene scelta a mano; un aggiuntivo allineato prende quello del principale. È vuoto sulle
+  righe esistenti: lì `nextRenewalKey` usa la data di inizio solo se la scadenza corrente segue ancora quella serie.
+  Rispetto alla versione pubblicata, una scadenza corretta a mano non torna più al giorno di inizio.
+- La cartella della migrazione è stata rigenerata sul ramo: un database locale che aveva applicato la precedente va
+  ricreato.
 - **Merge:** se nel frattempo entrano altre migrazioni, dopo il rebase eliminare la cartella di questa migrazione e
   rigenerarla con `npm run db:generate -- --name servizi_aggiuntivi` (non fondere gli snapshot a mano), poi `tsc`.
 
