@@ -37,6 +37,24 @@ export function consumeQuota(db: Db, apiKeyId: string, bucket: ApiQuotaBucket, n
   });
 }
 
+/** Units of `bucket` still available today (never negative). */
+export function quotaRemaining(db: Db, apiKeyId: string, bucket: ApiQuotaBucket, limit: number, now: Date): number {
+  return Math.max(0, limit - quotaUsage(db, apiKeyId, quotaDay(now))[bucket]);
+}
+
+/**
+ * Adds `n` units of `bucket` for today without a limit check: for costs known only after the work is
+ * done (tokens of an AI run). The next request sees the bucket full and is refused.
+ */
+export function chargeQuota(db: Db, apiKeyId: string, bucket: ApiQuotaBucket, n: number, now: Date): void {
+  if (!Number.isInteger(n) || n < 0) throw new Error("quota amount must be a non-negative integer");
+  if (n === 0) return;
+  db.insert(apiQuota)
+    .values({ apiKeyId, day: quotaDay(now), bucket, count: n })
+    .onConflictDoUpdate({ target: [apiQuota.apiKeyId, apiQuota.day, apiQuota.bucket], set: { count: sql`${apiQuota.count} + ${n}` } })
+    .run();
+}
+
 /** Usage of every bucket on `day` (YYYY-MM-DD, Europe/Rome); buckets never used count 0. */
 export function quotaUsage(db: Db, apiKeyId: string, day: string): Record<ApiQuotaBucket, number> {
   const out: Record<ApiQuotaBucket, number> = { approvals: 0, drafts: 0, ai_tokens: 0, upload_bytes: 0, download_bytes: 0, costly: 0 };

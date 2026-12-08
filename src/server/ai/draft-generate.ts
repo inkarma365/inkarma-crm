@@ -255,12 +255,13 @@ function claimDraft(
   create: { accountId: string; kind: DraftKind; replyToMessageId: string | null },
   automatic: boolean,
   now: Date,
+  origin: "ai" | "api",
 ): Claim {
   let row = existing;
   if (!row) {
     const created = createDraft(db, user, create, { now });
     db.update(mailDraft)
-      .set({ status: "generazione", origin: "ai", ...(automatic ? { createdById: null } : {}) })
+      .set({ status: "generazione", origin, ...(automatic ? { createdById: null } : {}) })
       .where(eq(mailDraft.id, created.id))
       .run();
     row = db.select().from(mailDraft).where(eq(mailDraft.id, created.id)).get()!;
@@ -370,6 +371,8 @@ export type WriteOptions = {
   /** An automatic draft: nobody asked for it, nobody owns it. */
   automatic?: boolean;
   signal?: AbortSignal;
+  /** `api`: written for an external agent (default `ai`). */
+  origin?: "ai" | "api";
 };
 
 /**
@@ -382,7 +385,7 @@ export async function writeDraft(
   input: DraftGenerateInput,
   deps: AiDeps,
   onEvent: (event: DraftEvent) => void,
-  { automatic = false, signal }: WriteOptions = {},
+  { automatic = false, signal, origin = "ai" }: WriteOptions = {},
 ): Promise<DraftDone> {
   const req = draftGenerateSchema.parse(input);
   const { draft, target, account } = resolve(db, user, req);
@@ -401,6 +404,7 @@ export async function writeDraft(
     { accountId: account.id, kind, replyToMessageId: target?.id ?? null },
     automatic,
     deps.now(),
+    origin,
   );
   const { row } = claim;
   const meter = newMeter(model);
@@ -457,7 +461,7 @@ export async function writeDraft(
       .update(mailDraft)
       .set({
         status: "da_approvare",
-        origin: "ai",
+        origin,
         subject,
         body,
         instructions: req.instructions,

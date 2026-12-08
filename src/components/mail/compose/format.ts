@@ -61,6 +61,7 @@ export function draftHeading(draft: {
   costUsd: number | null;
   edited: boolean;
 }): { title: string; detail: string | null; byAssistant: boolean } {
+  if (draft.origin === "api") return { title: "Proposta dall'agente", detail: null, byAssistant: true };
   if (draft.origin !== "ai") return { title: KIND_TITLE[draft.kind], detail: null, byAssistant: false };
   if (draft.edited) return { title: "Bozza modificata da te", detail: null, byAssistant: true };
   const detail = [draft.model ? modelName(draft.model) : null, costLabel(draft.costUsd)].filter(Boolean).join(" · ");

@@ -133,7 +133,7 @@ function originalSummary(m: MessageRow, withBody: boolean): DraftOriginal {
   };
 }
 
-function toViews(db: Db, user: MailUser, rows: DraftRow[], full: boolean): DraftView[] {
+export function toViews(db: Db, user: MailUser, rows: DraftRow[], full: boolean): DraftView[] {
   if (rows.length === 0) return [];
   const allowed = new Set(accessibleAccountIds(db, user));
   const accounts = new Map(
