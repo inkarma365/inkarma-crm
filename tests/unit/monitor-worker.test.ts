@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { customer, domainCheck, domainName } from "@/db/schema";
 import { refreshDueWhois } from "@/server/domain-lookup";
+import { runGoogleCalendarSync } from "@/server/google-calendar/sync";
 import { runHealthTick } from "@/server/health";
 import { purgeOldChecks, runUptimeTick, startMonitorWorker } from "@/server/monitor-worker";
 import { runRenewalReminders } from "@/server/renewal-reminders";
@@ -11,6 +12,7 @@ import { testDeps } from "../helpers/deps";
 vi.mock("@/server/domain-lookup", () => ({ refreshDueWhois: vi.fn() }));
 vi.mock("@/server/renewal-reminders", () => ({ runRenewalReminders: vi.fn() }));
 vi.mock("@/server/files/shares", () => ({ runShareMaintenance: vi.fn() }));
+vi.mock("@/server/google-calendar/sync", () => ({ runGoogleCalendarSync: vi.fn() }));
 vi.mock("@/server/health", () => ({ runHealthTick: vi.fn(), purgeOldHealthChecks: vi.fn() }));
 
 const now = new Date("2026-12-06T09:00:00Z");
@@ -88,11 +90,13 @@ describe("monitor worker", () => {
     await vi.advanceTimersByTimeAsync(29_999);
     expect(getDb).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    expect(getDb).toHaveBeenCalledTimes(6); // uptime, WHOIS, reminders, shares, server health, purge
+    expect(getDb).toHaveBeenCalledTimes(7); // uptime, WHOIS, reminders, shares, server health, Google Calendar, purge
     expect(log).toHaveBeenCalledExactlyOnceWith("[monitor] promemoria:", "promemoria falliti");
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     // the server health step ticks every 30 s (it decides itself whether a round is due): leave it out
-    expect(getDb.mock.calls.length - vi.mocked(runHealthTick).mock.calls.length).toBe(6);
+    // Google Calendar: at 0, 2 and 4 minutes; uptime: at 0 and 5
+    expect(vi.mocked(runGoogleCalendarSync)).toHaveBeenCalledTimes(3);
+    expect(getDb.mock.calls.length - vi.mocked(runHealthTick).mock.calls.length).toBe(9);
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(refreshDueWhois).toHaveBeenCalledTimes(1);
     expect(runRenewalReminders).toHaveBeenCalledTimes(2);

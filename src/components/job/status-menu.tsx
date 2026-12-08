@@ -45,6 +45,8 @@ export function StatusActions({
   emailEnabled,
   customerEmail,
   quote,
+  attachPdfByDefault,
+  vatRate,
 }: {
   jobId: string;
   status: Status;
@@ -52,6 +54,8 @@ export function StatusActions({
   emailEnabled: Record<Status, boolean>;
   customerEmail: string | null;
   quote: JobQuote | null;
+  attachPdfByDefault: boolean;
+  vatRate: number;
 }) {
   const hydrated = useHydrated();
   const router = useRouter();
@@ -154,6 +158,8 @@ export function StatusActions({
         status={status}
         current={quote}
         customerEmail={customerEmail}
+        attachPdfByDefault={attachPdfByDefault}
+        vatRate={vatRate}
       />
       {quote && (
         <RecordResponseDialog

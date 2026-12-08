@@ -88,10 +88,16 @@ test("person filter: a colleague's appointment shows under their chip, not under
   await expect(page).toHaveURL(/persona=/);
   await expect(people.getByRole("link", { name: OPERATOR_NAME })).toHaveAttribute("aria-current", "page");
   await expect(row()).toBeVisible({ timeout: 20_000 });
-  // combinable with the work line: MKT keeps events without a work line
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "MKT" }).click();
-  await expect(page).toHaveURL(/persona=.*ws=mkt|ws=mkt.*persona=/);
+  // combinable with the category filter: events without a project are always shown
+  const categories = page.getByRole("navigation", { name: "Categorie" });
+  await categories.getByRole("link", { name: "Marketing — aggiungi filtro" }).click();
+  await expect(page).toHaveURL(/persona=.*categoria=marketing/);
+  await expect(categories.getByRole("link", { name: "Marketing, filtro attivo — rimuovi" })).toBeVisible();
   await expect(row()).toBeVisible({ timeout: 20_000 });
+  // «Tutte» clears the category filter and keeps the person
+  await categories.getByRole("link", { name: "Tutte" }).click();
+  await expect(page).not.toHaveURL(/categoria=/);
+  await expect(page).toHaveURL(/persona=/);
 
   await people.getByRole("link", { name: "Solo miei" }).click();
   await expect(page).toHaveURL(/filtro=miei/);

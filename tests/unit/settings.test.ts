@@ -66,12 +66,11 @@ describe("settings", () => {
 
   it("draft conditions start with BOZZA and only use the company placeholder", () => {
     const { conditions } = getSettings(createTestDb());
-    expect(Object.keys(conditions).sort()).toEqual(["mkt", "web"]);
-    for (const c of [conditions.web, conditions.mkt]) {
-      expect(c.split("\n")[0]).toBe("BOZZA — testo da far verificare a un legale");
-      expect(c).toContain("{{ragioneSociale}}");
-      expect(c).not.toContain("{{custodyDays}}");
-    }
+    expect(Object.keys(conditions)).toEqual(["text"]);
+    const c = conditions.text;
+    expect(c.split("\n")[0]).toBe("BOZZA — testo da far verificare a un legale");
+    expect(c).toContain("{{ragioneSociale}}");
+    expect(c).not.toContain("{{custodyDays}}");
   });
 
   it("legacy stored keys are ignored on read, without throwing", () => {
@@ -84,8 +83,9 @@ describe("settings", () => {
     put("templates", { pronto: { subject: "x" }, in_diagnosi: { subject: "y" }, online: { subject: "Online" } });
     const s = getSettings(db);
     expect("custodyDays" in s).toBe(false);
-    expect(Object.keys(s.conditions).sort()).toEqual(["mkt", "web"]);
-    expect(s.conditions.web).toBe("Condizioni {{ragioneSociale}}");
+    // the legacy {web, mkt} row reads as one text (the web text; no marketing text stored)
+    expect(Object.keys(s.conditions)).toEqual(["text"]);
+    expect(s.conditions.text).toBe("Condizioni {{ragioneSociale}}");
     expect(Object.keys(s.templates)).not.toContain("pronto");
     expect(s.templates.online.subject).toBe("Online");
     // a later update still works on top of the legacy row
@@ -105,6 +105,24 @@ describe("settings validation (Task 15)", () => {
     expect(s.company.vat).toBe("01234567890");
     expect(s.company.pec).toBe("");
     expect(s.company.website).toBe("");
+  });
+
+  it("company.privacyUrl: https or empty, default is the site privacy page", () => {
+    const db = createTestDb();
+    expect(getSettings(db).company.privacyUrl).toBe("https://www.inkarma.it/privacy.html");
+    for (const bad of ["http://inkarma.it/privacy", "javascript:alert(1)", "privacy", "https://localhost"]) {
+      expect(() => updateSettings(db, { company: { privacyUrl: bad } }), bad).toThrow("Indirizzo non valido");
+    }
+    expect(updateSettings(db, { company: { privacyUrl: " https://example.it/privacy " } }).company.privacyUrl).toBe("https://example.it/privacy");
+    expect(updateSettings(db, { company: { privacyUrl: "" } }).company.privacyUrl).toBe("");
+  });
+
+  it("quote: default VAT 22 with an empty note; vatRate is an integer 0-30", () => {
+    const db = createTestDb();
+    expect(getSettings(db).quote).toMatchObject({ vatRate: 22, amountNote: "", validityDays: 30 });
+    expect(() => updateSettings(db, { quote: { vatRate: 31 } })).toThrow();
+    expect(() => updateSettings(db, { quote: { vatRate: 4.5 } })).toThrow();
+    expect(updateSettings(db, { quote: { vatRate: 0 } }).quote.vatRate).toBe(0);
   });
 
   it("templates: unknown placeholders are rejected in Italian, known ones pass", () => {
@@ -131,10 +149,10 @@ describe("settings validation (Task 15)", () => {
 
   it("conditions: only {{ragioneSociale}}, bounded length", () => {
     const db = createTestDb();
-    expect(() => updateSettings(db, { conditions: { web: "Entro {{giorni}} giorni" } })).toThrow("Variabile sconosciuta: {{giorni}}");
-    expect(() => updateSettings(db, { conditions: { mkt: "x".repeat(20_001) } })).toThrow();
+    expect(() => updateSettings(db, { conditions: { text: "Entro {{giorni}} giorni" } })).toThrow("Variabile sconosciuta: {{giorni}}");
+    expect(() => updateSettings(db, { conditions: { text: "x".repeat(20_001) } })).toThrow();
     expect(() => updateSettings(db, { conditions: { rd: "x" } } as never)).toThrow();
-    expect(updateSettings(db, { conditions: { web: "Titolare: {{ragioneSociale}}" } }).conditions.web).toContain("{{ragioneSociale}}");
+    expect(updateSettings(db, { conditions: { text: "Titolare: {{ragioneSociale}}" } }).conditions.text).toContain("{{ragioneSociale}}");
   });
 
   it("durations are bounded", () => {
@@ -166,6 +184,7 @@ describe("placeholders", () => {
       "tipo",
       "linea",
       "link",
+      "link_progetto",
       "azienda",
       "importo",
       "preventivo",

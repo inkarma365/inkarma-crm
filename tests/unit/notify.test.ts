@@ -94,6 +94,28 @@ describe("notify", () => {
     expect(mails).toHaveLength(0);
   });
 
+  it("channels.email=false → push only, even for a user with notifyEmail", async () => {
+    addUser("u1");
+    addSub("u1", "https://push.example/a");
+    const { deps, pushes, mails } = fakeDeps();
+    await notify(db, { ...payload, channels: { email: false } }, deps);
+    expect(pushes).toHaveLength(1);
+    expect(mails).toHaveLength(0);
+  });
+
+  it("channels.push=false → email only; an empty channels object keeps both", async () => {
+    addUser("u1");
+    addSub("u1", "https://push.example/a");
+    const a = fakeDeps();
+    await notify(db, { ...payload, channels: { push: false } }, a.deps);
+    expect(a.pushes).toHaveLength(0);
+    expect(a.mails).toHaveLength(1);
+    const b = fakeDeps();
+    await notify(db, { ...payload, channels: {} }, b.deps);
+    expect(b.pushes).toHaveLength(1);
+    expect(b.mails).toHaveLength(1);
+  });
+
   it("a gone subscription is deleted, the others are kept", async () => {
     addUser("u1");
     addSub("u1", "https://push.example/gone");

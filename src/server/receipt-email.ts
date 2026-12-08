@@ -4,7 +4,7 @@ import { renderReceipt } from "@/pdf/receipt";
 import { requirePublicBaseUrl, type Deps } from "@/server/deps";
 import { UserError } from "@/server/errors";
 import { SMTP_MISSING } from "@/server/mailer";
-import { brandFromSettings } from "@/server/email/brand";
+import { brandWithLogo } from "@/server/email/brand";
 import { receiptEmail } from "@/server/email/content";
 import { sendCustomerEmail } from "@/server/email/send";
 import { addNote } from "@/server/notes";
@@ -35,7 +35,7 @@ export async function sendReceiptEmail(
     await sendCustomerEmail(deps, {
       to: email,
       ...receiptEmail(vars),
-      brand: brandFromSettings(getSettings(db)),
+      brand: brandWithLogo(db, getSettings(db)),
       attachments: [{ filename: receiptFilename(vars.codice), content: pdf }],
     });
   } catch (e) {

@@ -3,16 +3,17 @@ import { z } from "@/lib/zod-it";
 import type { Db } from "@/db/client";
 import { customer, EMAIL_STATUSES, job, statusEvent } from "@/db/schema";
 import { deadlineLabel } from "@/domain/calendar";
-import { projectTypeLabel, WORKSPACES } from "@/domain/catalog";
+import { categoriesText } from "@/domain/categories";
 import { buildWhatsAppUrl } from "@/domain/phone";
 import { isTerminal, STATUS_LABELS, STATUSES, type Status } from "@/domain/status";
 import { renderTemplate } from "@/domain/templates";
-import { formatEuro } from "@/lib/format";
-import type { Deps } from "@/server/deps";
+import { formatQuoteAmount } from "@/domain/quote-totals";
+import type { Deps, MailAttachment } from "@/server/deps";
 import { UserError } from "@/server/errors";
-import { brandFromSettings } from "@/server/email/brand";
+import { brandWithLogo } from "@/server/email/brand";
 import { projectMessageEmail, statusButtonLabel } from "@/server/email/content";
 import { sendCustomerEmail } from "@/server/email/send";
+import { loadJobCatalogs, type JobCatalog } from "@/server/categories";
 import { removeFutureJobEvents } from "@/server/event-cleanup";
 import { getSettings } from "@/server/settings";
 
@@ -24,6 +25,16 @@ type JobRow = typeof job.$inferSelect;
 export type JobStatusExtras = Partial<
   Pick<typeof job.$inferInsert, "quoteAmountCents" | "quoteDescription" | "quoteVersion" | "quoteSentAt" | "quoteResponse">
 >;
+
+/** What the sender of a status change adds to the customer email once the change is committed (sendQuote). */
+export type EmailExtras = {
+  /** Replaces `{{link}}` (email button and WhatsApp text): the quote page instead of the project page. */
+  link?: string;
+  /** Replaces the status button label. */
+  buttonLabel?: string;
+  /** Called only when the email is sent; a throw leaves the change in place with emailStatus "errore". */
+  attachments?: () => Promise<MailAttachment[]> | MailAttachment[];
+};
 
 export type ChangeStatusInput = {
   jobId: string;
@@ -50,6 +61,8 @@ export type ChangeStatusInput = {
    * extra job columns written atomically with the status. Used by quote.ts.
    */
   inTransaction?: (tx: Db, current: JobRow) => JobStatusExtras | void;
+  /** Runs after the commit, before the email is composed (see EmailExtras). */
+  emailExtras?: () => EmailExtras;
 };
 
 export type ChangeStatusResult = { event: StatusEvent; whatsappUrl: string | null; emailStatus: EmailStatus };
@@ -75,7 +88,7 @@ export const STALE_STATUS = "Il progetto è stato aggiornato da un altro utente:
 export type JobMessageContext = {
   job: typeof job.$inferSelect;
   customer: typeof customer.$inferSelect;
-  /** Template placeholders: cliente, codice, progetto, tipo, linea, link, azienda, importo, preventivo, stato, consegna. */
+  /** Template placeholders: cliente, codice, progetto, tipo, linea, link, link_progetto, azienda, importo, preventivo, stato, consegna. */
   vars: Record<string, string>;
 };
 
@@ -91,7 +104,7 @@ export function jobMessageContext(db: Db, jobId: string, baseUrl: string): JobMe
     .where(eq(job.id, jobId))
     .get();
   if (!row) return null;
-  return buildContext(row.job, row.customer, getSettings(db), baseUrl);
+  return buildContext(row.job, row.customer, getSettings(db), baseUrl, loadJobCatalogs(db, [jobId]).get(jobId)!);
 }
 
 type Settings = ReturnType<typeof getSettings>;
@@ -101,6 +114,7 @@ function buildContext(
   c: typeof customer.$inferSelect,
   settings: Settings,
   baseUrl: string,
+  catalog: JobCatalog,
 ): JobMessageContext {
   return {
     job: j,
@@ -109,11 +123,14 @@ function buildContext(
       cliente: c.kind === "azienda" && c.companyName ? c.companyName : c.name,
       codice: j.code,
       progetto: j.title,
-      tipo: j.category ? projectTypeLabel(j.workspace, j.category) : "",
-      linea: WORKSPACES[j.workspace].label,
+      tipo: categoriesText(catalog.services),
+      linea: categoriesText(catalog.categories),
       link: `${baseUrl.replace(/\/+$/, "")}/s/${j.publicToken}`,
+      /** Always the project page, even where `{{link}}` is the quote page (the quote email). */
+      link_progetto: `${baseUrl.replace(/\/+$/, "")}/s/${j.publicToken}`,
       azienda: settings.company.name,
-      importo: j.quoteAmountCents == null ? "" : formatEuro(j.quoteAmountCents),
+      /** Net amount as the customer reads it: "1.000,00 € + IVA" (azienda) or "1.220,00 € IVA inclusa" (privato). */
+      importo: j.quoteAmountCents == null ? "" : formatQuoteAmount(j.quoteAmountCents, c.kind, settings.quote.vatRate),
       /** The quote description (what the amount covers). */
       preventivo: j.quoteDescription ?? "",
       stato: STATUS_LABELS[j.status],
@@ -145,8 +162,9 @@ export function currentStatusWhatsAppUrls(db: Db, jobIds: string[], baseUrl: str
   const ids = [...new Set(jobIds)];
   const rows = db.select({ job, customer }).from(job).innerJoin(customer, eq(customer.id, job.customerId)).where(inArray(job.id, ids)).all();
   const settings = getSettings(db);
+  const catalogs = loadJobCatalogs(db, ids);
   for (const r of rows) {
-    const ctx = buildContext(r.job, r.customer, settings, baseUrl);
+    const ctx = buildContext(r.job, r.customer, settings, baseUrl, catalogs.get(r.job.id)!);
     out.set(r.job.id, whatsAppUrlFor(ctx, r.job.status, settings));
   }
   return out;
@@ -160,6 +178,7 @@ export function currentStatusWhatsAppUrls(db: Db, jobIds: string[], baseUrl: str
 export async function changeStatus(db: Db, rawInput: ChangeStatusInput, deps: Deps): Promise<ChangeStatusResult> {
   const input = inputSchema.parse(rawInput);
   const hook = rawInput.inTransaction; // a function: not part of the zod schema
+  const extrasHook = rawInput.emailExtras;
   const now = deps.now();
   const settings = getSettings(db);
   const tpl = settings.templates[input.to];
@@ -212,14 +231,22 @@ export async function changeStatus(db: Db, rawInput: ChangeStatusInput, deps: De
   });
 
   const ctx = jobMessageContext(db, input.jobId, deps.baseUrl)!;
+  const extra = extrasHook?.() ?? {};
+  if (extra.link) ctx.vars = { ...ctx.vars, link: extra.link };
   let finalEvent = event;
   if (email) {
     const subject = input.emailOverride?.subject ?? tpl.subject;
     const body = input.emailOverride?.body ?? tpl.body;
     let sent: EmailStatus = "errore";
     try {
-      const mail = projectMessageEmail({ subject, body }, ctx.vars, statusButtonLabel(input.to));
-      await sendCustomerEmail(deps, { to: email, ...mail, brand: brandFromSettings(settings) });
+      const mail = projectMessageEmail({ subject, body }, ctx.vars, extra.buttonLabel ?? statusButtonLabel(input.to));
+      const attachments = extra.attachments ? await extra.attachments() : [];
+      await sendCustomerEmail(deps, {
+        to: email,
+        ...mail,
+        brand: brandWithLogo(db, settings),
+        ...(attachments.length ? { attachments } : {}),
+      });
       sent = "inviata";
     } catch (e) {
       console.error(`[status] invio email non riuscito per ${ctx.job.code}:`, e instanceof Error ? e.message : e);

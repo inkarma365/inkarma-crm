@@ -24,6 +24,7 @@ const FIELDS: { key: keyof Company; type?: string; inputMode?: "numeric" | "emai
   { key: "email", type: "email", inputMode: "email" },
   { key: "pec", type: "email", inputMode: "email" },
   { key: "website", type: "url", inputMode: "url", hint: "Con https://" },
+  { key: "privacyUrl", type: "url", inputMode: "url", wide: true, hint: "Mostrato sulla pagina del preventivo. Con https://, vuoto per non mostrarlo" },
 ];
 
 /** Settings → Azienda: company data (printed on project sheets, emails, public pages) + stale threshold. */

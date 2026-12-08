@@ -4,12 +4,12 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
-import { createJobAction } from "@/app/(app)/w/[ws]/nuova/actions";
+import { createJobAction } from "@/app/(app)/progetti/nuovo/actions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import type { Workspace } from "@/domain/catalog";
+import type { CategoryRow } from "@/server/categories";
 import {
   draftKey,
   draftToPayload,
@@ -30,21 +30,21 @@ import { DraftOffer } from "./draft-offer";
 import { URGENCY_ON } from "./field-styles";
 import { Section, Segmented } from "./form-section";
 import { IntakeActionBar } from "./intake-action-bar";
-import { DomainSelect, LinkedJobPicker, ProjectTypePicker } from "./project-fields";
+import { DomainSelect, LinkedJobPicker, CategoryServicePicker } from "./project-fields";
 
 export type IntakePrefill = {
   customer: CustomerOption;
   linkedJob: { id: string; code: string };
-  projectType?: string;
+  categoryIds?: string[];
 };
 
 /** Fields the form renders an error next to; anything else goes to the form-level alert. */
-const SHOWN = /^(customerId|title|projectType|description|deadline|domainId|linkedJobId)$/;
+const SHOWN = /^(customerId|title|categoryIds|serviceIds|description|deadline|domainId|linkedJobId)$/;
 
 /** Stored drafts at mount (see draft-store): never throws when storage is unavailable. */
-function openStored(key: string, ws: Workspace): { offer: StoredDraft | null; work: IntakeDraft | null } {
+function openStored(key: string): { offer: StoredDraft | null; work: IntakeDraft | null } {
   try {
-    return openDrafts(localStorage, key, ws);
+    return openDrafts(localStorage, key);
   } catch {
     return { offer: null, work: null };
   }
@@ -62,11 +62,12 @@ function omit(e: FieldErrors, keys: string[]): FieldErrors {
  * action bar on mobile.
  */
 export function IntakeForm({
-  workspace,
+  catalog,
   userId,
   prefill,
 }: {
-  workspace: Workspace;
+  /** Active categories with their services (the picker). */
+  catalog: CategoryRow[];
   /** Current user: drafts are stored per user. */
   userId: string;
   prefill?: IntakePrefill;
@@ -75,30 +76,30 @@ export function IntakeForm({
   // (the server render never sees localStorage).
   const hydrated = useHydrated();
   return (
-    <IntakeFormInner key={hydrated ? "client" : "server"} hydrated={hydrated} ws={workspace} userId={userId} prefill={prefill} />
+    <IntakeFormInner key={hydrated ? "client" : "server"} hydrated={hydrated} catalog={catalog} userId={userId} prefill={prefill} />
   );
 }
 
 function IntakeFormInner({
   hydrated,
-  ws,
+  catalog,
   userId,
   prefill,
 }: {
   hydrated: boolean;
-  ws: Workspace;
+  catalog: CategoryRow[];
   userId: string;
   prefill?: IntakePrefill;
 }) {
-  const storageKey = draftKey(ws, userId);
+  const storageKey = draftKey(userId);
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   // A stored draft is offered even with a ?da= prefill and is never replaced before the user
   // chooses; work typed meanwhile lives in its own key and is restored after a reload. With a
   // prefill the prefill wins over that restored work (the link was opened on purpose).
-  const [stored] = useState(() => (hydrated ? openStored(storageKey, ws) : { offer: null, work: null }));
+  const [stored] = useState(() => (hydrated ? openStored(storageKey) : { offer: null, work: null }));
   const [offer, setOffer] = useState<StoredDraft | null>(stored.offer);
-  const [draft, setDraft] = useState<IntakeDraft>(() => (stored.work && !prefill ? stored.work : emptyDraft(ws, prefill)));
+  const [draft, setDraft] = useState<IntakeDraft>(() => (stored.work && !prefill ? stored.work : emptyDraft(prefill)));
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState<IntakeAfter | null>(null);
@@ -212,7 +213,7 @@ function IntakeFormInner({
         />
       )}
 
-      <Section n={1} ws={ws} title="Cliente">
+      <Section n={1} title="Cliente">
         <CustomerPicker
           value={draft.customer}
           onChange={(c) =>
@@ -229,7 +230,7 @@ function IntakeFormInner({
         />
       </Section>
 
-      <Section n={2} ws={ws} title="Progetto">
+      <Section n={2} title="Progetto">
         <Field data-invalid={!!errors.title || undefined}>
           <FieldLabel htmlFor="title">Titolo *</FieldLabel>
           <Input
@@ -246,7 +247,13 @@ function IntakeFormInner({
           <FieldError id="title-error">{errors.title}</FieldError>
         </Field>
 
-        <ProjectTypePicker ws={ws} value={draft.projectType} onChange={(t) => set("projectType", t, ["projectType"])} error={errors.projectType} />
+        <CategoryServicePicker
+          catalog={catalog}
+          categoryIds={draft.categoryIds}
+          serviceIds={draft.serviceIds}
+          onChange={(categoryIds, serviceIds) => update((d) => ({ ...d, categoryIds, serviceIds }), ["categoryIds", "serviceIds"])}
+          error={errors.categoryIds ?? errors.serviceIds}
+        />
 
         <Field data-invalid={!!errors.description || undefined}>
           <FieldLabel htmlFor="description">Brief *</FieldLabel>

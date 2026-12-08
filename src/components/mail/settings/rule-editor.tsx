@@ -1,0 +1,231 @@
+"use client";
+
+import { Loader2, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { saveRuleAction } from "@/app/(app)/posta/impostazioni/regole/actions";
+import { Button } from "@/components/ui/button";
+import { DialogFooter } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import {
+  CATEGORIES,
+  CATEGORY_LABELS,
+  PRIORITY_LABELS,
+  SPECIAL_USE_LABELS,
+  type Category,
+  type SpecialUse,
+} from "@/domain/mail/types";
+import { MAIL_LIMITS } from "@/domain/mail/validation";
+import { CheckRow, CONTROL, FormError, FormField, NativeSelect } from "./fields";
+import {
+  categoryRuleCaveat,
+  CONDITION_FIELDS,
+  conditionsFromForm,
+  RULE_DESTINATIONS,
+  ruleFromForm,
+  ruleSentence,
+  type ConditionKey,
+  type RuleForm,
+} from "./rule-form";
+import { useAction } from "./use-action";
+
+export type RuleAccount = { id: string; name: string; folders: { id: string; path: string; specialUse: SpecialUse }[] };
+
+/** The «Quando … allora …» form inside the dialog. */
+export function RuleEditor({
+  ruleId,
+  initial,
+  accounts,
+  onDone,
+}: {
+  ruleId: string | null;
+  initial: RuleForm;
+  accounts: RuleAccount[];
+  onDone: () => void;
+}) {
+  const [form, setForm] = useState(initial);
+  const { pending, error, setError, run } = useAction();
+  const patch = (p: Partial<RuleForm>) => setForm((f) => ({ ...f, ...p }));
+  const folders = accounts.find((a) => a.id === form.accountId)?.folders ?? [];
+  const free = CONDITION_FIELDS.filter((f) => !form.conditions.some((c) => c.key === f.key));
+  const input = ruleFromForm(form);
+  const complete = Object.keys(conditionsFromForm(form)).length > 0 && Object.keys(input.actions).length > 0;
+  const folderName = (id: string) => folders.find((f) => f.id === id)?.path ?? null;
+  const setCondition = (index: number, p: Partial<RuleForm["conditions"][number]>) =>
+    patch({ conditions: form.conditions.map((c, i) => (i === index ? { ...c, ...p } : c)) });
+
+  return (
+    <form
+      noValidate
+      className="space-y-4"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!Object.keys(input.conditions).length) return setError("Aggiungi almeno una condizione");
+        if (!Object.keys(input.actions).length) return setError("Scegli cosa deve fare la regola");
+        run(() => saveRuleAction(ruleId, input), { success: "Regola salvata", then: onDone });
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <FormField label="Nome (facoltativo)">
+          {(id) => <Input id={id} className={CONTROL} maxLength={MAIL_LIMITS.ruleName} value={form.name} onChange={(e) => patch({ name: e.target.value })} />}
+        </FormField>
+        <FormField label="Casella">
+          {(id) => (
+            <NativeSelect
+              id={id}
+              value={form.accountId}
+              onChange={(e) => {
+                const special = (RULE_DESTINATIONS as readonly string[]).includes(form.moveTo);
+                // a folder belongs to one mailbox
+                patch({ accountId: e.target.value, moveTo: special ? form.moveTo : "" });
+              }}
+            >
+              <option value="">Tutte le caselle</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </NativeSelect>
+          )}
+        </FormField>
+      </div>
+
+      <fieldset className="space-y-2">
+        <legend className="mb-1 text-sm font-semibold">Quando</legend>
+        {form.conditions.map((c, i) => {
+          const field = CONDITION_FIELDS.find((f) => f.key === c.key)!;
+          return (
+            <div key={c.key} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+              <NativeSelect
+                aria-label={`Condizione ${i + 1}`}
+                className="sm:w-56"
+                value={c.key}
+                onChange={(e) => setCondition(i, { key: e.target.value as ConditionKey, value: "" })}
+              >
+                {[field, ...free].map((f) => (
+                  <option key={f.key} value={f.key}>
+                    {f.label}
+                  </option>
+                ))}
+              </NativeSelect>
+              {c.key === "category" ? (
+                <NativeSelect aria-label={`Valore della condizione ${i + 1}`} className="min-w-0 flex-1" value={c.value} onChange={(e) => setCondition(i, { value: e.target.value })}>
+                  <option value="">Scegli la categoria</option>
+                  {CATEGORIES.map((k) => (
+                    <option key={k} value={k}>
+                      {CATEGORY_LABELS[k]}
+                    </option>
+                  ))}
+                </NativeSelect>
+              ) : (
+                <Input
+                  aria-label={`Valore della condizione ${i + 1}`}
+                  className={`${CONTROL} min-w-0 flex-1`}
+                  maxLength={200}
+                  placeholder={field.placeholder}
+                  autoCapitalize="off"
+                  spellCheck={false}
+                  value={c.value}
+                  onChange={(e) => setCondition(i, { value: e.target.value })}
+                />
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                className="size-11 shrink-0 md:size-9"
+                aria-label={`Togli la condizione ${i + 1}`}
+                disabled={form.conditions.length === 1}
+                onClick={() => patch({ conditions: form.conditions.filter((_, j) => j !== i) })}
+              >
+                <Trash2 aria-hidden />
+              </Button>
+            </div>
+          );
+        })}
+        {free.length > 0 && (
+          <Button type="button" variant="outline" className="h-11 md:h-8" onClick={() => patch({ conditions: [...form.conditions, { key: free[0].key, value: "" }] })}>
+            <Plus aria-hidden />
+            Aggiungi condizione
+          </Button>
+        )}
+        {form.conditions.length > 1 && <p className="text-xs text-muted-foreground">Devono essere vere tutte.</p>}
+      </fieldset>
+
+      <fieldset className="space-y-3">
+        <legend className="mb-1 text-sm font-semibold">Allora</legend>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <FormField label="Sposta in" hint={form.accountId ? undefined : "Per le altre cartelle scegli prima la casella."}>
+            {(id, d) => (
+              <NativeSelect id={id} aria-describedby={d} value={form.moveTo} onChange={(e) => patch({ moveTo: e.target.value })}>
+                <option value="">Non spostare</option>
+                {RULE_DESTINATIONS.map((k) => (
+                  <option key={k} value={k}>
+                    {SPECIAL_USE_LABELS[k]}
+                  </option>
+                ))}
+                {folders
+                  .filter((f) => f.specialUse === "altro" || f.id === form.moveTo)
+                  .map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.path}
+                    </option>
+                  ))}
+              </NativeSelect>
+            )}
+          </FormField>
+          <FormField label="Categoria">
+            {(id) => (
+              <NativeSelect id={id} value={form.setCategory} onChange={(e) => patch({ setCategory: e.target.value as Category | "" })}>
+                <option value="">Non cambiare</option>
+                {CATEGORIES.map((k) => (
+                  <option key={k} value={k}>
+                    {CATEGORY_LABELS[k]}
+                  </option>
+                ))}
+              </NativeSelect>
+            )}
+          </FormField>
+          <FormField label="Importanza">
+            {(id) => (
+              <NativeSelect id={id} value={form.setPriority} onChange={(e) => patch({ setPriority: e.target.value as RuleForm["setPriority"] })}>
+                <option value="">Non cambiare</option>
+                {([3, 2, 1, 0] as const).map((p) => (
+                  <option key={p} value={p}>
+                    {PRIORITY_LABELS[p]}
+                  </option>
+                ))}
+              </NativeSelect>
+            )}
+          </FormField>
+        </div>
+        <div className="grid sm:grid-cols-2">
+          <CheckRow label="Segna come letta" checked={form.markRead} onChange={(markRead) => patch({ markRead })} />
+          <CheckRow label="Non far leggere all'assistente" checked={form.skipAi} onChange={(skipAi) => patch({ skipAi })} />
+          <CheckRow label="Nessuna bozza automatica" checked={form.noAutoDraft} onChange={(noAutoDraft) => patch({ noAutoDraft })} />
+          <CheckRow label="Avvisa con una notifica" checked={form.notify} onChange={(notify) => patch({ notify })} />
+        </div>
+      </fieldset>
+
+      <CheckRow label="Regola attiva" checked={form.enabled} onChange={(enabled) => patch({ enabled })} />
+
+      <div aria-live="polite" className="space-y-1">
+        {complete && <p className="rounded-lg bg-muted p-2 text-sm break-words">{ruleSentence(input as Parameters<typeof ruleSentence>[0], folderName)}</p>}
+        {categoryRuleCaveat(form) && (
+          <p className="text-xs text-muted-foreground">
+            La categoria si conosce solo dopo la lettura dell&apos;assistente: spostare e segnare come letta avvengono allora, e solo per le email che legge.
+          </p>
+        )}
+      </div>
+      <FormError error={error} />
+      <DialogFooter>
+        <Button type="button" variant="ghost" className="h-11 md:h-8" onClick={onDone}>
+          Annulla
+        </Button>
+        <Button type="submit" className="h-11 md:h-8" disabled={pending}>
+          {pending && <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />}
+          Salva regola
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}

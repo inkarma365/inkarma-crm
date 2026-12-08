@@ -38,6 +38,10 @@ export default defineConfig({
       DATA_DIR: path.resolve(process.cwd(), ".e2e-data"),
       AUTH_RATE_LIMIT_DISABLED: "1",
       MAIL_TRANSPORT: "outbox",
+      MAIL_IMAP_TRANSPORT: "fake", // in-memory mailboxes from tests/fixtures/mail, never a real server
+      OPENROUTER_TRANSPORT: "fake", // canned triage and drafts, never OpenRouter
+      OPENROUTER_API_KEY: "",
+      TICKET_DNS: "fake", // the support form never queries real DNS; only *.invalid is refused
       PLACES_TRANSPORT: "fake", // canned address suggestions, never Google
       GOOGLE_PLACES_API_KEY: "",
       BETTER_AUTH_SECRET: "e2e-secret-e2e-secret-e2e-secret-0000",

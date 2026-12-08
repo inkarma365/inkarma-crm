@@ -24,5 +24,19 @@ const COMMON = `1. Oggetto e fasi. Il progetto comprende le attività descritte 
 
 13. Privacy. Ai sensi del GDPR, il titolare del trattamento è {{ragioneSociale}}. I dati sono trattati per il servizio e gli adempimenti di legge.`;
 const DRAFT = "BOZZA — testo da far verificare a un legale";
-export const CONDITIONS_WEB = `${DRAFT}\n\nCONDIZIONI DI SERVIZIO — SITI WEB ED E-COMMERCE\n\n${COMMON}`;
-export const CONDITIONS_MKT = `${DRAFT}\n\nCONDIZIONI DI SERVIZIO — MARKETING E GRAFICA\n\n${COMMON}\n\n14. Campagne. Il budget pubblicitario è a parte e non è garantito alcun risultato.`;
+
+/** The single default text (one for every project, whatever its categories). */
+export const CONDITIONS_DEFAULT = `${DRAFT}\n\nCONDIZIONI DI SERVIZIO\n\n${COMMON}\n\n14. Campagne. Se il progetto comprende campagne pubblicitarie, il budget pubblicitario è a parte e non è garantito alcun risultato.`;
+
+/**
+ * Conditions were stored per work line (`{ web, mkt }`); they are now one text. The migration of a stored
+ * value: the web text (the default when it was never edited), plus the marketing one under a "Marketing"
+ * heading when it was edited, is non-empty and differs from the web text. Nothing stored → null (default).
+ */
+export function mergeLegacyConditions(web: unknown, mkt: unknown): string | null {
+  const w = typeof web === "string" ? web : null;
+  const m = typeof mkt === "string" && mkt.trim() !== "" ? mkt : null;
+  if (w === null && m === null) return null;
+  const base = w ?? CONDITIONS_DEFAULT;
+  return m !== null && m.trim() !== base.trim() ? `${base.trimEnd()}\n\nMarketing\n\n${m.trim()}` : base;
+}

@@ -21,7 +21,7 @@ type BeforeInstallPromptEvent = Event & {
 };
 
 /** Focused screens with their own bottom action bar: the banner would cover it. */
-const HIDDEN_ON = /^\/w\/[^/]+\/nuova$/;
+const HIDDEN_ON = /^\/progetti\/nuovo$/;
 
 /** iOS has no install event: the hint waits a moment so it does not pop up with the page. */
 const IOS_DELAY_MS = 1500;

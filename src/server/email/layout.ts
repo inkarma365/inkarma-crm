@@ -1,3 +1,4 @@
+import { fitLogo } from "@/domain/image-header";
 import { BRAND_COLOR, type Brand } from "./brand";
 
 /**
@@ -91,11 +92,35 @@ function companyLines(brand: Brand): string[] {
   return lines;
 }
 
+export type RenderOptions = {
+  /**
+   * What the logo `<img>` points at: "cid" (default: the inline attachment of a real send) or an
+   * absolute `http(s)` URL (the settings preview, which has no attachment).
+   */
+  logoSrc?: "cid" | string;
+};
+
+/** Header: the colour band with the name, or (with a logo) a white strip with the logo over a thin brand line. */
+function headerHtml(brand: Brand, color: string, opts: RenderOptions): string {
+  const logo = brand.logo;
+  const src = opts.logoSrc === undefined || opts.logoSrc === "cid" ? `cid:${logo?.cid}` : opts.logoSrc;
+  if (!logo || (src !== `cid:${logo.cid}` && !isHttpUrl(src))) {
+    return `<tr><td bgcolor="${color}" style="background-color:${color};padding:20px 28px;font-family:${FONT};font-size:20px;font-weight:bold;line-height:26px;color:#ffffff;">${escapeHtml(brand.name)}</td></tr>`;
+  }
+  const { width, height } = fitLogo(logo, 480, 40);
+  return (
+    `<tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:20px 28px 16px 28px;">` +
+    `<img src="${escapeHtml(src)}" alt="${escapeHtml(brand.name)}" height="${Math.round(height)}" width="${Math.round(width)}" style="display:block;border:0;height:${Math.round(height)}px;width:${Math.round(width)}px;">` +
+    `</td></tr>` +
+    `<tr><td bgcolor="${color}" height="3" style="background-color:${color};height:3px;font-size:1px;line-height:3px;">&nbsp;</td></tr>`
+  );
+}
+
 /**
- * Renders an email as HTML (600 px table, inline CSS only, no remote images) plus its plain-text
- * alternative. Pure: no I/O, every dynamic value escaped.
+ * Renders an email as HTML (600 px table, inline CSS only; the only image is the optional logo,
+ * inline by CID) plus its plain-text alternative. Pure: no I/O, every dynamic value escaped.
  */
-export function renderEmail(input: EmailContent, brand: Brand): { html: string; text: string } {
+export function renderEmail(input: EmailContent, brand: Brand, opts: RenderOptions = {}): { html: string; text: string } {
   const color = safeColor(brand.color);
   const button = input.button && isHttpUrl(input.button.url) && input.button.label.trim() ? input.button : undefined;
   const paras = paragraphs(input.body);
@@ -131,7 +156,7 @@ export function renderEmail(input: EmailContent, brand: Brand): { html: string; 
     preheaderHtml +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f4f8;"><tr><td align="center" style="padding:24px 12px;">` +
     `<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background-color:#ffffff;border-radius:8px;overflow:hidden;">` +
-    `<tr><td bgcolor="${color}" style="background-color:${color};padding:20px 28px;font-family:${FONT};font-size:20px;font-weight:bold;line-height:26px;color:#ffffff;">${escapeHtml(brand.name)}</td></tr>` +
+    headerHtml(brand, color, opts) +
     `<tr><td style="padding:28px 28px 12px 28px;font-family:${FONT};font-size:16px;line-height:25px;color:${TEXT_COLOR};">${bodyHtml}</td></tr>` +
     footerHtml +
     `</table></td></tr></table></body></html>`;

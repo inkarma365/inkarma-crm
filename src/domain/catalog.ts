@@ -1,10 +1,19 @@
+/**
+ * Legacy catalog. Projects used to be split in two work lines (`web`, `mkt`) with a specific type each;
+ * both are now categories and services (domain/categories.ts, server/categories.ts). What stays here is
+ * what old data and old links still need: the workspace → category mapping (redirects of `/w/web`,
+ * `/w/mkt`), the code prefixes already issued, and the old type labels for history / legacy display.
+ */
 export type Workspace = "web" | "mkt";
 
-/** Work lines of the agency: label, project-code prefix. */
-export const WORKSPACES: Record<Workspace, { label: string; prefix: string }> = {
-  web: { label: "Siti ed e-commerce", prefix: "WEB" },
-  mkt: { label: "Marketing e grafica", prefix: "MKT" },
+/** The old work lines: label and the project-code prefix they issued (existing codes are never rewritten). */
+export const WORKSPACES: Record<Workspace, { label: string; prefix: string; categoryId: string }> = {
+  web: { label: "Siti ed e-commerce", prefix: "WEB", categoryId: "siti_web" },
+  mkt: { label: "Marketing e grafica", prefix: "MKT", categoryId: "marketing" },
 };
+
+/** Prefix of the codes of new projects: `PRJ-2026-0001`. */
+export const JOB_CODE_PREFIX = "PRJ";
 
 /** Route-param guard: own keys only (`"constructor" in WORKSPACES` is true). */
 export function isWorkspace(v: string): v is Workspace {
@@ -13,34 +22,24 @@ export function isWorkspace(v: string): v is Workspace {
 
 export type ProjectType = { key: string; label: string };
 
-/** Project types per work line; stored in `job.category`, required when a project is created. */
-export const PROJECT_TYPES: Record<Workspace, ProjectType[]> = {
-  web: [
-    { key: "sito_vetrina", label: "Sito vetrina" },
-    { key: "ecommerce", label: "E-commerce" },
-    { key: "landing", label: "Landing page" },
-    { key: "restyling", label: "Restyling sito" },
-    { key: "webapp", label: "Web app / gestionale" },
-    { key: "manutenzione", label: "Manutenzione e assistenza" },
-    { key: "altro", label: "Altro" },
-  ],
-  mkt: [
-    { key: "seo", label: "SEO" },
-    { key: "social", label: "Social media" },
-    { key: "adv", label: "Campagne ADV" },
-    { key: "branding", label: "Logo e brand identity" },
-    { key: "grafica", label: "Grafica e stampa" },
-    { key: "contenuti", label: "Testi e contenuti" },
-    { key: "altro", label: "Altro" },
-  ],
-};
+/** The old project types (`job.category`), now seeded as services with the same ids. `altro` is gone. */
+export const LEGACY_PROJECT_TYPES: ProjectType[] = [
+  { key: "sito_vetrina", label: "Sito vetrina" },
+  { key: "ecommerce", label: "E-commerce" },
+  { key: "landing", label: "Landing page" },
+  { key: "restyling", label: "Restyling sito" },
+  { key: "webapp", label: "Web app / gestionale" },
+  { key: "manutenzione", label: "Manutenzione e assistenza" },
+  { key: "seo", label: "SEO" },
+  { key: "social", label: "Social media" },
+  { key: "adv", label: "Campagne ADV" },
+  { key: "branding", label: "Logo e brand identity" },
+  { key: "grafica", label: "Grafica e stampa" },
+  { key: "contenuti", label: "Testi e contenuti" },
+  { key: "altro", label: "Altro" },
+];
 
-/** True when `key` is a project type of the work line `ws` (own keys only). */
-export function isProjectType(ws: Workspace, key: string): boolean {
-  return PROJECT_TYPES[ws].some((t) => t.key === key);
-}
-
-/** Label of a project type; an unknown key (or an empty one) gives the key itself. */
-export function projectTypeLabel(ws: Workspace, key: string): string {
-  return PROJECT_TYPES[ws].find((t) => t.key === key)?.label ?? key;
+/** Label of an old project type; an unknown key (or an empty one) gives the key itself. */
+export function legacyTypeLabel(key: string): string {
+  return LEGACY_PROJECT_TYPES.find((t) => t.key === key)?.label ?? key;
 }

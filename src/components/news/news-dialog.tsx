@@ -10,7 +10,7 @@ import type { NewsRelease } from "@/domain/news";
 import { NewsList } from "./news-list";
 
 /** The intake form is filled in with the customer waiting: the news come after. */
-const NOT_NOW = /^\/w\/[^/]+\/nuova$/;
+const NOT_NOW = /^\/progetti\/nuovo$/;
 const NEWS_PAGE = "/novita";
 /** On the page, these go first. */
 const WAIT_FOR = '[role="dialog"], [role="alertdialog"], [data-news-wait]';

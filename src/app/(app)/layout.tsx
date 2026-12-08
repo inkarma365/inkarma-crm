@@ -4,19 +4,30 @@ import { NewsDialog } from "@/components/news/news-dialog";
 import { InstallPrompt } from "@/components/pwa/install-prompt";
 import { AppSidebar } from "@/components/shell/app-sidebar";
 import { BottomNav } from "@/components/shell/bottom-nav";
+import { MainFrame } from "@/components/shell/main-frame";
 import { MobileTopBar } from "@/components/shell/mobile-top-bar";
 import { SearchBarButton, SearchProvider } from "@/components/shell/search-command";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { getDb } from "@/db/client";
 import { LATEST_NEWS, unseenNews } from "@/domain/news";
+import { getSettings } from "@/server/settings";
 import { requireUser } from "@/lib/session";
 import { lastSeenNews } from "@/server/news";
 import { placesEnabled } from "@/server/places";
+import { canUseTickets } from "@/server/tickets/core";
+import { badgeCount } from "@/server/tickets/staff";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
   const shellUser = { name: user.name, role: user.role };
+  // admin-only links are dropped here, on the server: they never reach a non-admin's browser
+  const links = getSettings(getDb())
+    .links.filter((l) => !l.adminOnly || user.role === "admin")
+    .map(({ label, url }) => ({ label, url }));
+  // the Assistenza item exists only for those who may work on it; its counter starts from the server
+  const tickets = canUseTickets(getDb(), user);
+  const features = { tickets, ticketBadge: tickets ? badgeCount(getDb(), user) : 0 };
   const news = unseenNews(lastSeenNews(getDb(), user.id), user.role);
   const defaultOpen = (await cookies()).get("sidebar_state")?.value !== "false";
   return (
@@ -29,18 +40,18 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           Vai al contenuto
         </a>
         <SidebarProvider defaultOpen={defaultOpen}>
-          <AppSidebar user={shellUser} />
+          <AppSidebar user={shellUser} links={links} features={features} />
           {/* min-w-0: a flex item never grows past the viewport to fit wide content */}
           <SidebarInset className="min-w-0">
-            <MobileTopBar user={shellUser} />
+            <MobileTopBar user={shellUser} links={links} />
             <div className="hidden h-14 items-center gap-3 px-4 md:flex">
               <SidebarTrigger className="-ml-1" />
               <SearchBarButton />
             </div>
-            <main id="contenuto" tabIndex={-1} className="mx-auto w-full outline-none max-w-6xl flex-1 px-4 pt-5 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:px-8 md:pt-2 md:pb-10">
+            <MainFrame>
               <PlacesEnabledProvider enabled={placesEnabled()}>{children}</PlacesEnabledProvider>
-            </main>
-            <BottomNav />
+            </MainFrame>
+            <BottomNav features={features} />
             <InstallPrompt />
             {news.length > 0 && <NewsDialog releases={news} latest={LATEST_NEWS} />}
           </SidebarInset>

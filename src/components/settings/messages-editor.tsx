@@ -130,7 +130,7 @@ export function MessagesEditor({
     linea: "Siti ed e-commerce",
     link: `${example.baseUrl}/s/esempio`,
     azienda: example.azienda,
-    importo: "2.400,00 €",
+    importo: "2.400,00 € + IVA",
     stato: isQuote ? labelOf("proposta_inviata") : labelOf(item),
     preventivo: "Sito vetrina di 5 pagine con modulo contatti, SEO di base e formazione all'uso.",
     consegna: "24 gennaio 2027",

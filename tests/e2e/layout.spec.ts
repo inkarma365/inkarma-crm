@@ -107,9 +107,9 @@ test("no horizontal scroll at 375 px; the bottom bar never covers the page", asy
   const job = await createJobViaIntake(page);
   for (const [name, url] of [
     ["Oggi (with a project)", "/"],
-    ["web list", "/w/web"],
-    ["marketing list (empty)", "/w/mkt"],
-    ["new project", "/w/web/nuova"],
+    ["project list", "/progetti"],
+    ["project list (filtered)", "/progetti?categoria=ai&categoria=marketing"],
+    ["new project", "/progetti/nuovo"],
     ["project page", job.url],
     ["calendar agenda", "/calendario?vista=agenda"],
     ["calendar week", "/calendario?vista=settimana"],

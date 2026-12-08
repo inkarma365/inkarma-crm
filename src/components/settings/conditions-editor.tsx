@@ -1,8 +1,7 @@
 "use client";
 
 import { FileText, RotateCcw } from "lucide-react";
-import { useMemo, useRef, useState, useTransition } from "react";
-import { flushSync } from "react-dom";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { saveConditionsAction } from "@/app/(app)/impostazioni/actions";
 import {
@@ -20,45 +19,38 @@ import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { WORKSPACES, type Workspace } from "@/domain/catalog";
 import { CONDITION_KEYS, CONDITION_VARS, CONDITIONS_MAX, placeholderError } from "@/domain/settings-validation";
 import { cn } from "@/lib/utils";
 import { insertPlaceholder, PlaceholderChips, PlaceholderWarning } from "./placeholders";
 import { SaveBar } from "./save-bar";
 import { SettingsCard } from "./section";
 
-export type ConditionsValues = { web: string; mkt: string };
+export type ConditionsValues = { text: string };
 type Form = ConditionsValues;
 
 const PREVIEW_URL = "/impostazioni/condizioni/anteprima";
-const WS: Workspace[] = ["web", "mkt"];
 // "always": engines disagree on grouping four digits in it-IT, so server and browser would differ
 const nf = new Intl.NumberFormat("it-IT", { useGrouping: "always" });
 
-/** Settings → Condizioni: the web / marketing terms printed on the project sheet, PDF preview of the unsaved text. */
+/** Settings → Condizioni: the single contract text printed on every project sheet, PDF preview of the unsaved text. */
 export function ConditionsEditor({ initial, defaults }: { initial: ConditionsValues; defaults: ConditionsValues }) {
   const [saved, setSaved] = useState<Form>(initial);
   const [form, setForm] = useState(saved);
-  const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({});
+  const [error, setError] = useState<string | undefined>();
   const [pending, start] = useTransition();
-  const dirty = useMemo(() => JSON.stringify(form) !== JSON.stringify(saved), [form, saved]);
-  const refs = { web: useRef<HTMLTextAreaElement>(null), mkt: useRef<HTMLTextAreaElement>(null) };
+  const dirty = form.text !== saved.text;
+  const ref = useRef<HTMLTextAreaElement>(null);
   const previewForm = useRef<HTMLFormElement>(null);
-  const [previewWs, setPreviewWs] = useState<Workspace>("web");
 
-  const set = (k: keyof Form, v: string) => {
-    setForm((f) => ({ ...f, [k]: v }));
-    setErrors((e) => ({ ...e, [k]: undefined }));
+  const set = (v: string) => {
+    setForm({ text: v });
+    setError(undefined);
   };
 
   function validate(): ConditionsValues | null {
-    const next: Partial<Record<keyof Form, string>> = {};
-    for (const ws of WS) {
-      const msg = form[ws].length > CONDITIONS_MAX ? `Testo troppo lungo (massimo ${nf.format(CONDITIONS_MAX)} caratteri)` : placeholderError(form[ws], CONDITION_KEYS);
-      if (msg) next[ws] = msg;
-    }
-    setErrors(next);
-    return Object.keys(next).length ? null : { web: form.web, mkt: form.mkt };
+    const msg = form.text.length > CONDITIONS_MAX ? `Testo troppo lungo (massimo ${nf.format(CONDITIONS_MAX)} caratteri)` : placeholderError(form.text, CONDITION_KEYS);
+    setError(msg ?? undefined);
+    return msg ? null : { text: form.text };
   }
 
   function onSave() {
@@ -68,7 +60,7 @@ export function ConditionsEditor({ initial, defaults }: { initial: ConditionsVal
       return;
     }
     start(async () => {
-      const r = await saveConditionsAction({ conditions: { web: v.web, mkt: v.mkt } });
+      const r = await saveConditionsAction({ conditions: { text: v.text } });
       if (!r.ok) {
         toast.error(r.error);
         return;
@@ -79,87 +71,71 @@ export function ConditionsEditor({ initial, defaults }: { initial: ConditionsVal
     });
   }
 
-  function preview(ws: Workspace) {
-    const v = validate();
-    if (!v) {
+  function preview() {
+    if (!validate()) {
       toast.error("Correggi i campi evidenziati per vedere l'anteprima");
       return;
     }
-    // hidden inputs updated synchronously, then submitted inside the click (no popup blocking)
-    flushSync(() => setPreviewWs(ws));
+    // the hidden input is always in sync with the text; submitted inside the click (no popup blocking)
     previewForm.current?.requestSubmit();
   }
 
+  const len = form.text.length;
   return (
     <div className="space-y-6">
-      {WS.map((ws) => {
-        const label = WORKSPACES[ws].label;
-        const len = form[ws].length;
-        return (
-          <SettingsCard
-            key={ws}
-            id={`condizioni-${ws}`}
-            title={label}
-            description="Stampate sulla scheda progetto di questa linea di lavoro."
-          >
-            <div className="space-y-3">
-              <Label htmlFor={`cond-${ws}`} className="sr-only">
-                Condizioni {label}
-              </Label>
-              <Textarea
-                id={`cond-${ws}`}
-                ref={refs[ws]}
-                value={form[ws]}
-                aria-invalid={!!errors[ws]}
-                onChange={(e) => set(ws, e.target.value)}
-                className="max-h-[60svh] min-h-64 overflow-y-auto leading-relaxed"
-                spellCheck
-              />
-              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span data-testid="char-count" className={cn("text-muted-foreground tabular-nums", len > CONDITIONS_MAX && "text-destructive")}>
-                  {nf.format(len)} / {nf.format(CONDITIONS_MAX)} caratteri
-                </span>
-                {form[ws] !== saved[ws] && <span className="text-brand">Modificato</span>}
-              </div>
-              {errors[ws] && !placeholderError(form[ws], CONDITION_KEYS) && <FieldError>{errors[ws]}</FieldError>}
-              <PlaceholderWarning text={form[ws]} allowed={CONDITION_KEYS} />
-              <PlaceholderChips
-                vars={CONDITION_VARS}
-                onInsert={(k) => insertPlaceholder(refs[ws].current, form[ws], k, (v) => set(ws, v))}
-              />
-              <div className="flex flex-wrap gap-2 pt-1">
-                <Button type="button" variant="outline" className="h-11 md:h-8" onClick={() => preview(ws)}>
-                  <FileText aria-hidden />
-                  Anteprima PDF
+      <SettingsCard id="condizioni" title="Condizioni di servizio" description="Un unico testo, valido per tutti i progetti, qualunque categoria abbiano: è stampato sulla scheda e mostrato alla firma. Le firme già raccolte restano invariate.">
+        <div className="space-y-3">
+          <Label htmlFor="cond-text" className="sr-only">
+            Condizioni di servizio
+          </Label>
+          <Textarea
+            id="cond-text"
+            ref={ref}
+            value={form.text}
+            aria-invalid={!!error}
+            onChange={(e) => set(e.target.value)}
+            className="max-h-[60svh] min-h-64 overflow-y-auto leading-relaxed"
+            spellCheck
+          />
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+            <span data-testid="char-count" className={cn("text-muted-foreground tabular-nums", len > CONDITIONS_MAX && "text-destructive")}>
+              {nf.format(len)} / {nf.format(CONDITIONS_MAX)} caratteri
+            </span>
+            {dirty && <span className="text-brand">Modificato</span>}
+          </div>
+          {error && !placeholderError(form.text, CONDITION_KEYS) && <FieldError>{error}</FieldError>}
+          <PlaceholderWarning text={form.text} allowed={CONDITION_KEYS} />
+          <PlaceholderChips vars={CONDITION_VARS} onInsert={(k) => insertPlaceholder(ref.current, form.text, k, set)} />
+          <div className="flex flex-wrap gap-2 pt-1">
+            <Button type="button" variant="outline" className="h-11 md:h-8" onClick={preview}>
+              <FileText aria-hidden />
+              Anteprima PDF
+            </Button>
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button type="button" variant="ghost" className="h-11 md:h-8" disabled={form.text === defaults.text}>
+                  <RotateCcw aria-hidden />
+                  Ripristina bozza predefinita
                 </Button>
-                <AlertDialog>
-                  <AlertDialogTrigger asChild>
-                    <Button type="button" variant="ghost" className="h-11 md:h-8" disabled={form[ws] === defaults[ws]}>
-                      <RotateCcw aria-hidden />
-                      Ripristina bozza predefinita
-                    </Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>Ripristinare la bozza predefinita?</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        Il testo {label} torna alla bozza iniziale (da far verificare a un legale). Diventa definitivo solo quando premi
-                        «Salva».
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel className="h-11 md:h-8">Annulla</AlertDialogCancel>
-                      <AlertDialogAction className="h-11 md:h-8" onClick={() => set(ws, defaults[ws])}>
-                        Ripristina
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
-              </div>
-            </div>
-          </SettingsCard>
-        );
-      })}
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Ripristinare la bozza predefinita?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Il testo torna alla bozza iniziale (da far verificare a un legale). Diventa definitivo solo quando premi «Salva».
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel className="h-11 md:h-8">Annulla</AlertDialogCancel>
+                  <AlertDialogAction className="h-11 md:h-8" onClick={() => set(defaults.text)}>
+                    Ripristina
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        </div>
+      </SettingsCard>
 
       {/* POST (not a URL): the text can be long and must not end up in logs or history */}
       <form
@@ -170,13 +146,16 @@ export function ConditionsEditor({ initial, defaults }: { initial: ConditionsVal
         target="_blank"
         hidden
       >
-        <input type="hidden" name="workspace" value={previewWs} readOnly />
-        <input type="hidden" name="text" value={form[previewWs]} readOnly />
+        <input type="hidden" name="text" value={form.text} readOnly />
       </form>
 
-      <SaveBar dirty={dirty} pending={pending} onSave={onSave} onReset={() => {
+      <SaveBar
+        dirty={dirty}
+        pending={pending}
+        onSave={onSave}
+        onReset={() => {
           setForm(saved);
-          setErrors({});
+          setError(undefined);
         }}
       />
     </div>

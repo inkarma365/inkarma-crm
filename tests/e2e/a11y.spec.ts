@@ -49,10 +49,10 @@ test("operator screens: Oggi, web list, new project, project page, calendar", as
   const job = await createJobViaIntake(page);
   await page.goto("/");
   await check(page, "Oggi (with a project)");
-  await page.goto("/w/web");
+  await page.goto("/progetti");
   await expect(page.getByRole("link", { name: new RegExp(job.code) }).first()).toBeVisible();
   await check(page, "web list");
-  await page.goto("/w/web/nuova");
+  await page.goto("/progetti/nuovo");
   await check(page, "new project");
   await page.goto(job.url);
   await expect(page.getByRole("heading", { level: 1, name: job.title })).toBeVisible();

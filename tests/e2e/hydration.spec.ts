@@ -43,7 +43,7 @@ test("full page loads render Home, new project and the project page once, with n
   await loadFully(page, "/");
   await expectRenderedOnce(page, "Home", "h1");
 
-  await loadFully(page, "/w/web/nuova");
+  await loadFully(page, "/progetti/nuovo");
   await expect(page.getByRole("button", { name: "Crea progetto", exact: true })).toBeEnabled({ timeout: 30_000 });
   await expectRenderedOnce(page, "new project", "[cmdk-input]");
 

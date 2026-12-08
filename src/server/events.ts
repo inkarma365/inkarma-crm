@@ -2,13 +2,14 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, asc, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "@/lib/zod-it";
 import type { Db } from "@/db/client";
-import { customer, event, eventAssignee, job, user } from "@/db/schema";
-import type { Workspace } from "@/domain/catalog";
-import { EVENT_KINDS, eventWhenLabel, type EventKind } from "@/domain/calendar";
+import { customer, event, eventAssignee, job, jobCategory, user } from "@/db/schema";
+import type { CategoryRef } from "@/domain/categories";
+import { EVENT_KINDS, eventWhenLabel, KIND_DURATION, type EventKind } from "@/domain/calendar";
 import { buildIcs } from "@/domain/ics";
-import { addDaysKey, isDateKey, isTime, romeDateKey, romeToUtc } from "@/domain/rome-time";
+import { addDaysKey, isDateKey, isTime, romeDateKey, romeTime, romeToUtc } from "@/domain/rome-time";
 import { isTerminal } from "@/domain/status";
 import type { Deps } from "@/server/deps";
+import { loadJobCatalogs } from "@/server/categories";
 import { UserError } from "@/server/errors";
 import { JOB_CLOSED } from "@/server/job-edit";
 import { fireNotify } from "@/server/jobs";
@@ -23,8 +24,8 @@ export type CalendarEvent = {
   /** Exclusive end; for all-day events the Rome midnight after the last day. */
   endsAt: Date | null;
   allDay: boolean;
-  /** null = both work lines. */
-  workspace: Workspace | null;
+  /** Categories of the linked project (empty without one): the calendar colours and filters by them. */
+  categories: CategoryRef[];
   /** `customer`: display name for the CRM views (never put in the ICS feed). */
   job: { id: string; code: string; customer: string } | null;
   assignees: { id: string; name: string }[];
@@ -53,7 +54,6 @@ export const eventInput = z
       .refine((d) => isDateKey(d) && d >= "2000-01-01" && d <= "2099-12-31", "Data non valida"),
     startTime: timeField.optional(),
     endTime: timeField.optional(),
-    workspace: z.enum(["web", "mkt"], { error: "Linea di lavoro non valida" }).nullable(),
     jobId: z.string().min(1).max(100).nullable(),
     assigneeIds: z
       .array(z.string().min(1).max(100), { error: "Scegli almeno una persona" })
@@ -69,6 +69,32 @@ export const eventInput = z
     }
   });
 export type EventInput = z.input<typeof eventInput>;
+
+/** The dialog input that would recreate `e` (Rome wall time); used to edit an event from code (Google sync). */
+export function eventToInput(e: CalendarEvent): EventInput {
+  const date = romeDateKey(e.startsAt);
+  const base = {
+    title: e.title,
+    kind: e.kind,
+    date,
+    jobId: e.job?.id ?? null,
+    assigneeIds: e.assignees.map((a) => a.id),
+  };
+  if (e.allDay) return { ...base, allDay: true };
+  const d = KIND_DURATION[e.kind];
+  const end = e.endsAt && e.endsAt > e.startsAt ? e.endsAt : new Date(e.startsAt.getTime() + (typeof d === "number" ? d : 30) * 60_000);
+  return { ...base, allDay: false, startTime: romeTime(e.startsAt), endTime: romeTime(end) };
+}
+
+/** Tells the Google Calendar sync which users' appointments changed (after commit; never throws). */
+function calendarChanged(deps: Deps, userIds: string[]) {
+  if (!deps.calendarChanged || userIds.length === 0) return;
+  try {
+    deps.calendarChanged([...new Set(userIds)]);
+  } catch (e) {
+    console.error("[google-calendar] kick failed", e instanceof Error ? e.message : e);
+  }
+}
 
 /** A transaction exposes the same query API as Db (sync driver). */
 function asDb(tx: unknown): Db {
@@ -89,10 +115,10 @@ function assertAssignees(tx: Db, ids: string[]) {
   if (ok.length !== ids.length) throw new UserError("Persona non trovata o disattivata");
 }
 
-function jobOf(tx: Db, jobId: string): { workspace: Workspace; closed: boolean } {
-  const j = tx.select({ workspace: job.workspace, status: job.status }).from(job).where(eq(job.id, jobId)).get();
+function jobOf(tx: Db, jobId: string): { closed: boolean } {
+  const j = tx.select({ status: job.status }).from(job).where(eq(job.id, jobId)).get();
   if (!j) throw new UserError("Progetto non trovato");
-  return { workspace: j.workspace, closed: isTerminal(j.status) };
+  return { closed: isTerminal(j.status) };
 }
 
 const baseSelect = (db: Db) =>
@@ -121,6 +147,7 @@ function hydrate(db: Db, rows: BaseRow[]): CalendarEvent[] {
         .orderBy(asc(user.name))
         .all()
     : [];
+  const catalogs = loadJobCatalogs(db, rows.flatMap((r) => (r.event.jobId ? [r.event.jobId] : [])));
   return rows.map(({ event: e, jobCode, custKind, custName, custCompany }) => ({
     id: e.id,
     title: e.title,
@@ -128,7 +155,7 @@ function hydrate(db: Db, rows: BaseRow[]): CalendarEvent[] {
     startsAt: e.startsAt,
     endsAt: e.endsAt,
     allDay: e.allDay,
-    workspace: e.workspace,
+    categories: (e.jobId && catalogs.get(e.jobId)?.categories) || [],
     job:
       e.jobId && jobCode
         ? { id: e.jobId, code: jobCode, customer: (custKind === "azienda" && custCompany) || custName || "" }
@@ -158,20 +185,18 @@ export function createEvent(db: Db, raw: EventInput, byUserId: string, deps: Dep
   const id = crypto.randomUUID();
   db.transaction((txn) => {
     const tx = asDb(txn);
-    let workspace = v.workspace;
     if (v.jobId) {
-      const j = jobOf(tx, v.jobId);
       // closed jobs are frozen (Task 12b): no new appointments
-      if (j.closed) throw new UserError(JOB_CLOSED);
-      workspace = j.workspace;
+      if (jobOf(tx, v.jobId).closed) throw new UserError(JOB_CLOSED);
     }
     assertAssignees(tx, assigneeIds);
     tx.insert(event)
-      .values({ id, title: v.title, kind: v.kind, ...instants(v), allDay: v.allDay, workspace, jobId: v.jobId, createdById: byUserId })
+      .values({ id, title: v.title, kind: v.kind, ...instants(v), allDay: v.allDay, jobId: v.jobId, createdById: byUserId })
       .run();
     tx.insert(eventAssignee).values(assigneeIds.map((userId) => ({ eventId: id, userId }))).run();
   });
   const created = getEvent(db, id)!;
+  calendarChanged(deps, assigneeIds);
   fireNotify(deps, {
     userIds: assigneeIds.filter((u) => u !== byUserId),
     title: `Nuovo appuntamento · ${created.title}`,
@@ -182,7 +207,7 @@ export function createEvent(db: Db, raw: EventInput, byUserId: string, deps: Dep
 }
 
 /**
- * Updates an event. The job link never changes (a job event keeps the job's workspace). On a
+ * Updates an event. The job link never changes (a job event keeps the job's categories). On a
  * closed job only title and people may change (moving it: JOB_CLOSED). Notifies,
  * never the editor: newly assigned people ("Nuovo appuntamento"), and on a time change the people
  * who were already assigned ("Appuntamento spostato").
@@ -202,7 +227,6 @@ export function updateEvent(db: Db, id: string, raw: EventInput, byUserId: strin
       .map((r) => r.userId);
     const added = assigneeIds.filter((u) => !prevIds.includes(u));
     if (added.length) assertAssignees(tx, added);
-    let workspace = v.workspace;
     const when = instants(v);
     if (prev.jobId) {
       const j = jobOf(tx, prev.jobId);
@@ -211,10 +235,9 @@ export function updateEvent(db: Db, id: string, raw: EventInput, byUserId: strin
         prev.startsAt.getTime() !== when.startsAt.getTime() ||
         (prev.endsAt?.getTime() ?? null) !== when.endsAt.getTime();
       if (j.closed && moves) throw new UserError(JOB_CLOSED);
-      workspace = j.workspace;
     }
     tx.update(event)
-      .set({ title: v.title, kind: v.kind, ...when, allDay: v.allDay, workspace })
+      .set({ title: v.title, kind: v.kind, ...when, allDay: v.allDay })
       .where(eq(event.id, id))
       .run();
     tx.delete(eventAssignee).where(eq(eventAssignee.eventId, id)).run();
@@ -222,6 +245,7 @@ export function updateEvent(db: Db, id: string, raw: EventInput, byUserId: strin
     return { before: prev, oldIds: prevIds };
   });
   const updated = getEvent(db, id)!;
+  calendarChanged(deps, [...oldIds, ...assigneeIds]);
   const added = assigneeIds.filter((u) => !oldIds.includes(u) && u !== byUserId);
   fireNotify(deps, {
     userIds: added,
@@ -256,6 +280,7 @@ export function deleteEvent(db: Db, id: string, byUserId: string, deps: Deps): {
     tx.delete(eventAssignee).where(eq(eventAssignee.eventId, id)).run();
     tx.delete(event).where(eq(event.id, id)).run();
   });
+  calendarChanged(deps, prev.assignees.map((a) => a.id));
   fireNotify(deps, {
     userIds: prev.assignees.map((a) => a.id).filter((u) => u !== byUserId),
     title: `Appuntamento annullato · ${prev.title}`,
@@ -266,19 +291,26 @@ export function deleteEvent(db: Db, id: string, byUserId: string, deps: Deps): {
 }
 
 /**
- * Events overlapping [from, to), ordered by start. Without filters: every workspace, including
- * events without one. `workspace`: that workspace plus events without one (they belong to both).
- * `userId`: only events assigned to that user.
+ * Events overlapping [from, to), ordered by start. Without filters: every event. `categoryIds`: the
+ * events of a project that has at least one of those categories, plus the events without a project
+ * (they are always shown). `userId`: only events assigned to that user.
  */
 export function listEvents(
   db: Db,
-  f: { from: Date; to: Date; workspace?: Workspace; userId?: string },
+  f: { from: Date; to: Date; categoryIds?: string[]; userId?: string },
 ): CalendarEvent[] {
   const conds = [
     lt(event.startsAt, f.to),
     or(gt(event.endsAt, f.from), and(isNull(event.endsAt), gte(event.startsAt, f.from))),
   ];
-  if (f.workspace) conds.push(or(isNull(event.workspace), eq(event.workspace, f.workspace)));
+  if (f.categoryIds?.length) {
+    conds.push(
+      or(
+        isNull(event.jobId),
+        inArray(event.jobId, db.select({ id: jobCategory.jobId }).from(jobCategory).where(inArray(jobCategory.categoryId, f.categoryIds))),
+      )!,
+    );
+  }
   if (f.userId) {
     conds.push(
       sql`exists (select 1 from ${eventAssignee} where ${eventAssignee.eventId} = ${event.id} and ${eventAssignee.userId} = ${f.userId})`,

@@ -23,6 +23,8 @@ export const metadata: Metadata = {
     apple: [{ url: "/icons/apple-touch-180.png", sizes: "180x180" }],
   },
   formatDetection: { telephone: false },
+  // the whole domain is a private application: never indexed (also robots.txt and X-Robots-Tag)
+  robots: { index: false, follow: false, nocache: true, googleBot: { index: false, follow: false } },
 };
 
 export const viewport: Viewport = {

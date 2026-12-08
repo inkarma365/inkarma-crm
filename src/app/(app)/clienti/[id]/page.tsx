@@ -10,6 +10,7 @@ import { CustomerDomainsCard } from "@/components/customer/domains-card";
 import { CustomerEditDialog } from "@/components/customer/customer-edit-dialog";
 import { CustomerRemindersCard } from "@/components/customer/reminders-card";
 import { CustomerServicesCard } from "@/components/customer/services-card";
+import { CustomerTicketsCard } from "@/components/customer/tickets-card";
 import { JobsTable } from "@/components/job/jobs-table";
 import { Card, CardContent } from "@/components/ui/card";
 import { getDb } from "@/db/client";
@@ -102,11 +103,12 @@ export default async function ClientePage({ params }: { params: Promise<{ id: st
       <CustomerServicesCard customerId={c.id} />
       <CustomerRemindersCard customerId={c.id} />
       <CustomerDocumentsCard customerId={c.id} />
+      <CustomerTicketsCard customerId={c.id} />
 
       <h2 className="mb-3 font-semibold">
         Progetti <span className="font-normal text-muted-foreground">· {jobs.length}{open > 0 && ` (${open} ${open === 1 ? "aperto" : "aperti"})`}</span>
       </h2>
-      <JobsTable rows={jobs} staleDays={staleDays} showWorkspace showCustomer={false} empty="Nessun progetto per questo cliente." />
+      <JobsTable rows={jobs} staleDays={staleDays} showCustomer={false} empty="Nessun progetto per questo cliente." />
     </>
   );
 }

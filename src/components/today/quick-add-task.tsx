@@ -4,14 +4,13 @@ import { Loader2, Plus, Search, X } from "lucide-react";
 import { useEffect, useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { addTaskAction } from "@/app/(app)/todo/actions";
-import { WS_DOT } from "@/components/shell/nav-items";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { Workspace } from "@/domain/catalog";
+import { categoryColorClass, type CategoryRef } from "@/domain/categories";
 import { addDaysKey, romeDateKey } from "@/domain/rome-time";
 import { isTerminal } from "@/domain/status";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -146,7 +145,7 @@ export function AssigneeSelect({
   );
 }
 
-type PickedJob = { id: string; code: string; workspace: Workspace };
+type PickedJob = { id: string; code: string; categories: CategoryRef[] };
 
 /** Optional job: search on /api/search (open jobs only), then a removable chip. */
 function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onChange: (j: PickedJob | null) => void; disabled?: boolean }) {
@@ -178,7 +177,7 @@ function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onC
       <div className="grid gap-2">
         <span className="text-sm leading-none font-medium">Progetto</span>
         <div data-testid="task-job" className="flex min-h-11 items-center gap-2 rounded-lg border bg-muted/40 pr-1 pl-3 md:min-h-9">
-          <span className={cn("size-2 shrink-0 rounded-full", WS_DOT[value.workspace])} aria-hidden />
+          <span className={cn("size-2 shrink-0 rounded-full", categoryColorClass(value.categories[0]?.color).dot)} aria-hidden />
           <span className="flex-1 font-mono text-sm font-medium">{value.code}</span>
           <Button
             type="button"
@@ -228,12 +227,12 @@ function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onC
                   <button
                     type="button"
                     onClick={() => {
-                      onChange({ id: j.id, code: j.code, workspace: j.workspace });
+                      onChange({ id: j.id, code: j.code, categories: j.categories });
                       setQ("");
                     }}
                     className="flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
                   >
-                    <span className={cn("size-2 shrink-0 rounded-full", WS_DOT[j.workspace])} aria-hidden />
+                    <span className={cn("size-2 shrink-0 rounded-full", categoryColorClass(j.categories[0]?.color).dot)} aria-hidden />
                     <span className="font-mono font-medium">{j.code}</span>
                     <span className="min-w-0 flex-1 truncate text-muted-foreground">
                       {j.title} · {j.customer}

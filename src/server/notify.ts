@@ -2,7 +2,7 @@ import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { pushSubscription, user } from "@/db/schema";
 import type { Mailer, NotifyPayload } from "./deps";
-import { brandFromSettings } from "./email/brand";
+import { brandWithLogo } from "./email/brand";
 import { teamNotificationEmail } from "./email/content";
 import { sendTeamEmail } from "./email/send";
 import type { PushMessage, SendPush } from "./push";
@@ -50,7 +50,8 @@ export async function pushToUser(db: Db, userId: string, message: PushMessage, s
 
 /**
  * Team notification: for each addressed *active* user (not banned) a push to every subscription
- * when `notifyPush`, and one email when `notifyEmail` (subject = title, body + absolute link).
+ * when `notifyPush`, and one email when `notifyEmail` (subject = title, body + absolute link);
+ * `p.channels` can switch either channel off (default: both).
  * Never throws: every failure goes to the log (callers fire and forget it, see `fireNotify`).
  */
 export async function notify(db: Db, p: NotifyPayload, deps: NotifyDeps): Promise<void> {
@@ -78,16 +79,16 @@ export async function notify(db: Db, p: NotifyPayload, deps: NotifyDeps): Promis
     );
     await Promise.all(
       users.map(async (u) => {
-        if (u.notifyPush) {
+        if (u.notifyPush && p.channels?.push !== false) {
           try {
             await pushToUser(db, u.id, message, deps.sendPush);
           } catch (e) {
             console.error(`[notify] push a ${u.id} non riuscite`, e);
           }
         }
-        if (u.notifyEmail) {
+        if (u.notifyEmail && p.channels?.email !== false) {
           try {
-            await sendTeamEmail(deps, { to: u.email, ...mail, brand: brandFromSettings(getSettings(db)) });
+            await sendTeamEmail(deps, { to: u.email, ...mail, brand: brandWithLogo(db, getSettings(db)) });
           } catch (e) {
             console.error(`[notify] email a ${u.id} non inviata: ${(e as Error).message}`);
           }

@@ -26,15 +26,15 @@ function setup() {
   ] as const) {
     db.insert(user).values({ id, name, email: `${id}@x.it`, role: "user", banned }).run();
   }
-  // one rule: every web project to Anna, emergencies also to Bruno
-  db.insert(assignmentRule).values({ id: "r1", workspace: "web", userIds: ["u1"], position: 0, enabled: true }).run();
-  db.insert(assignmentRule).values({ id: "r2", workspace: "web", urgency: "emergenza", userIds: ["u2"], position: 1, enabled: true }).run();
+  // one rule: every Siti web project to Anna, emergencies also to Bruno
+  db.insert(assignmentRule).values({ id: "r1", categoryId: "siti_web", userIds: ["u1"], position: 0, enabled: true }).run();
+  db.insert(assignmentRule).values({ id: "r2", categoryId: "siti_web", urgency: "emergenza", userIds: ["u2"], position: 1, enabled: true }).run();
   const c = createCustomer(db, { name: "Mario Rossi", phone: "333 1234567", email: "mario@example.com" });
   const { deps } = testDeps();
   const mk = (ws: "web" | "mkt", title: string, customerId = c.id) =>
     createJob(
       db,
-      intakeInput.parse(projectInput(customerId, { workspace: ws, title, projectType: ws === "web" ? "sito_vetrina" : "seo" })),
+      intakeInput.parse(projectInput(customerId, { categoryIds: [ws === "web" ? "siti_web" : "marketing"], title, serviceIds: [ws === "web" ? "sito_vetrina" : "seo"] })),
       "u1",
       deps,
     ).job;
@@ -99,9 +99,9 @@ describe("updateCustomer (I3)", () => {
 
 describe("describeJobChanges", () => {
   const prev = {
-    workspace: "web" as const,
     title: "Sito vetrina",
-    category: "sito_vetrina",
+    categoryIds: ["siti_web"],
+    serviceIds: ["sito_vetrina"],
     urgency: "standard",
     description: "a",
     deadline: null,
@@ -111,9 +111,9 @@ describe("describeJobChanges", () => {
   it("labels enum changes with arrows and lists edited texts", () => {
     expect(describeJobChanges(prev, { ...prev, urgency: "emergenza" })).toEqual(["Urgenza: Normale → Urgente"]);
     expect(describeJobChanges(prev, { ...prev, urgency: "priorita" })).toEqual(["Urgenza: Normale → Alta"]);
-    expect(describeJobChanges(prev, { ...prev, title: "Nuovo sito", category: "ecommerce", description: "b", deadline: "2026-12-24" })).toEqual([
+    expect(describeJobChanges(prev, { ...prev, title: "Nuovo sito", serviceIds: ["ecommerce"], description: "b", deadline: "2026-12-24" })).toEqual([
       "Titolo: Sito vetrina → Nuovo sito",
-      "Tipo: Sito vetrina → E-commerce",
+      "Servizi: sito_vetrina → ecommerce",
       "Consegna prevista: — → 24/12/2026",
       "Aggiornati: brief",
     ]);
@@ -125,6 +125,14 @@ describe("describeJobChanges", () => {
     ]);
     expect(describeJobChanges({ ...prev, deadline: "2026-12-24" }, { ...prev, deadline: null })).toEqual(["Consegna prevista: 24/12/2026 → —"]);
     expect(describeJobChanges(prev, { ...prev })).toEqual([]);
+  });
+  it("describes categories and services with labels; order does not matter", () => {
+    const labels = { category: (id: string) => ({ siti_web: "Siti web", marketing: "Marketing" })[id] ?? id, service: (id: string) => ({ seo: "SEO", sito_vetrina: "Sito vetrina" })[id] ?? id };
+    expect(describeJobChanges(prev, { ...prev, categoryIds: ["marketing", "siti_web"] }, undefined, undefined, labels)).toEqual([
+      "Categorie: Siti web → Marketing, Siti web",
+    ]);
+    expect(describeJobChanges(prev, { ...prev, serviceIds: [] }, undefined, undefined, labels)).toEqual(["Servizi: Sito vetrina → —"]);
+    expect(describeJobChanges({ ...prev, categoryIds: ["siti_web", "marketing"] }, { ...prev, categoryIds: ["marketing", "siti_web"] })).toEqual([]);
   });
 });
 
@@ -164,45 +172,45 @@ describe("editJob (I4)", () => {
     expect(notes(s)).toEqual([]);
   });
 
-  it("edits title, type, brief, deadline and domain with one note; legacy fields are refused", () => {
+  it("edits title, services, brief, deadline and domain with one note; legacy fields are refused", () => {
     const s = setup();
     const d = createDomain(s.db, { customerId: s.customer.id, name: "rossi.it" }, "u1");
     editJob(
       s.db,
       s.job.id,
-      { title: "Nuovo sito", category: "ecommerce", description: "Catalogo e pagamenti", deadline: "2027-01-31", domainId: d.id },
+      { title: "Nuovo sito", serviceIds: ["ecommerce"], description: "Catalogo e pagamenti", deadline: "2027-01-31", domainId: d.id },
       { byUserId: "u1", expectedUpdatedAt: T0 },
       at(T0 + 1).deps,
     );
-    expect(getJob(s)).toMatchObject({ title: "Nuovo sito", category: "ecommerce", description: "Catalogo e pagamenti", deadline: "2027-01-31", domainId: d.id });
+    expect(getJob(s)).toMatchObject({ title: "Nuovo sito", description: "Catalogo e pagamenti", deadline: "2027-01-31", domainId: d.id });
     expect(notes(s)).toEqual([
-      "Titolo: Sito vetrina → Nuovo sito\nTipo: Sito vetrina → E-commerce\nConsegna prevista: — → 31/01/2027\nDominio: — → rossi.it\nAggiornati: brief",
+      "Titolo: Sito vetrina → Nuovo sito\nServizi: Sito vetrina → E-commerce\nConsegna prevista: — → 31/01/2027\nDominio: — → rossi.it\nAggiornati: brief",
     ]);
     const seen = getJob(s).updatedAt.getTime();
     expect(() => editJob(s.db, s.job.id, { priorityData: "x" } as never, { byUserId: "u1", expectedUpdatedAt: seen }, at(T0 + 2).deps)).toThrow();
     expect(() => editJob(s.db, s.job.id, { secret: "x" } as never, { byUserId: "u1", expectedUpdatedAt: seen }, at(T0 + 3).deps)).toThrow();
   });
 
-  it("a domain of another customer, a bad type and a bad deadline are refused with Italian messages", () => {
+  it("a domain of another customer, a bad service and a bad deadline are refused with Italian messages", () => {
     const s = setup();
     const stranger = createCustomer(s.db, { name: "Luca Bianchi", phone: "333 7654321" });
     const foreign = createDomain(s.db, { customerId: stranger.id, name: "bianchi.it" }, "u1");
     const upd = () => getJob(s).updatedAt.getTime();
     const edit = (patch: object, n: number) => () => editJob(s.db, s.job.id, patch, { byUserId: "u1", expectedUpdatedAt: upd() }, at(T0 + n).deps);
     expect(edit({ domainId: foreign.id }, 1)).toThrow("Il dominio non appartiene a questo cliente");
-    expect(edit({ category: "seo" }, 2)).toThrow("Scegli il tipo di progetto");
+    expect(edit({ serviceIds: ["seo"] }, 2)).toThrow("Il servizio non appartiene alle categorie scelte");
     expect(edit({ deadline: "31/01/2027" }, 3)).toThrow("Data di consegna non valida");
     expect(notes(s)).toEqual([]);
   });
 
-  it("linked project: same customer, any work line; the candidates list the customer's other projects", () => {
+  it("linked project: same customer, any category; the candidates list the customer's other projects", () => {
     const s = setup();
     const mkt = s.mk("mkt", "Campagna SEO");
     const otherWeb = s.mk("web", "Landing estate");
     const stranger = createCustomer(s.db, { name: "Luca Bianchi", phone: "333 7654321" });
     const foreign = s.mk("mkt", "Logo Bianchi", stranger.id);
     expect(linkCandidates(s.db, s.job.id).map((c) => c.id)).toEqual([mkt.id, otherWeb.id]);
-    expect(linkCandidates(s.db, s.job.id)[0]).toMatchObject({ code: mkt.code, title: "Campagna SEO", workspace: "mkt" });
+    expect(linkCandidates(s.db, s.job.id)[0]).toMatchObject({ code: mkt.code, title: "Campagna SEO", categories: [{ id: "marketing", label: "Marketing", color: "viola" }] });
     const upd = () => getJob(s).updatedAt.getTime();
     expect(() => editJob(s.db, s.job.id, { linkedJobId: foreign.id }, { byUserId: "u1", expectedUpdatedAt: upd() }, at(T0 + 1).deps)).toThrow(LINK_INVALID);
     expect(() => editJob(s.db, s.job.id, { linkedJobId: s.job.id }, { byUserId: "u1", expectedUpdatedAt: upd() }, at(T0 + 2).deps)).toThrow(UserError);

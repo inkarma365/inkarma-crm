@@ -18,9 +18,9 @@ import { romeDateKey } from "@/domain/rome-time";
 import { z } from "@/lib/zod-it";
 import { publicBaseUrl, requirePublicBaseUrl, type Deps } from "@/server/deps";
 import { UserError } from "@/server/errors";
-import { brandFromSettings, type Brand } from "@/server/email/brand";
+import { brandFromSettings, brandWithLogo, type Brand } from "@/server/email/brand";
 import { shareEmail, type ShareEmailParts } from "@/server/email/content";
-import { composeEmail, type ComposedEmail } from "@/server/email/send";
+import { composeEmail, logoAttachments, type ComposedEmail } from "@/server/email/send";
 import { SMTP_MISSING } from "@/server/mailer";
 import { isPublicToken } from "@/server/public-job";
 import { getSecretsKey } from "@/server/secrets";
@@ -219,7 +219,8 @@ async function deliverToRecipient(
       hasPassword: !!share.passwordHash,
       url: shareUrl(token, deps.baseUrl),
     });
-    await deps.mailer.send({ to: recipient.email, subject, text, html });
+    const attachments = logoAttachments(mail.brand);
+    await deps.mailer.send({ to: recipient.email, subject, text, html, ...(attachments.length ? { attachments } : {}) });
     db.update(fileShareRecipient)
       .set({ emailStatus: "inviata", emailError: null, sentAt: deps.now() })
       .where(eq(fileShareRecipient.id, recipient.id))
@@ -343,7 +344,7 @@ export async function createShare(
     const mail = {
       sender: senderNameOf(db, byUserId, company),
       company,
-      brand: brandFromSettings(settings),
+      brand: brandWithLogo(db, settings),
       summary: await summarizeFiles(driver, paths),
     };
     for (const r of rows) {
@@ -582,7 +583,7 @@ async function mailContext(db: Db, share: FileShare) {
   } catch {
     summary = { files: share.paths.slice(0, EMAIL_FILE_LINES).map((p) => ({ name: baseName(p), size: null })), count: share.paths.length, totalBytes: 0, truncated: false };
   }
-  return { sender: senderNameOf(db, share.createdById, company), company, brand: brandFromSettings(settings), summary };
+  return { sender: senderNameOf(db, share.createdById, company), company, brand: brandWithLogo(db, settings), summary };
 }
 
 // ---------------------------------------------------------------------------------------------

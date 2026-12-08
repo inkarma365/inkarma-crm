@@ -37,7 +37,7 @@ test("healthz public", async ({ request }) => {
 });
 
 test("protected non-root path redirects to login with a return path", async ({ page }) => {
-  for (const p of ["/clienti", "/progetti/123", "/impostazioni", "/w/web?stato=online"]) {
+  for (const p of ["/clienti", "/progetti/123", "/impostazioni", "/progetti?stato=online"]) {
     await page.goto(p);
     await expect(page).toHaveURL(`/login?next=${encodeURIComponent(p)}`);
   }

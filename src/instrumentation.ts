@@ -18,5 +18,15 @@ export async function register() {
       const { startMonitorWorker } = await import("./server/monitor-worker");
       startMonitorWorker(getDb, getDeps);
     }
+    // mail sync, IDLE, AI triage and scheduled sends (`MAIL_SYNC=off` starts none)
+    if (process.env.MAIL_SYNC !== "off" && process.env.NEXT_PHASE !== "phase-production-build") {
+      const { startMailWorker } = await import("./server/mail/sync-worker");
+      startMailWorker(getDb);
+    }
+    // Assistenza: email intake, reply reconciliation, ticket AI, SLA and cleanups (`TICKET_WORKER=off` starts none)
+    if (process.env.TICKET_WORKER !== "off" && process.env.NEXT_PHASE !== "phase-production-build") {
+      const { startTicketWorker } = await import("./server/tickets/worker");
+      startTicketWorker(getDb);
+    }
   }
 }

@@ -1,5 +1,7 @@
 import { Globe, Mail, MapPin, Phone } from "lucide-react";
 import type { ReactNode } from "react";
+import { getDb } from "@/db/client";
+import { getBrandLogo, logoUrl as brandLogoUrl } from "@/server/brand-logo";
 import type { PublicJob } from "@/server/public-job";
 
 type Company = PublicJob["company"];
@@ -12,16 +14,27 @@ export function PublicShell({ children }: { children: ReactNode }) {
   return <div className="flex min-h-svh flex-col bg-muted/50 dark:bg-background">{children}</div>;
 }
 
-export function PublicHeader({ company }: { company: Pick<Company, "name" | "phone"> }) {
+/**
+ * With the uploaded logo the header shows it (the name stays as the `alt`); without, the icon and
+ * the name. `logoUrl`: `undefined` looks the logo up, `null` forces the text version.
+ */
+export function PublicHeader({ company, logoUrl }: { company: Pick<Company, "name" | "phone">; logoUrl?: string | null }) {
+  const logo = logoUrl === undefined ? getBrandLogo(getDb()) : null;
+  const src = logoUrl ?? (logo ? brandLogoUrl("", logo) : null);
   return (
     <header className="border-b bg-background pt-[env(safe-area-inset-top)]">
       <div className="mx-auto flex h-14 w-full max-w-2xl items-center justify-between gap-3 px-4">
-        <p className="flex items-center gap-2.5 font-semibold tracking-tight">
-          <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <Globe className="size-4" aria-hidden />
-          </span>
-          {company.name}
-        </p>
+        {src ? (
+          // eslint-disable-next-line @next/next/no-img-element -- public logo, immutable URL, no optimizer
+          <img src={src} alt={company.name} className="h-8 w-auto max-w-[180px] object-contain" />
+        ) : (
+          <p className="flex items-center gap-2.5 font-semibold tracking-tight">
+            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <Globe className="size-4" aria-hidden />
+            </span>
+            {company.name}
+          </p>
+        )}
         {company.phone && (
           <a
             href={tel(company.phone)}
@@ -93,5 +106,22 @@ export function PublicFooter({ company }: { company: Pick<Company, "legalName" |
       </p>
       <p>Pagina riservata: chiunque abbia questo link può vederla, non lo inoltri.</p>
     </footer>
+  );
+}
+
+/** Transparency note of the quote pages: the open of the page is logged (data, IP, device) for 12 months. */
+export function PublicTrackingNote({ privacyUrl }: { privacyUrl: string }) {
+  return (
+    <p className="mx-auto w-full max-w-2xl px-4 pt-3 text-xs leading-relaxed text-muted-foreground" data-testid="tracking-note">
+      Per sapere che la proposta Le è arrivata registriamo quando apre questa pagina (data, indirizzo IP, tipo di dispositivo), per 12 mesi.
+      {privacyUrl && (
+        <>
+          {" "}
+          <a href={privacyUrl} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
+            Informativa privacy
+          </a>
+        </>
+      )}
+    </p>
   );
 }

@@ -4,11 +4,11 @@ import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { getDb } from "@/db/client";
 import { clientIp } from "@/lib/client-ip";
-import { formatEuro, formatWhen } from "@/lib/format";
+import { formatWhen } from "@/lib/format";
 import { getDeps } from "@/server/deps";
 import { userMessage } from "@/server/errors";
 import { isPublicToken } from "@/server/public-job";
-import { quoteAwaitingAnswer, respondToQuote } from "@/server/quote";
+import { customerQuoteAmount, quoteAwaitingAnswer, respondToQuote } from "@/server/quote";
 
 /** What the customer page shows after an answer (amounts and dates preformatted, Europe/Rome). */
 export type RespondState =
@@ -60,7 +60,7 @@ export async function respondToQuoteAction(_prev: RespondState, form: FormData):
     case "stale":
       return {
         kind: "stale",
-        amount: j?.quoteAmountCents == null ? "" : formatEuro(j.quoteAmountCents),
+        amount: j ? customerQuoteAmount(getDb(), j) : "",
         canRespond: !!j && quoteAwaitingAnswer(j),
       };
     case "closed":

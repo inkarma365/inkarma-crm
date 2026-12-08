@@ -10,7 +10,7 @@ function job(o: Partial<TodoJob> = {}): TodoJob {
     kind: "job",
     id: `j${seq}`,
     code: `WEB-2026-${String(seq).padStart(4, "0")}`,
-    workspace: "web",
+    categories: [{ id: "siti_web", label: "Siti web", color: "blu" }],
     status: "in_sviluppo",
     urgency: "standard",
     statusChangedAt: NOW,
@@ -149,7 +149,7 @@ describe("rankTodo", () => {
   });
 
   it("a task linked to an emergency job inherits +100", () => {
-    const t = task({ job: { id: "jx", code: "WEB-2026-0099", workspace: "web", urgency: "emergenza" }, dueDate: "2026-12-02" });
+    const t = task({ job: { id: "jx", code: "WEB-2026-0099", categories: [], urgency: "emergenza" }, dueDate: "2026-12-02" });
     const std = job({ dueDay: "2026-12-01", statusChangedAt: daysAgo(3) });
     const r = rankTodo([std, t], [], NOW);
     expect(ids(r.todo)).toEqual([t.id, std.id]);
@@ -166,7 +166,7 @@ describe("rankTodo", () => {
   });
 
   it("a task alerts only for its own due date, never for its job's emergency (one count per row)", () => {
-    const emgJob = { id: "jx", code: "WEB-2026-0099", workspace: "web" as const, urgency: "emergenza" as const };
+    const emgJob = { id: "jx", code: "WEB-2026-0099", categories: [] as never[], urgency: "emergenza" as const };
     const r = rankTodo(
       [
         job({ id: "jx", urgency: "emergenza" }),

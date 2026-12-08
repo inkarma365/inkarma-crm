@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, BellRing, Building2, FileText, MessageSquareText, Route, UsersRound, type LucideIcon } from "lucide-react";
+import { Activity, BellRing, Building2, FileText, LifeBuoy, Tags, Image as ImageIcon, Link2, Mail, MessageSquareText, ReceiptText, Route, UsersRound, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
@@ -8,11 +8,17 @@ import { cn } from "@/lib/utils";
 
 const SECTIONS: { href: string; label: string; icon: LucideIcon }[] = [
   { href: "/impostazioni", label: "Azienda", icon: Building2 },
+  { href: "/impostazioni/logo", label: "Logo", icon: ImageIcon },
+  { href: "/impostazioni/preventivi", label: "Preventivi", icon: ReceiptText },
   { href: "/impostazioni/utenti", label: "Utenti", icon: UsersRound },
+  { href: "/impostazioni/categorie", label: "Categorie", icon: Tags },
   { href: "/impostazioni/regole", label: "Regole", icon: Route },
   { href: "/impostazioni/condizioni", label: "Condizioni", icon: FileText },
   { href: "/impostazioni/messaggi", label: "Messaggi", icon: MessageSquareText },
+  { href: "/posta/impostazioni", label: "Posta", icon: Mail },
+  { href: "/impostazioni/assistenza", label: "Assistenza", icon: LifeBuoy },
   { href: "/impostazioni/rinnovi", label: "Rinnovi e avvisi", icon: BellRing },
+  { href: "/impostazioni/link", label: "Link", icon: Link2 },
   { href: "/impostazioni/stato-server", label: "Stato server", icon: Activity },
 ];
 

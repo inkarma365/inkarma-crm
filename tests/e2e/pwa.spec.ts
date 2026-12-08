@@ -38,8 +38,7 @@ test("manifest: standalone, 512 icon (also maskable), Italian shortcuts", async 
   expect(icons.some((i) => i.sizes === "512x512" && i.purpose === "maskable")).toBe(true);
   for (const icon of icons) expect((await request.get(icon.src)).ok(), icon.src).toBe(true);
   expect(m.shortcuts.map((s: { name: string; url: string }) => [s.name, s.url])).toEqual([
-    ["Nuovo progetto web", "/w/web/nuova"],
-    ["Nuovo progetto marketing", "/w/mkt/nuova"],
+    ["Nuovo progetto", "/progetti/nuovo"],
     ["Calendario", "/calendario"],
   ]);
 });

@@ -13,7 +13,7 @@ function ev(o: Partial<IcsEvent> = {}): IcsEvent {
     startsAt: new Date("2026-12-02T09:00:00Z"),
     endsAt: new Date("2026-12-02T09:30:00Z"),
     allDay: false,
-    workspace: "web",
+    categories: [{ label: "Siti web" }],
     job: { id: "j1", code: "WEB-2026-0001" },
     ...o,
   };
@@ -66,29 +66,31 @@ describe("buildIcs", () => {
 
   it("escapes commas, semicolons, backslashes and newlines in text", () => {
     const l = lines(ics([ev({ title: "Consegna, urgente; porta\\cavo\nseconda riga" })]));
-    expect(l).toContain("SUMMARY:[WEB] Consegna\\, urgente\\; porta\\\\cavo\\nseconda riga · WEB-2026-0001");
+    expect(l).toContain("SUMMARY:Consegna\\, urgente\\; porta\\\\cavo\\nseconda riga · WEB-2026-0001");
     expect(escapeIcsText("a,b;c\r\nd")).toBe("a\\,b\\;c\\nd");
   });
 
-  it("UID, SUMMARY prefix per workspace, URL to the job", () => {
+  it("UID, SUMMARY, categories, URL to the job", () => {
     const out = ics([
       ev(),
-      ev({ id: "e2", workspace: "mkt", job: null, title: "Consegna sito" }),
-      ev({ id: "e3", workspace: null, job: null, title: "Riunione" }),
+      ev({ id: "e2", categories: [{ label: "Marketing" }, { label: "AI" }], job: null, title: "Consegna sito" }),
+      ev({ id: "e3", categories: [], job: null, title: "Riunione" }),
     ]);
     const l = lines(out);
     expect(l).toContain("UID:e1@inkarma-crm");
-    expect(l).toContain("SUMMARY:[WEB] Consegna · WEB-2026-0001");
+    expect(l).toContain("SUMMARY:Consegna · WEB-2026-0001");
     expect(l).toContain(`URL:${BASE}/progetti/j1`);
-    expect(l).toContain("SUMMARY:[MKT] Consegna sito");
+    expect(l).toContain("SUMMARY:Consegna sito");
     expect(l).toContain("SUMMARY:Riunione");
+    expect(l).toContain("CATEGORIES:Consegna,Siti web");
+    expect(l).toContain("CATEGORIES:Consegna,Marketing,AI");
     // events without a job link to their day in the CRM calendar
     expect(l).toContain(`URL:${BASE}/calendario?d=2026-12-02`);
   });
 
   it("does not repeat the code when the title already has it", () => {
     const l = lines(ics([ev({ title: "Consegna WEB-2026-0001" })]));
-    expect(l).toContain("SUMMARY:[WEB] Consegna WEB-2026-0001");
+    expect(l).toContain("SUMMARY:Consegna WEB-2026-0001");
   });
 
   it("no line exceeds 75 octets, multi-byte characters are never split", () => {
@@ -96,7 +98,7 @@ describe("buildIcs", () => {
     const out = ics([ev({ title })]);
     for (const line of out.split("\r\n")) expect(Buffer.byteLength(line, "utf8")).toBeLessThanOrEqual(75);
     expect(out).not.toContain("�");
-    expect(lines(out)).toContain(`SUMMARY:[WEB] ${title} · WEB-2026-0001`);
+    expect(lines(out)).toContain(`SUMMARY:${title} · WEB-2026-0001`);
   });
 
   it("foldIcsLine folds at 75 octets with a leading space", () => {

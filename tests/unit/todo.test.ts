@@ -36,9 +36,9 @@ function setup() {
       db,
       intakeInput.parse(
         projectInput(c.id, {
-          workspace: ws,
+          categoryIds: [ws === "web" ? "siti_web" : "marketing"],
           title: `Progetto ${n}`,
-          projectType: ws === "web" ? "sito_vetrina" : "seo",
+          serviceIds: [ws === "web" ? "sito_vetrina" : "seo"],
           urgency: o.urgency ?? "standard",
           deadline: o.deadline,
         }),
@@ -141,7 +141,7 @@ describe("getTodo", () => {
     const j = mk();
     createEvent(
       db,
-      { title: "Scadenza", kind: "scadenza", allDay: true, date: "2026-12-01", workspace: null, jobId: j.id, assigneeIds: ["u2"] },
+      { title: "Scadenza", kind: "scadenza", allDay: true, date: "2026-12-01", jobId: j.id, assigneeIds: ["u2"] },
       "u2",
       deps,
     );
@@ -152,7 +152,7 @@ describe("getTodo", () => {
   it("a past consegna or appuntamento is history, not an overdue deadline", () => {
     const { db, deps, mk } = setup();
     const j = mk();
-    const base = { allDay: true, workspace: null, jobId: j.id, assigneeIds: ["u1"] };
+    const base = { allDay: true, jobId: j.id, assigneeIds: ["u1"] };
     for (const kind of ["consegna", "appuntamento"] as const) {
       createEvent(db, { ...base, title: kind, kind, date: "2026-12-01" }, "u1", deps);
     }
@@ -180,7 +180,7 @@ describe("getTodo", () => {
     // an earlier linked event wins over a later deadline
     createEvent(
       db,
-      { title: "Scadenza", kind: "scadenza", allDay: true, date: "2026-12-03", workspace: null, jobId: far.id, assigneeIds: ["u1"] },
+      { title: "Scadenza", kind: "scadenza", allDay: true, date: "2026-12-03", jobId: far.id, assigneeIds: ["u1"] },
       "u1",
       deps,
     );
@@ -193,16 +193,16 @@ describe("getTodo", () => {
     for (let i = 0; i < LIST_LIMIT + 5; i++) ids.push(mk().id);
     // the newest standard job sorts last in listJobs: give it a deadline today
     const last = ids.at(-1)!;
-    createEvent(db, { title: "Scadenza", kind: "scadenza", allDay: true, date: "2026-12-02", workspace: null, jobId: last, assigneeIds: ["u1"] }, "u1", deps);
+    createEvent(db, { title: "Scadenza", kind: "scadenza", allDay: true, date: "2026-12-02", jobId: last, assigneeIds: ["u1"] }, "u1", deps);
     pinItem(db, "u1", "job", ids[ids.length - 2]);
     const r = getTodo(db, "u1", NOW);
     expect(r.pinned.length + r.todo.length).toBe(LIST_LIMIT + 5);
-    expect(r.counts.web).toBe(LIST_LIMIT + 5);
+    expect(r.counts.siti_web).toBe(LIST_LIMIT + 5);
     expect(r.todo[0].id).toBe(last);
     expect(r.badgeCount).toBe(1);
   });
 
-  it("returns my events of today (Rome) and the counts of my open jobs per workspace", () => {
+  it("returns my events of today (Rome) and the counts of my open jobs per category", () => {
     const { db, deps, mk, setStatus } = setup();
     mk();
     mk();
@@ -211,13 +211,14 @@ describe("getTodo", () => {
     setStatus(q.id, "in_revisione");
     setStatus(mk({ ws: "mkt" }).id, "chiuso");
     mk({ assignees: ["u2"] });
-    const base = { kind: "appuntamento" as const, allDay: false, workspace: null, jobId: null };
+    const base = { kind: "appuntamento" as const, allDay: false, jobId: null };
     createEvent(db, { ...base, title: "Oggi mio", date: "2026-12-02", startTime: "15:00", endTime: "16:00", assigneeIds: ["u1"] }, "u1", deps);
     createEvent(db, { ...base, title: "Domani", date: "2026-12-03", startTime: "09:00", endTime: "10:00", assigneeIds: ["u1"] }, "u1", deps);
     createEvent(db, { ...base, title: "Oggi di Bruno", date: "2026-12-02", startTime: "11:00", endTime: "12:00", assigneeIds: ["u2"] }, "u1", deps);
     const r = getTodo(db, "u1", NOW);
     expect(r.todayEvents.map((e) => e.title)).toEqual(["Oggi mio"]);
-    expect(r.counts).toEqual({ web: 2, mkt: 2 });
+    expect(r.counts).toEqual({ siti_web: 2, marketing: 2 });
+    expect(r.openJobs).toBe(4);
   });
 
   it("counts the badge: overdue, due today or emergency items in pinned + todo", () => {

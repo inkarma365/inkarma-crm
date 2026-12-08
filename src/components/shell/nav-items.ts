@@ -1,15 +1,16 @@
 import {
   CalendarClock,
   CalendarDays,
+  FolderKanban,
   FolderOpen,
   Globe,
-  Megaphone,
   LayoutDashboard,
+  LifeBuoy,
+  Mail,
   Settings,
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { type Workspace } from "@/domain/catalog";
 
 export type NavItem = {
   href: string;
@@ -17,16 +18,19 @@ export type NavItem = {
   /** Shorter label for the mobile bottom bar. */
   shortLabel: string;
   icon: LucideIcon;
-  /** Workspace accent, when the item belongs to one. */
-  workspace?: Workspace;
   adminOnly?: boolean;
+  /** A live counter shown on the item. */
+  badge?: "mail" | "tickets";
+  /** Hidden unless the viewer has this feature (decided on the server, see `ShellFeatures`). */
+  requires?: "tickets";
 };
 
 /** Main destinations: shown in the sidebar and in the mobile bottom bar. */
 export const MAIN_NAV: NavItem[] = [
   { href: "/", label: "Oggi", shortLabel: "Oggi", icon: LayoutDashboard },
-  { href: "/w/web", label: "Progetti web", shortLabel: "Web", icon: Globe, workspace: "web" },
-  { href: "/w/mkt", label: "Marketing", shortLabel: "Marketing", icon: Megaphone, workspace: "mkt" },
+  { href: "/posta", label: "Posta", shortLabel: "Posta", icon: Mail, badge: "mail" },
+  { href: "/assistenza", label: "Assistenza", shortLabel: "Assistenza", icon: LifeBuoy, badge: "tickets", requires: "tickets" },
+  { href: "/progetti", label: "Progetti", shortLabel: "Progetti", icon: FolderKanban },
   { href: "/calendario", label: "Calendario", shortLabel: "Calendario", icon: CalendarDays },
 ];
 
@@ -43,8 +47,14 @@ export function isActivePath(pathname: string, href: string): boolean {
   return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/** Workspace dot color classes (static strings so Tailwind keeps them). */
-export const WS_DOT: Record<Workspace, string> = { web: "bg-ws-web", mkt: "bg-ws-mkt" };
-
 /** The only user data client shell components receive (keeps id/email out of the RSC payload). */
 export type ShellUser = { name: string; role: "admin" | "user" };
+
+/** What the viewer may use, computed on the server; `ticketBadge` is the first value of the Assistenza counter. */
+export type ShellFeatures = { tickets: boolean; ticketBadge: number };
+
+/** The items of `items` this viewer may see. */
+export const visibleNav = (items: NavItem[], features: ShellFeatures): NavItem[] => items.filter((i) => !i.requires || features[i.requires]);
+
+/** An external link from Impostazioni › Link, already filtered for the viewer. */
+export type ShellLink = { label: string; url: string };

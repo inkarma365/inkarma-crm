@@ -1,5 +1,6 @@
 import { format } from "date-fns";
 import { it } from "date-fns/locale";
+import { isWorkspace, WORKSPACES } from "./catalog";
 import {
   addDaysKey,
   addMonthsKey,
@@ -36,32 +37,35 @@ export const CAL_VIEWS = ["mese", "settimana", "agenda"] as const;
 export type CalView = (typeof CAL_VIEWS)[number];
 /** Whose events: everyone, mine, or one person's (user id). */
 export type CalWho = "tutti" | "miei" | (string & {});
-export type CalWs = "web" | "mkt" | null;
 
 /** Agenda length in days. */
 export const AGENDA_DAYS = 14;
 
 /**
- * `?vista=&d=&filtro=miei&persona=<id>&ws=web|mkt` → validated state. `view: null` = automatic
- * (Agenda on phones, Month on desktop). `who`: "tutti", "miei" or a user id (the page checks it
- * against the active users). Legacy `?filtro=web|mkt` maps to the workspace.
+ * `?vista=&d=&filtro=miei&persona=<id>&categoria=<id>&categoria=<id>` → validated state. `view: null` =
+ * automatic (Agenda on phones, Month on desktop). `who`: "tutti", "miei" or a user id (the page checks
+ * it against the active users). `categoryIds`: well-formed ids (the page checks them against the
+ * catalog); the legacy `?ws=web|mkt` / `?filtro=web|mkt` map to the categories that replaced them.
  */
 export function parseCalendarParams(
   sp: Record<string, string | string[] | undefined>,
   today: string,
-): { view: CalView | null; date: string; who: CalWho; ws: CalWs } {
+): { view: CalView | null; date: string; who: CalWho; categoryIds: string[] } {
   const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
   const v = one(sp.vista);
   const d = one(sp.d);
   const f = one(sp.filtro);
   const p = one(sp.persona);
-  const w = one(sp.ws) ?? f;
+  const legacy = [one(sp.ws), f].find((x): x is string => !!x && isWorkspace(x));
+  const raw = sp.categoria === undefined ? [] : Array.isArray(sp.categoria) ? sp.categoria : [sp.categoria];
+  const categoryIds = [...new Set(raw.filter((c) => /^[a-z0-9_]{1,60}$/.test(c)))].slice(0, 20);
+  if (categoryIds.length === 0 && legacy && isWorkspace(legacy)) categoryIds.push(WORKSPACES[legacy].categoryId);
   const person = p && p !== "tutti" && p !== "miei" && /^[A-Za-z0-9_-]{1,100}$/.test(p) ? p : null;
   return {
     view: CAL_VIEWS.includes(v as CalView) ? (v as CalView) : null,
     date: isDateKey(d) ? d : today,
     who: f === "miei" ? "miei" : (person ?? "tutti"),
-    ws: w === "web" || w === "mkt" ? w : null,
+    categoryIds,
   };
 }
 

@@ -1,15 +1,28 @@
-import { Inbox } from "lucide-react";
+import { Eye, EyeOff, Inbox } from "lucide-react";
 import Link from "next/link";
-import { WS_DOT } from "@/components/shell/nav-items";
-import { projectTypeLabel } from "@/domain/catalog";
+import { categoriesText } from "@/domain/categories";
 import { projectHref } from "@/domain/paths";
 import { isTerminal } from "@/domain/status";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { daysSince, initials } from "@/lib/format";
+import { daysSince, formatDateTime, initials } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { JobListRow } from "@/server/job-list";
+import { CategoryChips } from "./category-chips";
 import { formatDeadlineShort, isOverdue } from "./deadline";
 import { StatusBadge, UrgencyBadge } from "./status-badge";
+
+/** proposta_inviata rows: an eye when the customer opened the quote link, a crossed one when not yet. */
+function QuoteSeen({ row }: { row: JobListRow }) {
+  if (row.quoteOpenedAt === undefined) return null;
+  const label = row.quoteOpenedAt ? `Preventivo aperto il ${formatDateTime(row.quoteOpenedAt)}` : "Preventivo non ancora aperto";
+  const Icon = row.quoteOpenedAt ? Eye : EyeOff;
+  return (
+    <span title={label} data-testid="quote-seen" data-opened={row.quoteOpenedAt ? "true" : "false"}>
+      <Icon className={cn("size-4", row.quoteOpenedAt ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground")} aria-hidden />
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
 
 function Assignees({ list }: { list: JobListRow["assignees"] }) {
   if (list.length === 0) return <span className="text-muted-foreground">—</span>;
@@ -55,22 +68,21 @@ function Deadline({ row, now }: { row: JobListRow; now: Date }) {
   );
 }
 
-const typeOf = (r: JobListRow) => (r.category ? projectTypeLabel(r.workspace, r.category) : "");
+/** Services as a muted subtitle (the categories are chips). */
+const servicesOf = (r: JobListRow) => categoriesText(r.services);
 
 /**
  * Project list: a table from md up, stacked cards on phones. Rows link to the project page.
- * `showWorkspace` adds the work-line dot (the customer page lists both lines).
+ * Under each title: category chips (at most 2 then "+N") and the services as a muted subtitle.
  */
 export function JobsTable({
   rows,
   staleDays,
-  showWorkspace = false,
   showCustomer = true,
   empty = "Nessun progetto.",
 }: {
   rows: JobListRow[];
   staleDays: number;
-  showWorkspace?: boolean;
   showCustomer?: boolean;
   empty?: string;
 }) {
@@ -93,7 +105,6 @@ export function JobsTable({
           <li key={r.id}>
             <Link href={projectHref(r.id)} className="block space-y-1.5 px-3 py-3 active:bg-muted/60">
               <span className="flex items-center gap-2">
-                {showWorkspace && <span className={cn("size-2 rounded-full", WS_DOT[r.workspace])} aria-hidden />}
                 <span className="font-mono text-sm font-semibold">{r.code}</span>
                 <UrgencyBadge urgency={r.urgency} hideStandard />
                 <span className="ml-auto text-xs">
@@ -102,11 +113,15 @@ export function JobsTable({
               </span>
               <span className="block truncate text-sm font-medium">{r.title}</span>
               {showCustomer && <span className="block truncate text-sm text-muted-foreground">{r.customerName}</span>}
+              {r.categories.length > 0 && <CategoryChips categories={r.categories} className="flex" />}
               <span className="flex items-center justify-between gap-2">
                 <span className="truncate text-sm text-muted-foreground">
-                  {[typeOf(r), r.deadline && `consegna ${formatDeadlineShort(r.deadline, now)}`].filter(Boolean).join(" · ")}
+                  {[servicesOf(r), r.deadline && `consegna ${formatDeadlineShort(r.deadline, now)}`].filter(Boolean).join(" · ")}
                 </span>
-                <StatusBadge status={r.status} />
+                <span className="flex items-center gap-1.5">
+                  <QuoteSeen row={r} />
+                  <StatusBadge status={r.status} />
+                </span>
               </span>
             </Link>
           </li>
@@ -137,8 +152,7 @@ export function JobsTable({
                     href={projectHref(r.id)}
                     className="inline-flex items-center gap-2 font-mono font-semibold underline-offset-4 after:absolute after:inset-0 hover:underline"
                   >
-                    {showWorkspace && <span className={cn("size-2 rounded-full", WS_DOT[r.workspace])} aria-hidden />}
-                    {r.code}
+                        {r.code}
                   </Link>
                 </TableCell>
                 <TableCell className="max-w-64">
@@ -146,11 +160,15 @@ export function JobsTable({
                     <span className="truncate font-medium">{r.title}</span>
                     <UrgencyBadge urgency={r.urgency} hideStandard />
                   </span>
-                  {typeOf(r) && <span className="block truncate text-xs text-muted-foreground">{typeOf(r)}</span>}
+                  {r.categories.length > 0 && <CategoryChips categories={r.categories} className="mt-1 flex" />}
+                  {servicesOf(r) && <span className="mt-0.5 block truncate text-xs text-muted-foreground">{servicesOf(r)}</span>}
                 </TableCell>
                 {showCustomer && <TableCell className="max-w-56 truncate">{r.customerName}</TableCell>}
                 <TableCell>
-                  <StatusBadge status={r.status} />
+                  <span className="flex items-center gap-1.5">
+                    <StatusBadge status={r.status} />
+                    <QuoteSeen row={r} />
+                  </span>
                 </TableCell>
                 <TableCell>
                   <Deadline row={r} now={now} />

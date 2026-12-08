@@ -1,7 +1,6 @@
 import { and, asc, count, eq, inArray, isNull, max } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { job, jobAssignee, task, todoOrder, todoPin, user } from "@/db/schema";
-import type { Workspace } from "@/domain/catalog";
+import { job, jobAssignee, quoteLink, task, todoOrder, todoPin, user } from "@/db/schema";
 import { labelCustomerName } from "@/domain/documents";
 import { displayPersonName } from "@/domain/person-name";
 import {
@@ -19,11 +18,14 @@ import {
   type TodoJob,
   type TodoTask,
 } from "@/domain/priority";
+import { quoteFollowUp, type QuoteHint } from "@/domain/quote-follow-up";
 import { addDaysKey, romeDateKey, romeToUtc } from "@/domain/rome-time";
 import { isTerminal, suggestedNext } from "@/domain/status";
+import { loadJobCatalogs } from "@/server/categories";
 import { UserError } from "@/server/errors";
 import { jobDueByJob, listEvents, type CalendarEvent } from "@/server/events";
 import { listJobs } from "@/server/job-list";
+import { getSettings } from "@/server/settings";
 import { currentStatusWhatsAppUrls } from "@/server/status";
 
 export const PIN_INVALID = "Questa voce non è più nella tua lista";
@@ -36,8 +38,10 @@ export type TodoData = {
   waiting: Ranked[];
   /** "Da fare" is in the user's own order (drag and drop), not the automatic one. */
   manualOrder: boolean;
-  /** My open jobs per workspace (header chips). */
-  counts: Record<Workspace, number>;
+  /** My open jobs per category id (a project with two categories counts in both). */
+  counts: Record<string, number>;
+  /** My open jobs. */
+  openJobs: number;
   /** App icon badge: overdue, due today or emergency items in pinned + todo. */
   badgeCount: number;
 };
@@ -51,6 +55,25 @@ function shortCustomer(c: { kind: string; name: string; companyName: string | nu
   });
 }
 
+/** Reminders for my jobs whose current quote version awaits an answer (proposta_inviata, no response yet). */
+function quoteHints(db: Db, jobIds: string[], now: Date): Map<string, QuoteHint> {
+  const out = new Map<string, QuoteHint>();
+  if (jobIds.length === 0) return out;
+  const validityDays = getSettings(db).quote.validityDays;
+  const rows = db
+    .select({ id: job.id, response: job.quoteResponse, sentAt: quoteLink.sentAt, firstOpenedAt: quoteLink.firstOpenedAt })
+    .from(job)
+    .innerJoin(quoteLink, and(eq(quoteLink.jobId, job.id), eq(quoteLink.version, job.quoteVersion)))
+    .where(and(inArray(job.id, jobIds), eq(job.status, "proposta_inviata")))
+    .all();
+  for (const r of rows) {
+    if (r.response) continue;
+    const hint = quoteFollowUp(r, now, validityDays);
+    if (hint) out.set(r.id, hint);
+  }
+  return out;
+}
+
 /** My list: open jobs assigned to me, my open tasks (tasks of closed jobs are frozen: left out). */
 function myItems(db: Db, userId: string, now: Date, baseUrl?: string): { items: TodoItem[]; jobs: TodoJob[] } {
   // every open job of mine (no list cap: a dropped job would vanish from the home and the badge)
@@ -61,6 +84,7 @@ function myItems(db: Db, userId: string, now: Date, baseUrl?: string): { items: 
   const waitingUrls = baseUrl
     ? currentStatusWhatsAppUrls(db, rows.filter((r) => WAITING_STATUSES.includes(r.status)).map((r) => r.id), baseUrl)
     : null;
+  const hints = quoteHints(db, jobIds, now);
   const openTasks = new Map(
     jobIds.length
       ? db
@@ -78,7 +102,7 @@ function myItems(db: Db, userId: string, now: Date, baseUrl?: string): { items: 
       kind: "job",
       id: r.id,
       code: r.code,
-      workspace: r.workspace,
+      categories: r.categories,
       status: r.status,
       urgency: r.urgency,
       statusChangedAt: r.statusChangedAt,
@@ -87,6 +111,7 @@ function myItems(db: Db, userId: string, now: Date, baseUrl?: string): { items: 
       title: r.title,
       next: suggestedNext(r.status),
       openTasks: openTasks.get(r.id) ?? 0,
+      ...(hints.has(r.id) ? { quoteHint: hints.get(r.id) } : {}),
       ...(waitingUrls?.has(r.id) ? { whatsappUrl: waitingUrls.get(r.id) ?? null } : {}),
     };
   });
@@ -95,7 +120,6 @@ function myItems(db: Db, userId: string, now: Date, baseUrl?: string): { items: 
     .select({
       task,
       jobCode: job.code,
-      jobWorkspace: job.workspace,
       jobUrgency: job.urgency,
       jobStatus: job.status,
       creator: user.name,
@@ -106,9 +130,10 @@ function myItems(db: Db, userId: string, now: Date, baseUrl?: string): { items: 
     .where(and(eq(task.assigneeId, userId), isNull(task.doneAt)))
     .orderBy(asc(task.createdAt))
     .all();
+  const taskJobCats = loadJobCatalogs(db, taskRows.flatMap((r) => (r.task.jobId ? [r.task.jobId] : [])));
   const tasks: TodoTask[] = taskRows
     .filter((r) => !r.jobStatus || !isTerminal(r.jobStatus))
-    .map(({ task: t, jobCode, jobWorkspace, jobUrgency, creator }) => ({
+    .map(({ task: t, jobCode, jobUrgency, creator }) => ({
       kind: "task",
       id: t.id,
       title: t.title,
@@ -117,7 +142,7 @@ function myItems(db: Db, userId: string, now: Date, baseUrl?: string): { items: 
       createdById: t.createdById,
       assigneeId: t.assigneeId,
       assignedBy: t.createdById !== userId ? (creator ?? "Utente rimosso") : null,
-      job: t.jobId && jobCode && jobWorkspace && jobUrgency ? { id: t.jobId, code: jobCode, workspace: jobWorkspace, urgency: jobUrgency } : null,
+      job: t.jobId && jobCode && jobUrgency ? { id: t.jobId, code: jobCode, categories: taskJobCats.get(t.jobId)?.categories ?? [], urgency: jobUrgency } : null,
     }));
   return { items: [...jobs, ...tasks], jobs };
 }
@@ -150,13 +175,14 @@ export function getTodo(db: Db, userId: string, now: Date, opts: { baseUrl?: str
   const ranked = rankTodo(items, userPins(db, userId), now, order);
   const saved = new Set(order.map((o) => itemKey(o.kind, o.refId)));
   const today = romeDateKey(now);
-  const counts: Record<Workspace, number> = { web: 0, mkt: 0 };
-  for (const j of jobs) counts[j.workspace]++;
+  const counts: Record<string, number> = {};
+  for (const j of jobs) for (const c of j.categories) counts[c.id] = (counts[c.id] ?? 0) + 1;
   return {
     todayEvents: listEvents(db, { from: romeToUtc(today), to: romeToUtc(addDaysKey(today, 1)), userId }),
     ...ranked,
     manualOrder: ranked.todo.some((x) => saved.has(itemKey(x.kind, x.id))),
     counts,
+    openJobs: jobs.length,
     badgeCount: badgeCount(ranked),
   };
 }

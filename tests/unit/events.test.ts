@@ -32,14 +32,14 @@ function setup() {
   }
   const customer = createCustomer(db, { name: "Mario Rossi", phone: "333 1234567", email: "mario@example.com" });
   const { deps } = testDeps();
-  const mk = (workspace: "web" | "mkt", title: string) =>
+  const mk = (workspace: "web" | "mkt", title: string, categoryIds = [workspace === "web" ? "siti_web" : "marketing"]) =>
     createJob(
       db,
-      intakeInput.parse(projectInput(customer.id, { workspace, title, projectType: workspace === "web" ? "sito_vetrina" : "seo" })),
+      intakeInput.parse(projectInput(customer.id, { categoryIds, title, serviceIds: categoryIds.length > 1 ? [] : [workspace === "web" ? "sito_vetrina" : "seo"] })),
       "u1",
       deps,
     ).job;
-  return { db, web: mk("web", "Sito vetrina"), mkt: mk("mkt", "Campagna SEO") };
+  return { db, web: mk("web", "Sito vetrina"), mkt: mk("mkt", "Campagna SEO"), both: mk("web", "Sito e campagna", ["siti_web", "marketing"]) };
 }
 
 function input(o: Partial<EventInput> = {}): EventInput {
@@ -50,7 +50,6 @@ function input(o: Partial<EventInput> = {}): EventInput {
     date: "2026-12-02",
     startTime: "10:00",
     endTime: "11:00",
-    workspace: null,
     jobId: null,
     assigneeIds: ["u1"],
     ...o,
@@ -117,11 +116,11 @@ describe("createEvent", () => {
     expect(notified[0].body).toContain("10:00");
   });
 
-  it("a job event takes the job's workspace and links to the job", () => {
+  it("a job event shows the job's categories and links to the job", () => {
     const { db, web } = setup();
     const { deps, notified } = testDeps();
-    const e = createEvent(db, input({ kind: "consegna", title: "Consegna", jobId: web.id, workspace: "mkt", assigneeIds: ["u2"] }), "u1", deps);
-    expect(e.workspace).toBe("web");
+    const e = createEvent(db, input({ kind: "consegna", title: "Consegna", jobId: web.id, assigneeIds: ["u2"] }), "u1", deps);
+    expect(e.categories).toEqual([{ id: "siti_web", label: "Siti web", color: "blu" }]);
     expect(e.job).toMatchObject({ id: web.id, code: web.code, customer: "Mario Rossi" });
     expect(notified[0]).toMatchObject({ userIds: ["u2"], url: `/progetti/${web.id}` });
     expect(notified[0].body).toContain(web.code);
@@ -154,9 +153,9 @@ describe("updateEvent / deleteEvent", () => {
     const { db, web } = setup();
     const { deps } = testDeps();
     const e = createEvent(db, input({ jobId: web.id }), "u1", deps);
-    const u = updateEvent(db, e.id, input({ jobId: null, workspace: "mkt" }), "u1", deps);
+    const u = updateEvent(db, e.id, input({ jobId: null }), "u1", deps);
     expect(u.job?.id).toBe(web.id);
-    expect(u.workspace).toBe("web");
+    expect(u.categories.map((c) => c.id)).toEqual(["siti_web"]);
     expect(() => updateEvent(db, "nope", input(), "u1", deps)).toThrow("Appuntamento non trovato");
     expect(() => deleteEvent(db, "nope", "u1", deps)).toThrow("Appuntamento non trovato");
   });
@@ -245,9 +244,9 @@ describe("listEvents", () => {
     const s = setup();
     const { deps } = testDeps();
     const mk = (title: string, o: Partial<EventInput>) => createEvent(s.db, input({ title, ...o }), "u1", deps);
-    mk("web", { workspace: "web", assigneeIds: ["u1"] });
-    mk("mkt", { workspace: "mkt", assigneeIds: ["u2"] });
-    mk("both", { workspace: null, assigneeIds: ["u1", "u2"] });
+    mk("web", { jobId: s.web.id, assigneeIds: ["u1"] });
+    mk("mkt", { jobId: s.mkt.id, assigneeIds: ["u2"] });
+    mk("both", { jobId: null, assigneeIds: ["u1", "u2"] });
     mk("before", { date: "2026-11-30" });
     mk("after", { date: "2026-12-09" });
     mk("evening before", { date: "2026-12-01", startTime: "23:00", endTime: "23:59" });
@@ -264,16 +263,29 @@ describe("listEvents", () => {
     expect(titles(listEvents(db, wide))).toEqual(["after", "both", "evening before", "mkt", "spans", "web"]);
   });
 
-  it("filters by workspace (events without one belong to both)", () => {
+  it("filters by category (events without a project are always shown; several categories are OR)", () => {
     const { db } = seed();
-    expect(titles(listEvents(db, { ...range, workspace: "web" }))).toEqual(["both", "web"]);
-    expect(titles(listEvents(db, { ...range, workspace: "mkt" }))).toEqual(["both", "mkt"]);
+    expect(titles(listEvents(db, { ...range, categoryIds: ["siti_web"] }))).toEqual(["both", "web"]);
+    expect(titles(listEvents(db, { ...range, categoryIds: ["marketing"] }))).toEqual(["both", "mkt"]);
+    expect(titles(listEvents(db, { ...range, categoryIds: ["marketing", "siti_web"] }))).toEqual(["both", "mkt", "web"]);
+    expect(titles(listEvents(db, { ...range, categoryIds: ["ai"] }))).toEqual(["both"]);
+    expect(titles(listEvents(db, { ...range, categoryIds: [] }))).toEqual(["both", "mkt", "web"]);
+  });
+
+  it("an event of a multi-category project shows under each of its categories", () => {
+    const s = seed();
+    const { deps } = testDeps();
+    createEvent(s.db, input({ title: "multi", jobId: s.both.id }), "u1", deps);
+    expect(titles(listEvents(s.db, { ...range, categoryIds: ["siti_web"] }))).toContain("multi");
+    expect(titles(listEvents(s.db, { ...range, categoryIds: ["marketing"] }))).toContain("multi");
+    expect(titles(listEvents(s.db, { ...range, categoryIds: ["ai"] }))).not.toContain("multi");
+    expect(listEvents(s.db, range).find((e) => e.title === "multi")!.categories.map((c) => c.id)).toEqual(["siti_web", "marketing"]);
   });
 
   it("filters by assigned user", () => {
     const { db } = seed();
     expect(titles(listEvents(db, { ...range, userId: "u2" }))).toEqual(["both", "mkt"]);
-    expect(titles(listEvents(db, { ...range, userId: "u1", workspace: "mkt" }))).toEqual(["both"]);
+    expect(titles(listEvents(db, { ...range, userId: "u1", categoryIds: ["marketing"] }))).toEqual(["both"]);
   });
 
   it("returns events ordered by start, with assignees and job", () => {
@@ -428,7 +440,7 @@ describe("ICS token and feed", () => {
     expect(res.headers.get("Cache-Control")).toMatch(/no-store/);
     const body = await res.text();
     expect(body.startsWith("BEGIN:VCALENDAR\r\n")).toBe(true);
-    expect(body).toContain(`[WEB] Consegna · ${web.code}`);
+    expect(body).toContain(`SUMMARY:Consegna · ${web.code}`);
     expect(body).toContain(`URL:https://crm.example.it/progetti/${web.id}`);
     expect(body).toContain("Recente");
     expect(body).not.toContain("Di Bruno");

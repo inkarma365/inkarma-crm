@@ -16,11 +16,12 @@ import { TasksCard } from "@/components/job/tasks-card";
 import { Timeline } from "@/components/job/timeline";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getDb } from "@/db/client";
-import { projectTypeLabel } from "@/domain/catalog";
+import { categoriesText } from "@/domain/categories";
 import { URGENCY_OPTIONS } from "@/domain/intake";
 import { romeDateKey } from "@/domain/rome-time";
 import { isTerminal } from "@/domain/status";
 import { requireUser } from "@/lib/session";
+import { listCategories } from "@/server/categories";
 import { getDeps } from "@/server/deps";
 import { customerDomainOptions } from "@/server/intake";
 import { assignableUsers, linkCandidates, loadEditableJob } from "@/server/job-edit";
@@ -54,12 +55,14 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 function BriefCard({ data }: { data: JobPageData }) {
   const { job } = data;
-  const type = job.category ? projectTypeLabel(job.workspace, job.category) : null;
+  const categories = categoriesText(job.categories);
+  const services = categoriesText(job.services);
   return (
     <div className="space-y-3 text-sm">
       <p className="break-words whitespace-pre-wrap">{job.description}</p>
       <dl className="space-y-3 border-t pt-3">
-        {type && <Row label="Tipo di progetto">{type}</Row>}
+        {categories && <Row label="Categorie">{categories}</Row>}
+        {services && <Row label="Servizi">{services}</Row>}
         <Row label="Urgenza">{URGENCY_OPTIONS.find((o) => o.key === job.urgency)?.label ?? job.urgency}</Row>
         <Row label="Consegna prevista">
           {job.deadline ? formatDeadline(job.deadline) : <span className="text-muted-foreground">Non indicata</span>}
@@ -94,7 +97,7 @@ export default async function ProgettoPage({
 
   return (
     <JobEventsProvider
-      job={{ id: job.id, code: job.code, workspace: job.workspace }}
+      job={{ id: job.id, code: job.code }}
       assigneeIds={data.assignees.map((a) => a.id)}
       users={data.users}
       meId={me.id}
@@ -107,7 +110,8 @@ export default async function ProgettoPage({
             title="Brief"
             action={
               editable && (
-                <EditJobDialog job={editable} candidates={linkCandidates(db, job.id)} domains={customerDomainOptions(db, job.customerId)} />
+                <EditJobDialog job={editable} candidates={linkCandidates(db, job.id)} domains={customerDomainOptions(db, job.customerId)}
+                  catalog={listCategories(db, { includeArchived: true }).filter((c) => !c.archived || editable.categoryIds.includes(c.id))} />
               )
             }
           >
@@ -120,6 +124,8 @@ export default async function ProgettoPage({
             quote={data.quote}
             emailEnabled={data.emailEnabled}
             customerEmail={data.customer.email}
+            attachPdfByDefault={data.attachPdfByDefault}
+            vatRate={data.vatRate}
           />
 
           <Card>
@@ -179,7 +185,7 @@ export default async function ProgettoPage({
           </Section>
 
           <Section title="Progetti collegati">
-            <LinkedJobs jobId={job.id} workspace={job.workspace} linked={data.linked} />
+            <LinkedJobs jobId={job.id} linked={data.linked} />
           </Section>
         </aside>
       </div>

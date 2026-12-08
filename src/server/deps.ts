@@ -5,6 +5,15 @@ import { notify } from "./notify";
 import { placesClient, type PlacesClient } from "./places";
 import { sendPush } from "./push";
 
+/** `cid` + `contentDisposition: "inline"` make an image part of the HTML body (`<img src="cid:...">`). */
+export type MailAttachment = {
+  filename: string;
+  content: Buffer;
+  cid?: string;
+  contentType?: string;
+  contentDisposition?: "inline" | "attachment";
+};
+
 export type Mailer = {
   send(msg: {
     to: string;
@@ -12,7 +21,7 @@ export type Mailer = {
     subject: string;
     text: string;
     html?: string;
-    attachments?: { filename: string; content: Buffer }[];
+    attachments?: MailAttachment[];
   }): Promise<void>;
 };
 
@@ -26,6 +35,8 @@ export type NotifyPayload = {
   badge?: number;
   /** Push notification tag (a newer one with the same tag replaces it); default: the url. */
   tag?: string;
+  /** Which channels to use; default both (push to users with notifyPush, email to users with notifyEmail). */
+  channels?: { push?: boolean; email?: boolean };
 };
 
 export type Deps = {
@@ -35,6 +46,11 @@ export type Deps = {
   baseUrl: string;
   /** Google Places (address suggestions), or null without a key: the address stays manual. */
   places: PlacesClient | null;
+  /**
+   * Called after the CRM changed the appointments of these users (before + after assignees):
+   * starts their Google Calendar sync. Optional, so tests and other callers can leave it out.
+   */
+  calendarChanged?: (userIds: string[]) => void;
 };
 
 const DEV_BASE_URL = "http://localhost:3000";
@@ -69,5 +85,11 @@ export function getDeps(): Deps {
     notify: (p) => notify(getDb(), p, { sendPush, mailer, baseUrl }),
     baseUrl,
     places: placesClient(),
+    // dynamic import: the sync module needs these types and getDeps() itself (no static cycle)
+    calendarChanged: (userIds) => {
+      void import("./google-calendar/sync")
+        .then((m) => m.kickGoogleCalendarSync(userIds))
+        .catch((e) => console.error("[google-calendar] kick failed", e instanceof Error ? e.message : e));
+    },
   };
 }

@@ -26,8 +26,18 @@
   --color-ring: var(--ring);
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
-  --color-ws-web: var(--ws-web);
-  --color-ws-mkt: var(--ws-mkt);
+  --color-cat-blu: var(--cat-blu);
+  --color-cat-viola: var(--cat-viola);
+  --color-cat-verde: var(--cat-verde);
+  --color-cat-arancio: var(--cat-arancio);
+  --color-cat-rosa: var(--cat-rosa);
+  --color-cat-ciano: var(--cat-ciano);
+  --color-cat-ambra: var(--cat-ambra);
+  --color-cat-grigio: var(--cat-grigio);
+  --color-mail-urgent: var(--mail-urgent);
+  --color-mail-important: var(--mail-important);
+  --color-mail-unread: var(--mail-unread);
+  --font-letter: var(--font-letter-face), Georgia, "Times New Roman", serif;
   --color-input: var(--input);
   --color-border: var(--border);
   --color-destructive: var(--destructive);
@@ -78,11 +88,22 @@
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
-  /* single restrained accent + workspace colors (rd = blue, re = amber) */
+  /* single restrained accent */
   --brand: oklch(0.52 0.095 195);
   --brand-foreground: oklch(0.99 0 0);
-  --ws-web: oklch(0.55 0.19 258);
-  --ws-mkt: oklch(0.55 0.22 300);
+  /* project category palette (domain/categories.ts) */
+  --cat-blu: oklch(0.55 0.19 258);
+  --cat-viola: oklch(0.55 0.22 300);
+  --cat-verde: oklch(0.55 0.15 150);
+  --cat-arancio: oklch(0.62 0.18 50);
+  --cat-rosa: oklch(0.6 0.21 355);
+  --cat-ciano: oklch(0.58 0.12 215);
+  --cat-ambra: oklch(0.66 0.15 80);
+  --cat-grigio: oklch(0.55 0.02 260);
+  /* Posta (docs/posta/UX.md): priority rules and the unread dot; the assistant's ink is --brand */
+  --mail-urgent: oklch(0.58 0.2 27);
+  --mail-important: oklch(0.72 0.15 70);
+  --mail-unread: oklch(0.55 0.19 258);
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -119,8 +140,18 @@
   --chart-5: oklch(0.269 0 0);
   --brand: oklch(0.62 0.1 195);
   --brand-foreground: oklch(0.145 0 0);
-  --ws-web: oklch(0.68 0.16 258);
-  --ws-mkt: oklch(0.7 0.17 300);
+  /* project category palette (domain/categories.ts) */
+  --cat-blu: oklch(0.68 0.16 258);
+  --cat-viola: oklch(0.7 0.17 300);
+  --cat-verde: oklch(0.72 0.15 150);
+  --cat-arancio: oklch(0.74 0.16 55);
+  --cat-rosa: oklch(0.74 0.17 355);
+  --cat-ciano: oklch(0.74 0.11 215);
+  --cat-ambra: oklch(0.8 0.14 85);
+  --cat-grigio: oklch(0.72 0.02 260);
+  --mail-urgent: oklch(0.68 0.18 27);
+  --mail-important: oklch(0.78 0.14 75);
+  --mail-unread: oklch(0.68 0.16 258);
   --sidebar: oklch(0.205 0 0);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-primary: oklch(0.488 0.243 264.376);
@@ -140,5 +171,31 @@
   }
   html {
     @apply font-sans;
+  }
+}
+/* Posta: the mailbox stamp's perforated edge (docs/posta/UX.md «Il segno distintivo»). Holes are
+   punched only in the padding ring; size the stamp with width/height and set --perf-r / --perf-g. */
+@utility stamp-perforated {
+  --perf-r: 1.5px;
+  --perf-g: 4px;
+  box-sizing: border-box;
+  padding: var(--perf-r);
+  -webkit-mask:
+    radial-gradient(var(--perf-r) at var(--perf-r) var(--perf-r), #0000 97%, #000) calc(-1 * var(--perf-r)) calc(-1 * var(--perf-r)) / var(--perf-g) var(--perf-g) round,
+    linear-gradient(#000 0 0) content-box;
+  mask:
+    radial-gradient(var(--perf-r) at var(--perf-r) var(--perf-r), #0000 97%, #000) calc(-1 * var(--perf-r)) calc(-1 * var(--perf-r)) / var(--perf-g) var(--perf-g) round,
+    linear-gradient(#000 0 0) content-box;
+}
+
+/* Posta: the postmark that appears once when a draft is approved (reduced motion: no scale). */
+@keyframes postmark-in {
+  from { transform: rotate(-8deg) scale(1.06); opacity: 0; }
+  to { transform: rotate(-8deg) scale(1); opacity: 1; }
+}
+@utility animate-postmark {
+  animation: postmark-in 180ms ease-out both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
   }
 }

@@ -4,21 +4,15 @@ import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { Workspace } from "@/domain/catalog";
 import { cn } from "@/lib/utils";
 
-const SECTION_DOT: Record<Workspace, string> = {
-  web: "bg-ws-web/12 text-ws-web",
-  mkt: "bg-ws-mkt/12 text-ws-mkt",
-};
-
-export function Section({ n, ws, title, children }: { n: number; ws: Workspace; title: string; children: ReactNode }) {
+export function Section({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   const id = `section-${n}`;
   return (
     <section aria-labelledby={id} className="grid gap-5 rounded-xl border bg-card p-4 md:p-6">
       <h2 id={id} className="flex items-center gap-2.5 text-base font-semibold">
         <span
-          className={cn("flex size-6 items-center justify-center rounded-full text-xs font-semibold", SECTION_DOT[ws])}
+          className={cn("flex size-6 items-center justify-center rounded-full text-xs font-semibold", "bg-brand/12 text-brand")}
           aria-hidden
         >
           {n}

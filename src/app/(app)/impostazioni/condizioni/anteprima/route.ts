@@ -16,7 +16,6 @@ export const runtime = "nodejs";
 const PREVIEW_BODY_MAX = 64 * 1024;
 
 const form = z.object({
-  workspace: z.enum(["web", "mkt"]),
   // browsers submit textarea line breaks as CRLF: count them as typed in the editor
   text: z
     .string()
@@ -41,7 +40,7 @@ export async function POST(req: Request) {
   if (!parsed.success) return jsonError(422, parsed.error.issues[0]?.message ?? "Dati non validi");
   return renderPdf(
     () => renderConditionsPreview(getDb(), parsed.data, publicBaseUrl()),
-    `anteprima-condizioni-${parsed.data.workspace}.pdf`,
+    "anteprima-condizioni.pdf",
     "conditions-preview",
   );
 }

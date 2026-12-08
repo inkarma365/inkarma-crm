@@ -1,0 +1,187 @@
+{
+  "folders": [
+    {
+      "path": "INBOX",
+      "specialUse": "\\Inbox",
+      "messages": [
+        {
+          "minutesAgo": 4320,
+          "messageId": "<preventivo-1@studioconti.example>",
+          "from": "Laura Conti <laura.conti@studioconti.example>",
+          "to": [
+            "Agenzia Esempio <info@example.com>"
+          ],
+          "subject": "Richiesta preventivo per il nuovo sito",
+          "flags": [
+            "\\Seen",
+            "\\Answered"
+          ],
+          "headers": {
+            "Authentication-Results": "mx.example.com; spf=pass; dkim=pass; dmarc=pass"
+          },
+          "text": "Buongiorno,\n\nvorremmo rifare il sito dello studio: circa dieci pagine, un blog e il modulo di contatto.\nPotete mandarci un preventivo con i tempi?\n\nGrazie,\nLaura Conti\nStudio Conti"
+        },
+        {
+          "minutesAgo": 95,
+          "messageId": "<preventivo-3@studioconti.example>",
+          "inReplyTo": "<preventivo-2@example.com>",
+          "references": [
+            "<preventivo-1@studioconti.example>",
+            "<preventivo-2@example.com>"
+          ],
+          "from": "Laura Conti <laura.conti@studioconti.example>",
+          "to": [
+            "Agenzia Esempio <info@example.com>"
+          ],
+          "subject": "Re: Richiesta preventivo per il nuovo sito",
+          "headers": {
+            "Authentication-Results": "mx.example.com; spf=pass; dkim=pass; dmarc=pass"
+          },
+          "text": "Buongiorno,\n\nin allegato l'elenco delle pagine che ci servono. Vorremmo essere online entro marzo: è fattibile?\nMi conferma anche se il prezzo comprende le foto?\n\nCordiali saluti,\nLaura Conti\n\n> Buongiorno Laura, grazie per la richiesta.\n> Ci può indicare le pagine che prevede?",
+          "attachments": [
+            {
+              "filename": "elenco-pagine.xlsx",
+              "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+              "base64": "UEsDBBQAAAAAAAAAIVzmuHRrYgAAAGIAAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbDw/eG1sIHZlcnNpb249IjEuMCI/PjxUeXBlcyB4bWxucz0iaHR0cDovL3NjaGVtYXMub3BlbnhtbGZvcm1hdHMub3JnL3BhY2thZ2UvMjAwNi9jb250ZW50LXR5cGVzIi8+UEsBAhQDFAAAAAAAAAAhXOa4dGtiAAAAYgAAABMAAAAAAAAAAAAAAIABAAAAAFtDb250ZW50X1R5cGVzXS54bWxQSwUGAAAAAAEAAQBBAAAAkwAAAAAA"
+            }
+          ]
+        },
+        {
+          "minutesAgo": 25,
+          "messageId": "<urgente-1@panificioferri.example>",
+          "from": "Giulia Ferri <giulia@panificioferri.example>",
+          "to": [
+            "Agenzia Esempio <info@example.com>"
+          ],
+          "subject": "URGENTE: il sito non si apre più",
+          "headers": {
+            "Authentication-Results": "mx.example.com; spf=pass; dkim=pass; dmarc=pass"
+          },
+          "text": "Ciao, da stamattina il sito del panificio mostra un errore e non riusciamo più a ricevere gli ordini per Natale.\nPotete controllare subito? Mi trovate in negozio.\n\nGiulia"
+        },
+        {
+          "minutesAgo": 300,
+          "messageId": "<news-dicembre@cloudnotizie.example>",
+          "from": "Cloud Notizie <news@cloudnotizie.example>",
+          "to": [
+            "Agenzia Esempio <info@example.com>"
+          ],
+          "subject": "Le novità di dicembre: backup immutabili",
+          "headers": {
+            "List-Id": "Cloud Notizie <news.cloudnotizie.example>",
+            "List-Unsubscribe": "<https://cloudnotizie.example/u/abc123>, <mailto:stop@cloudnotizie.example?subject=unsubscribe>",
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+            "Authentication-Results": "mx.example.com; spf=pass; dkim=pass; dmarc=pass"
+          },
+          "html": "<html><head><title>Cloud Notizie</title>\n<style>body{background:#eef2f7}.titolo{color:#0a4d8c}.banner{background-image:url(https://cdn.cloudnotizie.example/sfondo.png)}</style></head>\n<body><div class=\"banner\"><img src=\"https://cdn.cloudnotizie.example/testata.png\" width=\"560\" height=\"120\" alt=\"Cloud Notizie\"></div>\n<h1 class=\"titolo\">Le novità di dicembre</h1>\n<p>Backup immutabili, nuovi data center e un listino più semplice.</p>\n<p><a href=\"https://cloudnotizie.example/articoli/backup\">Leggi l'articolo</a></p>\n<script>window.top.location = \"https://cloudnotizie.example/rubato\"</script>\n<img src=\"https://track.cloudnotizie.example/apertura.gif?u=123\" width=\"1\" height=\"1\" alt=\"\">\n</body></html>"
+        },
+        {
+          "minutesAgo": 700,
+          "messageId": "<vinci-1@premi.example>",
+          "from": "Premi Fortunati <info@premi.example>",
+          "to": [
+            "Agenzia Esempio <info@example.com>"
+          ],
+          "subject": "HAI VINTO! Ritira subito il tuo buono da 500 euro",
+          "headers": {
+            "X-Spam": "Yes",
+            "X-Rspamd-Score": "18.4",
+            "Authentication-Results": "mx.example.com; spf=softfail; dkim=none; dmarc=none"
+          },
+          "text": "Congratulazioni! Sei stato estratto. Clicca entro 24 ore: http://premi.example/ritira"
+        },
+        {
+          "minutesAgo": 140,
+          "messageId": "<sicurezza-1@examp1e.example>",
+          "from": "Assistenza example.com <supporto@examp1e.example>",
+          "to": [
+            "Agenzia Esempio <info@example.com>"
+          ],
+          "subject": "La tua casella sarà disattivata oggi",
+          "headers": {
+            "Authentication-Results": "mx.example.com; spf=fail; dkim=fail; dmarc=fail"
+          },
+          "html": "<p>Gentile utente,</p><p>la password della casella <b>info@example.com</b> è scaduta. <a href=\"http://examp1e.example/accedi\">Confermala adesso</a> per non perdere i messaggi.</p>"
+        },
+        {
+          "minutesAgo": 1500,
+          "messageId": "<riunione-1@neriimpianti.example>",
+          "from": "Paolo Neri <paolo@neriimpianti.example>",
+          "to": [
+            "Agenzia Esempio <info@example.com>"
+          ],
+          "cc": [
+            "Sara Neri <sara@neriimpianti.example>"
+          ],
+          "subject": "Appuntamento di giovedì",
+          "flags": [
+            "\\Seen",
+            "\\Flagged"
+          ],
+          "headers": {
+            "Authentication-Results": "mx.example.com; spf=pass; dkim=pass; dmarc=pass"
+          },
+          "text": "Confermo giovedì alle 15 nella nostra sede. Portate le bozze del catalogo.\nPaolo"
+        }
+      ]
+    },
+    {
+      "path": "Sent",
+      "specialUse": "\\Sent",
+      "messages": [
+        {
+          "minutesAgo": 4200,
+          "messageId": "<preventivo-2@example.com>",
+          "inReplyTo": "<preventivo-1@studioconti.example>",
+          "references": [
+            "<preventivo-1@studioconti.example>"
+          ],
+          "from": "Agenzia Esempio <info@example.com>",
+          "to": [
+            "Laura Conti <laura.conti@studioconti.example>"
+          ],
+          "flags": [
+            "\\Seen"
+          ],
+          "subject": "Re: Richiesta preventivo per il nuovo sito",
+          "text": "Buongiorno Laura, grazie per la richiesta.\nCi può indicare le pagine che prevede?\n\nUn saluto,\nAgenzia Esempio"
+        },
+        {
+          "minutesAgo": 8700,
+          "messageId": "<logo-1@example.com>",
+          "from": "Agenzia Esempio <info@example.com>",
+          "to": [
+            "Paolo Neri <paolo@neriimpianti.example>"
+          ],
+          "flags": [
+            "\\Seen"
+          ],
+          "subject": "Proposta per il restyling del logo",
+          "text": "Buongiorno Paolo, le allego le due proposte di logo. Quale preferisce?\n\nUn saluto,\nAgenzia Esempio",
+          "attachments": [
+            {
+              "filename": "proposte-logo.pdf",
+              "mime": "application/pdf",
+              "base64": "JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqCjIgMCBvYmo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iagozIDAgb2JqPDwvVHlwZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgMzAwIDIwMF0vQ29udGVudHMgNCAwIFIvUmVzb3VyY2VzPDwvRm9udDw8L0YxIDUgMCBSPj4+Pj4+ZW5kb2JqCjQgMCBvYmo8PC9MZW5ndGggNDQ+PnN0cmVhbQpCVCAvRjEgMTIgVGYgMjAgMTAwIFRkIChQcm9wb3N0ZSBsb2dvKSBUaiBFVAplbmRzdHJlYW0gZW5kb2JqCjUgMCBvYmo8PC9UeXBlL0ZvbnQvU3VidHlwZS9UeXBlMS9CYXNlRm9udC9IZWx2ZXRpY2E+PmVuZG9iagp0cmFpbGVyPDwvUm9vdCAxIDAgUj4+CiUlRU9GCg=="
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "Drafts",
+      "specialUse": "\\Drafts",
+      "messages": []
+    },
+    {
+      "path": "Junk",
+      "specialUse": "\\Junk",
+      "messages": []
+    },
+    {
+      "path": "Trash",
+      "specialUse": "\\Trash",
+      "messages": []
+    }
+  ]
+}

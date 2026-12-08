@@ -1,10 +1,12 @@
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { job, statusEvent } from "@/db/schema";
+import { customer, job, quoteLink, statusEvent } from "@/db/schema";
 import { deadlineLabel } from "@/domain/calendar";
-import { projectTypeLabel, WORKSPACES, type Workspace } from "@/domain/catalog";
+import { categoriesText } from "@/domain/categories";
 import type { Settings } from "@/domain/defaults";
+import { quoteValidUntil } from "@/domain/quote-follow-up";
 import { phaseIndex, type Status } from "@/domain/status";
+import { loadJobCatalog } from "@/server/categories";
 import { getSettings } from "@/server/settings";
 
 /** Public tokens are 32 random bytes in base64url (43 chars); anything else is not looked up. */
@@ -17,11 +19,12 @@ export function isPublicToken(token: string): boolean {
 export type PublicJob = {
   code: string;
   title: string;
-  workspace: Workspace;
-  /** Work line label ("Siti ed e-commerce"). */
-  workspaceLabel: string;
-  /** Project type label ("Sito vetrina"), "" when none. */
-  typeLabel: string;
+  /** Categories (label and palette color; no ids on the public page). */
+  categories: { label: string; color: string }[];
+  /** Category labels, comma separated ("Siti web, Marketing"). */
+  categoriesLabel: string;
+  /** Service labels, comma separated ("E-commerce"), "" when none. */
+  servicesLabel: string;
   status: Status;
   /** Index (0-5) of the last phase reached in `PROJECT_PHASES`; -1 for rifiutato / annullato. */
   phaseIndex: number;
@@ -46,16 +49,25 @@ export type PublicJob = {
     sentAt: Date | null;
     canRespond: boolean;
     response: { decision: "approvato" | "rifiutato"; at: Date } | null;
+    /** VAT rate % and the customer's kind: what the amount shows (net + IVA, or gross). */
+    vatRate: number;
+    customerKind: "privato" | "azienda";
+    /** The printed validity ended (informative: the customer can still answer); null while valid or without validity. */
+    expiredOn: Date | null;
   } | null;
+  /** Token of the quote link of the current version (`/preventivo-<token>`), or null. */
+  quoteLinkToken: string | null;
   company: Pick<Settings["company"], "name" | "legalName" | "vat" | "address" | "phone" | "email" | "website">;
+  /** Privacy policy link (https) or "". */
+  privacyUrl: string;
 };
 
 /**
- * Everything the customer page `/s/<token>` may show, and nothing else: code, title, work line and
- * type, status with phase, expected delivery, status history with dates, the quote and the company
+ * Everything the customer page `/s/<token>` may show, and nothing else: code, title, categories and
+ * services, status with phase, expected delivery, status history with dates, the quote and the company
  * contacts. No ids, internal notes, the brief, customer contacts, domain or operator names.
  */
-export function loadPublicJob(db: Db, token: string): PublicJob | null {
+export function loadPublicJob(db: Db, token: string, now: Date = new Date()): PublicJob | null {
   if (!isPublicToken(token)) return null;
   const j = db.select().from(job).where(eq(job.publicToken, token)).get();
   if (!j) return null;
@@ -70,6 +82,9 @@ export function loadPublicJob(db: Db, token: string): PublicJob | null {
 
   const answered = j.quoteResponse && j.quoteResponse.version === j.quoteVersion ? j.quoteResponse : null;
   const canRespond = j.status === "proposta_inviata" && !answered;
+  const settings = getSettings(db);
+  const kind = db.select({ kind: customer.kind }).from(customer).where(eq(customer.id, j.customerId)).get()?.kind ?? "azienda";
+  const until = j.quoteSentAt ? quoteValidUntil(j.quoteSentAt, settings.quote.validityDays) : null;
   const quote =
     j.quoteVersion > 0 && j.quoteAmountCents != null && (canRespond || answered)
       ? {
@@ -79,17 +94,20 @@ export function loadPublicJob(db: Db, token: string): PublicJob | null {
           sentAt: j.quoteSentAt,
           canRespond,
           response: answered ? { decision: answered.decision, at: new Date(answered.at) } : null,
+          vatRate: settings.quote.vatRate,
+          customerKind: kind,
+          expiredOn: until && now.getTime() > until.getTime() ? until : null,
         }
       : null;
 
-  const settings = getSettings(db);
+  const catalog = loadJobCatalog(db, j.id);
   const c = settings.company;
   return {
     code: j.code,
     title: j.title,
-    workspace: j.workspace,
-    workspaceLabel: WORKSPACES[j.workspace].label,
-    typeLabel: j.category ? projectTypeLabel(j.workspace, j.category) : "",
+    categories: catalog.categories.map(({ label, color }) => ({ label, color })),
+    categoriesLabel: categoriesText(catalog.categories),
+    servicesLabel: categoriesText(catalog.services),
     status: j.status,
     phaseIndex: phaseIndex(j.status),
     statusChangedAt: j.statusChangedAt,
@@ -99,6 +117,10 @@ export function loadPublicJob(db: Db, token: string): PublicJob | null {
     timeline,
     hasQuote: j.quoteVersion > 0,
     quote,
+    quoteLinkToken:
+      j.quoteVersion > 0
+        ? (db.select({ token: quoteLink.token }).from(quoteLink).where(and(eq(quoteLink.jobId, j.id), eq(quoteLink.version, j.quoteVersion))).get()?.token ?? null)
+        : null,
     company: {
       name: c.name,
       legalName: c.legalName,
@@ -108,5 +130,6 @@ export function loadPublicJob(db: Db, token: string): PublicJob | null {
       email: c.email,
       website: c.website,
     },
+    privacyUrl: c.privacyUrl,
   };
 }

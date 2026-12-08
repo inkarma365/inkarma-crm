@@ -2,14 +2,13 @@
 
 import { History } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { projectTypeLabel } from "@/domain/catalog";
 import type { StoredDraft } from "@/domain/intake";
 import { formatDateTime } from "@/lib/format";
 
 /** "Hai una bozza non salvata": a stored intake draft, offered until the user resumes or discards it. */
 export function DraftOffer({ offer, onResume, onDiscard }: { offer: StoredDraft; onResume: () => void; onDiscard: () => void }) {
   const d = offer.draft;
-  const summary = [d.customer?.name, d.title.trim(), d.projectType && projectTypeLabel(d.workspace, d.projectType)]
+  const summary = [d.customer?.name, d.title.trim(), d.categoryIds.length > 0 && `${d.categoryIds.length} ${d.categoryIds.length === 1 ? "categoria" : "categorie"}`]
     .filter(Boolean)
     .join(" · ");
   return (

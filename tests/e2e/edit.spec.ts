@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ADMIN, createJobViaIntake, login, uid, type Created } from "./helpers";
+import { ADMIN, createJobViaIntake, login, pickCategory, uid, type Created } from "./helpers";
 
 // Task 12b: customer editing (I3), job editing and assignees (I4), public POST cap (M8).
 
@@ -93,7 +93,7 @@ test("Modifica progetto: urgency and brief, noted in the timeline; a stale dialo
   await other.close();
 });
 
-test("Modifica progetto: title and type are changed and noted in the timeline", async ({ page }) => {
+test("Modifica progetto: title, category and service are changed and noted in the timeline", async ({ page }) => {
   test.slow();
   await login(page, ADMIN);
   const job = await createJobViaIntake(page); // type "Sito vetrina"
@@ -102,13 +102,15 @@ test("Modifica progetto: title and type are changed and noted in the timeline", 
   await page.getByRole("button", { name: "Modifica progetto" }).click();
   const dialog = page.getByRole("dialog", { name: "Modifica progetto" });
   await dialog.getByLabel("Titolo").fill(title);
-  await dialog.getByRole("radio", { name: "E-commerce" }).click();
+  await dialog.getByRole("button", { name: "Sito vetrina", exact: true }).click(); // off
+  await dialog.getByRole("button", { name: "E-commerce", exact: true }).click();
+  await pickCategory(dialog, "Marketing");
   await dialog.getByRole("button", { name: "Salva modifiche" }).click();
   await expect(dialog).toBeHidden({ timeout: 20_000 });
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
   await expect(header(page)).toContainText("E-commerce");
   await expect(timeline(page).getByText(`Titolo: ${job.title} → ${title}`)).toBeVisible();
-  await expect(timeline(page).getByText("Tipo: Sito vetrina → E-commerce")).toBeVisible();
+  await expect(timeline(page).getByText("Servizi: Sito vetrina → E-commerce")).toBeVisible();
 
   // an empty title is refused in the dialog
   await page.getByRole("button", { name: "Modifica progetto" }).click();

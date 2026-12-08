@@ -80,7 +80,7 @@ const T0 = new Date("2026-12-02T09:00:00Z").getTime();
 describe("conditions snapshot (I1)", () => {
   it("currentConditions renders the company name and hashes the text (sha256)", () => {
     const s = setup();
-    const c = currentConditions(getSettings(s.db), "web");
+    const c = currentConditions(getSettings(s.db));
     expect(c.text).toContain("inKarma");
     expect(c.text).not.toContain("{{");
     expect(c.hash).toBe(createHash("sha256").update(c.text).digest("hex"));
@@ -88,12 +88,12 @@ describe("conditions snapshot (I1)", () => {
 
   it("screen signature: snapshot stored; the project sheet keeps the signed text after the settings change", () => {
     const s = setup();
-    const before = currentConditions(getSettings(s.db), "web");
+    const before = currentConditions(getSettings(s.db));
     const sig = saveScreenSignature(s.db, { jobId: s.job.id, pngDataUrl: SIGN, signerName: "Mario Rossi" }, "u1", new Date(T0));
-    expect(sig.conditionsSnapshot).toEqual({ workspace: "web", text: before.text, hash: before.hash, at: T0 });
+    expect(sig.conditionsSnapshot).toEqual({ text: before.text, hash: before.hash, at: T0 });
     expect(getJob(s).signature?.conditionsSnapshot?.hash).toBe(before.hash);
 
-    updateSettings(s.db, { conditions: { web: "NUOVE CONDIZIONI DI MARZO per {{ragioneSociale}}" } });
+    updateSettings(s.db, { conditions: { text: "NUOVE CONDIZIONI DI MARZO per {{ragioneSociale}}" } });
     const doc = loadProjectSheetData(s.db, s.job.id, BASE)!;
     expect(doc.conditions).toBe(before.text);
     expect(doc.conditions).not.toContain("NUOVE CONDIZIONI");
@@ -105,14 +105,14 @@ describe("conditions snapshot (I1)", () => {
 
   it("an unsigned project prints the current text", () => {
     const s = setup();
-    updateSettings(s.db, { conditions: { web: "Testo attuale di {{ragioneSociale}}" } });
+    updateSettings(s.db, { conditions: { text: "Testo attuale di {{ragioneSociale}}" } });
     expect(loadProjectSheetData(s.db, s.job.id, BASE)!.conditions).toBe("Testo attuale di inKarma");
   });
 
   it("paper signature snapshots the text current when it is marked", () => {
     const s = setup();
     const sig = markPaperSigned(s.db, { jobId: s.job.id }, "u1", new Date(T0));
-    expect(sig.conditionsSnapshot?.text).toBe(currentConditions(getSettings(s.db), "web").text);
+    expect(sig.conditionsSnapshot?.text).toBe(currentConditions(getSettings(s.db)).text);
   });
 
   it("link: the page exposes the hash; signing with it snapshots exactly what was shown", async () => {
@@ -134,7 +134,7 @@ describe("conditions snapshot (I1)", () => {
     const { token } = await createSignLink(s.db, s.job.id, deps, { byUserId: "u1" });
     const page = loadSignPage(s.db, token, deps.now());
     if (page.state !== "active") throw new Error(page.state);
-    updateSettings(s.db, { conditions: { web: "Condizioni riviste dal legale" } });
+    updateSettings(s.db, { conditions: { text: "Condizioni riviste dal legale" } });
     const input = { token, pngDataUrl: SIGN, signerName: "Mario Rossi", ip: null };
     expect(() => signByToken(s.db, { ...input, conditionsHash: page.conditionsHash }, deps)).toThrow(CONDITIONS_CHANGED);
     expect(() => signByToken(s.db, { ...input, conditionsHash: "" }, deps)).toThrow(CONDITIONS_CHANGED);

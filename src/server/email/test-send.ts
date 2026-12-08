@@ -2,9 +2,11 @@ import type { Db } from "@/db/client";
 import type { Deps } from "@/server/deps";
 import { UserError } from "@/server/errors";
 import { SMTP_MISSING } from "@/server/mailer";
+import { getBrandLogo, logoUrl } from "@/server/brand-logo";
 import { getSettings } from "@/server/settings";
+import { brandWithLogo } from "./brand";
 import { findEmailKind, type EmailDraft } from "./catalog";
-import type { ComposedEmail } from "./send";
+import { logoAttachments, type ComposedEmail } from "./send";
 
 /** Preview and test send of an email kind with sample data (Impostazioni › Messaggi / Rinnovi). */
 
@@ -34,10 +36,14 @@ export function resetTestSendLimits(): void {
   g.__crmTestEmailSends?.clear();
 }
 
-export function previewEmail(db: Db, key: string, baseUrl: string, draft?: EmailDraft): ComposedEmail {
+export function previewEmail(db: Db, key: string, baseUrl: string, draft?: EmailDraft, logoSrc: "url" | "cid" = "url"): ComposedEmail {
   const kind = findEmailKind(key);
   if (!kind) throw new UserError("Email non trovata");
-  return kind.build(getSettings(db), { baseUrl, draft });
+  const settings = getSettings(db);
+  const image = brandWithLogo(db, settings).logo;
+  // the preview shows the logo from its public URL; the test send attaches it inline like a real email
+  const logo = image ? { image, url: logoSrc === "cid" ? "cid" : logoUrl(baseUrl, getBrandLogo(db)!) } : undefined;
+  return kind.build(settings, { baseUrl, draft, logo });
 }
 
 /**
@@ -51,10 +57,11 @@ export async function sendTestEmail(
 ): Promise<{ to: string }> {
   const to = input.user.email?.trim();
   if (!to) throw new UserError(TEST_NO_EMAIL);
-  const mail = previewEmail(db, input.key, deps.baseUrl, input.draft);
+  const mail = previewEmail(db, input.key, deps.baseUrl, input.draft, "cid");
+  const attachments = logoAttachments(brandWithLogo(db, getSettings(db)));
   takeTestSendSlot(input.user.id, deps.now());
   try {
-    await deps.mailer.send({ to, subject: `${TEST_PREFIX}${mail.subject}`, text: mail.text, html: mail.html });
+    await deps.mailer.send({ to, subject: `${TEST_PREFIX}${mail.subject}`, text: mail.text, html: mail.html, ...(attachments.length ? { attachments } : {}) });
   } catch (e) {
     console.error("[email-test]", e instanceof Error ? e.message : e);
     throw new UserError(e instanceof Error && e.message === SMTP_MISSING ? SMTP_MISSING : "Invio della prova non riuscito: riprova tra poco");

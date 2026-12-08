@@ -28,6 +28,10 @@ export type PublicQuoteView = {
   sentAt: string | null;
   canRespond: boolean;
   response: { decision: "approvato" | "rifiutato"; at: string } | null;
+  /** Imponibile / IVA / Totale lines under the amount (empty without VAT). */
+  rows?: { label: string; value: string }[];
+  /** "dd/MM/yyyy" when the printed validity is over: a notice shows above the form (answering stays possible). */
+  expiredOn?: string | null;
 };
 
 type Tone = "success" | "info" | "warning" | "error";
@@ -87,9 +91,23 @@ function outcome(s: RespondState): { tone: Tone; title: string; body: string } |
  * `quote` is null when the quote is no longer shown (e.g. the job was cancelled meanwhile): then
  * only the outcome message renders (or nothing at all).
  */
-export function QuotePanel({ token, code, quote }: { token: string; code: string; quote: PublicQuoteView | null }) {
+export function QuotePanel({
+  token,
+  code,
+  quote,
+  action = respondToQuoteAction,
+  bare = false,
+}: {
+  token: string;
+  code: string;
+  quote: PublicQuoteView | null;
+  /** The server action that records the answer: `/s/` (project token) or `/preventivo-` (quote token). */
+  action?: (prev: RespondState, form: FormData) => Promise<RespondState>;
+  /** Only the answer part: the quote page prints amount and description itself, on the letterhead. */
+  bare?: boolean;
+}) {
   const hydrated = useHydrated();
-  const [state, dispatch, pending] = useActionState(respondToQuoteAction, { kind: "idle" });
+  const [state, dispatch, pending] = useActionState(action, { kind: "idle" });
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
   const [ask, setAsk] = useState<"approve" | "reject">("approve");
@@ -163,6 +181,7 @@ export function QuotePanel({ token, code, quote }: { token: string; code: string
       className="overflow-hidden rounded-xl border bg-card shadow-xs"
       data-hydrated={hydrated}
     >
+      {!bare && (
       <div className="p-5 sm:p-6">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h2 id={ids.title} className="text-base font-semibold">
@@ -175,10 +194,21 @@ export function QuotePanel({ token, code, quote }: { token: string; code: string
           )}
         </div>
         <p className="mt-3 text-3xl font-semibold tracking-tight tabular-nums">{quote.amount}</p>
+        {quote.rows && quote.rows.length > 0 && (
+          <dl className="mt-1 space-y-0.5 text-sm text-muted-foreground" data-testid="quote-rows">
+            {quote.rows.map((r) => (
+              <div key={r.label} className="flex max-w-xs justify-between gap-4 tabular-nums">
+                <dt>{r.label}</dt>
+                <dd>{r.value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
         <p className="mt-3 text-sm leading-relaxed break-words whitespace-pre-wrap">{quote.description}</p>
       </div>
+      )}
 
-      {banner && <div className="px-5 pb-5 sm:px-6">{banner}</div>}
+      {banner && <div className={cn("px-5 pb-5 sm:px-6", bare && "pt-5")}>{banner}</div>}
 
       {quote.canRespond ? (
         <form
@@ -188,6 +218,19 @@ export function QuotePanel({ token, code, quote }: { token: string; code: string
             e.preventDefault(); // Enter in the name field: nothing is sent without choosing
           }}
         >
+          {quote.expiredOn && (
+            <p
+              role="note"
+              data-testid="quote-expired"
+              className="flex gap-2 rounded-lg border border-amber-600/30 bg-amber-500/10 p-3 text-sm text-amber-950 dark:text-amber-100"
+            >
+              <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>
+                La validità di questa offerta è terminata il {quote.expiredOn}. Può comunque approvarla: le confermeremo noi condizioni e
+                tempi.
+              </span>
+            </p>
+          )}
           <div className="space-y-1">
             <p className="text-sm font-semibold">La sua risposta</p>
             <p className="text-sm text-muted-foreground">Non procediamo senza la sua approvazione.</p>

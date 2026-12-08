@@ -14,7 +14,7 @@ function mailFrom(): string {
 }
 
 /**
- * Writes each message to `<dir>/<epoch-ms>-<rand>.json` (attachments as name + size only).
+ * Writes each message to `<dir>/<epoch-ms>-<rand>.json` (attachments as name + size, plus the cid of inline images).
  * Used in tests/e2e and whenever SMTP is not configured.
  */
 export function outboxMailer(dir: string = outboxDir()): Mailer {
@@ -30,7 +30,7 @@ export function outboxMailer(dir: string = outboxDir()): Mailer {
         subject: msg.subject,
         text: msg.text,
         ...(msg.html ? { html: msg.html } : {}),
-        attachments: (msg.attachments ?? []).map((a) => ({ filename: a.filename, size: a.content.length })),
+        attachments: (msg.attachments ?? []).map((a) => ({ filename: a.filename, size: a.content.length, ...(a.cid ? { cid: a.cid } : {}) })),
       };
       const file = path.join(/*turbopackIgnore: true*/ dir, `${now.getTime()}-${randomUUID().slice(0, 8)}.json`);
       writeFileSync(/*turbopackIgnore: true*/ file, JSON.stringify(record, null, 2));
@@ -88,7 +88,13 @@ export function smtpMailer(o: SmtpOptions): Mailer {
         subject: msg.subject,
         text: msg.text,
         html: msg.html,
-        attachments: msg.attachments?.map((a) => ({ filename: a.filename, content: a.content })),
+        attachments: msg.attachments?.map((a) => ({
+          filename: a.filename,
+          content: a.content,
+          ...(a.cid ? { cid: a.cid } : {}),
+          ...(a.contentType ? { contentType: a.contentType } : {}),
+          ...(a.contentDisposition ? { contentDisposition: a.contentDisposition } : {}),
+        })),
       });
     },
   };

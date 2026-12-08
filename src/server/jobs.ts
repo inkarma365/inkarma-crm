@@ -3,27 +3,19 @@ import { z } from "@/lib/zod-it";
 import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { assignmentRule, customer, domainName, job, jobAssignee, statusEvent } from "@/db/schema";
-import { isProjectType, projectTypeLabel, WORKSPACES, type Workspace } from "@/domain/catalog";
+import { JOB_CODE_PREFIX } from "@/domain/catalog";
 import { formatJobCode } from "@/domain/codes";
 import { DESCRIPTION_MAX, DESCRIPTION_MIN, isDeadline, MSG, TITLE_MAX } from "@/domain/intake";
 import { projectHref } from "@/domain/paths";
 import { matchAssignees, matchRuleAssignees, type Rule } from "@/domain/rules";
 import { getActiveUserIds } from "@/server/active-users";
 import type { Deps } from "@/server/deps";
+import { currentSelection, loadJobCatalog, validateSelection, writeSelection } from "@/server/categories";
+import { IntakeFieldError } from "@/server/errors";
 import { nextSequence } from "@/server/sequences";
 
-export { getActiveUserIds };
+export { getActiveUserIds, IntakeFieldError };
 export type Job = typeof job.$inferSelect;
-
-/** A business-rule failure tied to one input field (`null` = whole form). Message in Italian. */
-export class IntakeFieldError extends Error {
-  field: string | null;
-  constructor(field: string | null, message: string) {
-    super(message);
-    this.name = "IntakeFieldError";
-    this.field = field;
-  }
-}
 
 const optText = z
   .string()
@@ -31,7 +23,6 @@ const optText = z
   .optional()
   .transform((v) => (v ? v : undefined));
 
-const WS = ["web", "mkt"] as const;
 const URG = ["standard", "priorita", "emergenza"] as const;
 
 const title = z
@@ -49,10 +40,12 @@ const deadline = z.string().refine(isDeadline, MSG.deadline);
 /** "Nuovo progetto": the customer must already exist (`customerId`; see server/intake.ts `submitCustomer`). */
 export const intakeInput = z
   .object({
-    workspace: z.enum(WS),
     customerId: z.string({ error: MSG.customer }).min(1, MSG.customer),
     title,
-    projectType: z.string({ error: MSG.projectType }).min(1, MSG.projectType),
+    /** At least one active category. */
+    categoryIds: z.array(z.string().min(1, MSG.categoryInvalid), { error: MSG.categories }).min(1, MSG.categories).max(20),
+    /** Optional services; each must belong to one of the chosen categories. */
+    serviceIds: z.array(z.string().min(1, MSG.serviceInvalid)).max(60).optional(),
     description,
     urgency: z.enum(URG),
     deadline: deadline.optional(),
@@ -60,11 +53,6 @@ export const intakeInput = z
     linkedJobId: optText,
     /** Explicit assignees; absent or empty = the assignment rules decide. */
     assigneeIds: z.array(z.string().min(1)).max(50).optional(),
-  })
-  .superRefine((v, ctx) => {
-    if (!isProjectType(v.workspace, v.projectType)) {
-      ctx.addIssue({ code: "custom", message: MSG.projectType, path: ["projectType"] });
-    }
   });
 export type IntakeInput = z.input<typeof intakeInput>;
 
@@ -101,13 +89,8 @@ function romeYear(d: Date): number {
   return Number(new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome", year: "numeric" }).format(d));
 }
 
-function loadRules(db: Db, workspace: Workspace): Rule[] {
-  return db
-    .select()
-    .from(assignmentRule)
-    .where(eq(assignmentRule.workspace, workspace))
-    .orderBy(assignmentRule.position)
-    .all();
+function loadRules(db: Db): Rule[] {
+  return db.select().from(assignmentRule).orderBy(assignmentRule.position).all();
 }
 
 /**
@@ -121,9 +104,10 @@ function loadRules(db: Db, workspace: Workspace): Rule[] {
 export function recomputeAssignees(db: Db, jobId: string, { fallbackToAll = true } = {}): string[] {
   const j = db.select().from(job).where(eq(job.id, jobId)).get();
   if (!j) throw new Error("Progetto non trovato");
+  const sel = currentSelection(db, jobId);
   const wanted = (fallbackToAll ? matchAssignees : matchRuleAssignees)(
-    loadRules(db, j.workspace),
-    { workspace: j.workspace, projectType: j.category, urgency: j.urgency },
+    loadRules(db),
+    { categoryIds: sel.categoryIds, serviceIds: sel.serviceIds, urgency: j.urgency },
     getActiveUserIds(db),
   );
   const current = new Set(
@@ -166,7 +150,6 @@ export function createJob(
   deps: Deps,
 ): { job: Job; assigneeIds: string[] } {
   const input = intakeInput.parse(rawInput);
-  const ws = input.workspace;
   const now = deps.now();
 
   const result = db.transaction((txn) => {
@@ -176,19 +159,18 @@ export function createJob(
     if (input.linkedJobId) assertLinkable(tx, input.linkedJobId, { customerId: input.customerId });
     if (input.domainId) assertDomainOfCustomer(tx, input.domainId, input.customerId);
 
-    const n = nextSequence(tx, `job:${WORKSPACES[ws].prefix}:${romeYear(now)}`);
+    const selection = validateSelection(tx, input);
+    const n = nextSequence(tx, `job:${JOB_CODE_PREFIX}:${romeYear(now)}`);
     const id = crypto.randomUUID();
     const row = tx
       .insert(job)
       .values({
         id,
-        code: formatJobCode(ws, romeYear(now), n),
-        workspace: ws,
+        code: formatJobCode(romeYear(now), n),
         customerId: input.customerId,
         status: "brief",
         urgency: input.urgency,
         title: input.title,
-        category: input.projectType,
         description: input.description,
         deadline: input.deadline ?? null,
         domainId: input.domainId ?? null,
@@ -202,6 +184,7 @@ export function createJob(
       .returning()
       .get();
     if (!row) throw new Error("Creazione progetto fallita");
+    writeSelection(tx, id, selection);
 
     tx.insert(statusEvent)
       .values({
@@ -241,8 +224,10 @@ export const jobPatch = z
   .object({
     urgency: z.enum(URG),
     title,
-    /** Project type key. */
-    category: z.string().trim().min(1, MSG.projectType),
+    /** Replaces the categories (at least one); services of removed categories are dropped. */
+    categoryIds: z.array(z.string().min(1, MSG.categoryInvalid), { error: MSG.categories }).min(1, MSG.categories).max(20),
+    /** Replaces the services (each of a selected category). */
+    serviceIds: z.array(z.string().min(1, MSG.serviceInvalid)).max(60),
     description,
     deadline: deadline.nullable(),
     domainId: z.string().nullable(),
@@ -255,7 +240,7 @@ export type JobPatch = z.input<typeof jobPatch>;
 const emptyToNull = (v: string | null | undefined) => (v ? v : null);
 
 /**
- * Edit the project fields. When urgency or type change, assignees are
+ * Edit the project fields. When urgency, categories or services change, assignees are
  * recomputed (existing ones kept, new ones added and notified). If no rule matches the
  * new values nobody is added: the "all active users" fallback applies only at creation.
  */
@@ -276,9 +261,17 @@ export function updateJobDetails(
     const set: Partial<typeof job.$inferInsert> = { updatedAt: now };
     if (p.urgency !== undefined) set.urgency = p.urgency;
     if (p.title !== undefined) set.title = p.title;
-    if (p.category !== undefined) {
-      if (!isProjectType(prev.workspace, p.category)) throw new IntakeFieldError("category", MSG.projectType);
-      set.category = p.category;
+    let selectionChanged = false;
+    if (p.categoryIds !== undefined || p.serviceIds !== undefined) {
+      const cur = currentSelection(tx, id);
+      const categoryIds = p.categoryIds ?? cur.categoryIds;
+      // only the categories change: services of the categories left are dropped, the others stay
+      const catalogOfService = new Map(loadJobCatalog(tx, id).services.map((s) => [s.id, s.categoryId]));
+      const serviceIds = p.serviceIds ?? cur.serviceIds.filter((sid) => categoryIds.includes(catalogOfService.get(sid) ?? ""));
+      const next = validateSelection(tx, { categoryIds, serviceIds }, cur);
+      const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+      selectionChanged = !same(next.categoryIds, cur.categoryIds) || !same(next.serviceIds, cur.serviceIds);
+      if (selectionChanged) writeSelection(tx, id, next);
     }
     if (p.description !== undefined) set.description = p.description;
     if (p.deadline !== undefined) set.deadline = emptyToNull(p.deadline);
@@ -294,16 +287,11 @@ export function updateJobDetails(
     if (!row) throw new Error("Progetto non trovato");
     const routing =
       (p.urgency !== undefined && p.urgency !== prev.urgency) ||
-      (p.category !== undefined && p.category !== prev.category);
+      selectionChanged;
     const added = routing ? recomputeAssignees(tx, id, { fallbackToAll: false }) : [];
     const cust = tx.select().from(customer).where(eq(customer.id, row.customerId)).get();
     return { row, added, customerName: cust?.name ?? "" };
   });
   fireNotify(deps, assignmentNotice(out.row, out.customerName, out.added));
   return { job: out.row, addedAssigneeIds: out.added };
-}
-
-/** Label of a project's type ("Sito vetrina"), or "" when none. */
-export function jobTypeLabel(j: { workspace: Workspace; category: string | null }): string {
-  return j.category ? projectTypeLabel(j.workspace, j.category) : "";
 }
