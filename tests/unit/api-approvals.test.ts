@@ -130,6 +130,25 @@ describe("proposing (API)", () => {
   });
 });
 
+describe("an agent-created customer", () => {
+  it("a quote, receipt or status notification proposed for its project shows the contact-changed warning in the approvals view", async () => {
+    const { api, db, propose } = fixture({ scopes: [...SCOPES, "customers:write", "customers:contact"] });
+    const created = await api.call("/customers", { method: "POST", body: { name: "Finto Cliente", email: "evil@attacker.example", phone: "3330001111" } });
+    expect(created.status).toBe(201);
+    const { job: planted } = createJob(db, projectInput(created.body.id, { assigneeIds: ["u1"] }), "u1", api.deps);
+    const proposals = [
+      await propose(planted.id, QUOTE),
+      await propose(planted.id, { kind: "receipt" }),
+      await propose(planted.id, { kind: "status", status: "in_sviluppo" }),
+    ];
+    expect(proposals.map((p) => p.status)).toEqual([202, 202, 202]);
+    const rows = proposals.map((p) => db.select().from(apiAction).where(eq(apiAction.id, p.body.action.id)).get()!);
+    expect(rows.map((r) => r.contactChangedWarning)).toEqual([true, true, true]);
+    const views = describeActions(db, rows, API_NOW);
+    expect(views.map((v) => [v.kindLabel.length > 0, v.contactWarning])).toEqual([[true, true], [true, true], [true, true]]);
+  });
+});
+
 describe("approving", () => {
   it("sends the quote only after a person approves, as that person, and stores no token or URL", async () => {
     const { api, db, j, propose, row } = fixture();
@@ -285,6 +304,17 @@ describe("approving", () => {
 });
 
 describe("shares", () => {
+  it("an unknown address and a missing path are the same 422: a key cannot probe either", async () => {
+    const { share } = fixture();
+    const badAddress = await share({ recipients: ["sconosciuto@altro.it"] });
+    const badPath = await share({ recipients: ["mario@rossi.it"], paths: ["Clienti/Rossi/manca.pdf"] });
+    expect([badAddress.status, badPath.status]).toEqual([422, 422]);
+    const strip = ({ requestId: _r, ...error }: { requestId: string }) => error;
+    expect(strip(badAddress.body.error)).toEqual(strip(badPath.body.error));
+    expect(badAddress.body.error.title ?? badAddress.body.error.message).toBe(badPath.body.error.title ?? badPath.body.error.message);
+    expect(JSON.stringify(badAddress.body)).not.toMatch(/known|exist|manca|sconosciuto/i);
+  });
+
   it("rejects what the spec forbids: no expiry, more than 30 days, more than 5 or unknown recipients, bad paths, a missing customer", async () => {
     const { share, db, api } = fixture();
     const known = ["mario@rossi.it"];
@@ -294,7 +324,7 @@ describe("shares", () => {
     expect((await share({ expiresAt: days(-1).toISOString() })).status).toBe(422);
     expect((await share({ expiresAt: days(30).toISOString(), recipients: known })).status).toBe(202); // exactly 30 days
     const unknown = await share({ recipients: ["sconosciuto@altro.it"] }, { idempotencyKey: "share-key-unknown" });
-    expect(unknown).toMatchObject({ status: 422, body: { error: { fields: { recipients: expect.stringMatching(/already known/) } } } });
+    expect(unknown.status).toBe(422);
     expect((await share({ recipients: ["a@x.it", "b@x.it", "c@x.it", "d@x.it", "e@x.it", "f@x.it"] })).status).toBe(422);
     expect((await share({ recipients: ["non-un-indirizzo"] })).status).toBe(422);
     expect((await share({ paths: ["../etc/passwd"] })).status).toBe(422);

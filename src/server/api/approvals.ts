@@ -134,6 +134,11 @@ function eligibleCond(db: Db, userId: string): SQL | undefined | null {
 
 // ── proposal ─────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * One answer for "this address is not known to the CRM" and "this path does not exist": with
+ * different messages a key that may only propose shares could probe the drive and the address book.
+ */
+const shareUnavailable = () => invalid("request", "A path or a recipient cannot be used for a share request");
 const invalid = (field: string, message: string) => new ApiError(422, "validation_failed", "Invalid input", { fields: { [field]: message } });
 const normEmail = (e: string | null | undefined) => e?.trim().toLowerCase() || null;
 const normPhone = (p: string | null | undefined) => p?.trim() || null;
@@ -235,7 +240,7 @@ async function proposeShare(db: Db, input: ProposalInputs["share.create"], now: 
   for (const r of recipients) {
     const known = recipientSource(db, r);
     if (known) recipientSources[r] = known.source;
-    if (!known) throw invalid("recipients", "Only addresses already known to the CRM (a customer's email or a sender in the mailboxes) are allowed");
+    if (!known) throw shareUnavailable();
   }
 
   let paths: string[];
@@ -248,7 +253,7 @@ async function proposeShare(db: Db, input: ProposalInputs["share.create"], now: 
   for (const p of paths) if (p === "" || !isCleanPath(p)) throw invalid("paths", "Invalid path");
   try {
     const driver = getDriver(input.storage);
-    for (const p of paths) if (!(await driver.stat(p))) throw invalid("paths", "A path does not exist in the storage");
+    for (const p of paths) if (!(await driver.stat(p))) throw shareUnavailable();
   } catch (e) {
     if (e instanceof ApiError) throw e;
     if (e instanceof UserError) throw unprocessable("The storage is not available");
