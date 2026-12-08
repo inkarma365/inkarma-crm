@@ -13,6 +13,45 @@ Regole:
 
 ## Non ancora pubblicato
 
+### Servizi aggiuntivi, pagamenti, solleciti e registro email
+
+Progetto: [docs/servizi-aggiuntivi/design.md](docs/servizi-aggiuntivi/design.md).
+Commit: `938fe82` schema, `9fd2ed5` registro email, `228b27a` aggiuntivi e pagamenti, `4287884` avvisi e solleciti.
+Migrazione: `drizzle/20261208123220_servizi_aggiuntivi` (nuova tabella `email_log`; `service` + `parentServiceId`,
+`paymentMethod`, `reminderDays`; `renewal_log` + `paymentStatus`, `paymentMethod`, `paidAt`, `paidById`, `paymentNote`).
+
+**Cosa e dove**
+
+- Un servizio aggiuntivo è un `service` con `parentServiceId` (un solo livello, stesso cliente: `checkParent` in
+  `src/server/services.ts`). Stato mostrato: `serviceState` (`src/domain/service-state.ts`).
+- «Rinnovato» è diventato «Registra rinnovo» (importo, metodo, pagato / da incassare), anche per i domini gestiti.
+  `/rinnovi` ha la sezione «Da incassare» con «Segna pagato».
+- Preavvisi per singolo servizio; solleciti dopo la scadenza per i soli servizi (`renewal_reminder.leadDays` negativo;
+  `currentStage` in `src/server/renewal-reminders.ts`); `{{pagamento}}` con le istruzioni di `settings.payments`.
+- Registro delle email automatiche: `withEmailLog` (`src/server/email-log.ts`) avvolge il mailer in `getDeps()`;
+  pagina `/email` e riquadro «Ultime email» nella scheda cliente, solo amministratori; il monitor worker cancella le
+  righe oltre 365 giorni e marca «sconosciuta» quelle ferme «in invio» da più di un'ora. La Posta non c'entra.
+
+**Trappole**
+
+- **Al primo avvio partono solleciti.** Prima, passata la scadenza, non partiva più nulla. Ora un servizio scaduto da
+  non più di 45 giorni (ultimo sollecito + 30) e non segnato come rinnovato riceve un sollecito, anche se il cliente ha
+  già pagato fuori dal CRM. Prima di pubblicare: registrare i rinnovi mancanti, oppure spegnere i solleciti in
+  Impostazioni › Rinnovi subito dopo il deploy, prima dell'ora di invio. (Il §4.2 del progetto descrive in modo
+  inesatto il comportamento precedente.)
+- Un testo di promemoria già personalizzato e salvato non acquista da solo `{{pagamento}}`: va inserito a mano.
+- `mailer.send` ora richiede `meta` (tipo e collegamenti): una chiamata nuova senza `meta` non compila, di proposito.
+  Il registro non blocca mai un invio.
+- Il registro conserva per un anno il testo delle email, compresi i link personali (file, firma, stato progetto).
+  Chi accede al database o ai backup li legge.
+- Reinviare dal registro non aggiorna l'esito mostrato sul progetto o sulla condivisione di file.
+- «Registra rinnovo» su un dominio scrive la scadenza manuale (+1 anno): usarlo solo se il rinnovo presso il registrar
+  è già fatto, altrimenti il CRM smette di segnalare quella scadenza.
+- `nextRenewalKey` àncora il giorno alla data di inizio solo se la scadenza corrente segue ancora quella serie: un
+  aggiuntivo allineato (o una data corretta a mano) mantiene il proprio giorno.
+- **Merge:** se nel frattempo entrano altre migrazioni, dopo il rebase eliminare la cartella di questa migrazione e
+  rigenerarla con `npm run db:generate -- --name servizi_aggiuntivi` (non fondere gli snapshot a mano), poi `tsc`.
+
 ### Logo e favicon ufficiali inKarma
 
 - Logo e favicon ora sono il marchio ufficiale inKarma (`assets/brand/mark.svg`, copia UI in `public/icons/mark.svg`, pubblica): sidebar, barra mobile, `/login`, `/health`, favicon SVG + `favicon.ico`, icone PWA, badge e splash rigenerati da `scripts/render-icons.mjs`. Colori, font e testi invariati.

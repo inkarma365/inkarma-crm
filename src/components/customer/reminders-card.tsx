@@ -69,7 +69,7 @@ export async function CustomerRemindersCard({ customerId }: { customerId: string
   if (!rows.length && !upcoming && !warnNoEmail) return null;
 
   return (
-    <Card>
+    <Card className="mb-6">
       <CardHeader>
         <CardTitle><h2>Promemoria</h2></CardTitle>
       </CardHeader>

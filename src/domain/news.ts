@@ -27,6 +27,19 @@ export type NewsRelease = {
 /** Newest first. */
 export const NEWS: readonly NewsRelease[] = [
   {
+    n: 7,
+    date: "2026-12-08",
+    title: "Servizi aggiuntivi, pagamenti e solleciti",
+    items: [
+      { title: "Servizi aggiuntivi", text: "Nella scheda del cliente, dal menu di un servizio scegli «Aggiungi servizio aggiuntivo»: per esempio lo spazio in più di un hosting. Compare sotto il servizio principale, e con «Allinea alla scadenza del principale» scadono lo stesso giorno." },
+      { title: "Registra rinnovo", text: "Il pulsante «Rinnovato» ora si chiama «Registra rinnovo»: indichi importo, metodo di pagamento e se è già stato pagato. Quello che resta da pagare è nella pagina «Rinnovi», alla voce «Da incassare», con il pulsante «Segna pagato»." },
+      { title: "Stato di ogni servizio", text: "Accanto a ogni servizio vedi subito se è attivo, in scadenza, scaduto o da incassare, e come paga il cliente." },
+      { title: "Avvisi su misura e solleciti", text: "Per ogni servizio puoi scegliere quanti giorni prima avvisare il cliente. Se un servizio scade e non viene registrato il rinnovo, il cliente riceve da solo un sollecito: controlla di aver registrato i rinnovi già pagati." },
+      { title: "Testi dei solleciti e come pagare", text: "In Impostazioni › Rinnovi scegli quando inviare i solleciti, ne scrivi il testo e inserisci le istruzioni di pagamento (per esempio l'IBAN) che compaiono nelle email.", adminOnly: true },
+      { title: "Email inviate", text: "La nuova pagina «Email inviate» elenca le email automatiche del CRM: a chi sono andate, quando e se sono partite. Quelle non riuscite, senza allegati, si possono reinviare. Le trovi anche nella scheda del cliente.", adminOnly: true },
+    ],
+  },
+  {
     n: 6,
     date: "2026-12-06",
     title: "Pagina dello stato dei servizi più chiara",
