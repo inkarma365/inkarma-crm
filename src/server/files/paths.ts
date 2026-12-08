@@ -9,6 +9,14 @@ export class DriveNotFoundError extends UserError {
   }
 }
 
+/** The target of a create / rename / move already exists (typed, so callers never parse the Italian message). */
+export class DriveExistsError extends UserError {
+  constructor(message = "Esiste già un elemento con questo nome") {
+    super(message);
+    this.name = "DriveExistsError";
+  }
+}
+
 const MAX_SEGMENT_BYTES = 255;
 const MAX_PATH_CHARS = 1024;
 // C0 controls and DEL: they break headers, XML and terminals, and NUL truncates C strings

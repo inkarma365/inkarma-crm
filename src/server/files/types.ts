@@ -39,11 +39,15 @@ export interface StorageDriver {
   list(path: string): Promise<DriveEntry[]>;
   stat(path: string): Promise<DriveEntry | null>;
   read(path: string, range?: ByteRange): Promise<Readable>;
-  /** Creates or replaces a file; parent folders must exist (mkdir first). */
-  write(path: string, body: Readable, size?: number): Promise<void>;
-  /** Recursive; no error if it exists. */
-  mkdir(path: string): Promise<void>;
-  /** Rename / move; fails with UserError if `to` exists. */
+  /**
+   * Creates or replaces a file; parent folders must exist (mkdir first). With `exclusive` nothing is
+   * ever replaced: an existing target fails with DriveExistsError (atomically on the local disk,
+   * `If-None-Match: *` plus a prior check on WebDAV).
+   */
+  write(path: string, body: Readable, size?: number, opts?: { exclusive?: boolean }): Promise<void>;
+  /** Recursive; no error if it exists. With `exclusive`: not recursive, DriveExistsError if it exists, DriveNotFoundError if the parent is missing. */
+  mkdir(path: string, opts?: { exclusive?: boolean }): Promise<void>;
+  /** Rename / move; fails with DriveExistsError (a UserError) if `to` exists. */
   move(from: string, to: string): Promise<void>;
   /** File or folder (recursive); no error if missing. */
   remove(path: string): Promise<void>;

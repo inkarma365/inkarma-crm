@@ -2,12 +2,12 @@
 // root, also after realpath (a symbolic link cannot lead out). Agent F1.
 import { randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { lstat, mkdir, readdir, realpath, rename, rm, statfs, unlink } from "node:fs/promises";
+import { link, lstat, mkdir, readdir, realpath, rename, rm, statfs, unlink } from "node:fs/promises";
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { UserError } from "@/server/errors";
-import { baseName, DriveNotFoundError, guessMime, normalizeDrivePath } from "./paths";
+import { baseName, DriveExistsError, DriveNotFoundError, guessMime, normalizeDrivePath } from "./paths";
 import type { ByteRange, DriveEntry, SpaceInfo, StorageDriver } from "./types";
 
 /** Prefix of the half-written files: hidden from listings, removed on failure. */
@@ -15,7 +15,7 @@ const TMP_PREFIX = ".crm-tmp-";
 
 function isInside(parent: string, child: string): boolean {
   const rel = path.relative(parent, child);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) &&!path.isAbsolute(rel));
 }
 
 function code(e: unknown): string | undefined {
@@ -156,12 +156,16 @@ export class LocalDriver implements StorageDriver {
     return createReadStream(/*turbopackIgnore: true*/ abs, range ? { start: range.start, end: range.end } : undefined);
   }
 
-  async write(p: string, body: Readable, size?: number): Promise<void> {
+  async write(p: string, body: Readable, size?: number, opts: { exclusive?: boolean } = {}): Promise<void> {
     const norm = normalizeDrivePath(p);
     if (!norm) throw new UserError("Percorso non valido");
     const abs = await this.resolve(norm);
     const existing = await this.stat(norm);
-    if (existing?.type === "dir") throw new UserError("Esiste già una cartella con questo nome");
+    if (existing?.type === "dir") throw new DriveExistsError("Esiste già una cartella con questo nome");
+    if (opts.exclusive && existing) {
+      body.destroy();
+      throw new DriveExistsError();
+    }
     const parent = await this.stat(norm.includes("/") ? norm.slice(0, norm.lastIndexOf("/")) : "");
     if (!parent || parent.type !== "dir") {
       body.destroy();
@@ -176,20 +180,47 @@ export class LocalDriver implements StorageDriver {
     try {
       await pipeline(body, createWriteStream(/*turbopackIgnore: true*/ tmp, { flags: "wx" }));
       if (size !== undefined && written !== size) throw new UserError("Il file è incompleto: caricamento interrotto");
-      await rename(/*turbopackIgnore: true*/ tmp, /*turbopackIgnore: true*/ abs);
+      if (opts.exclusive) await this.linkExclusive(tmp, abs);
+      else await rename(/*turbopackIgnore: true*/ tmp, /*turbopackIgnore: true*/ abs);
     } catch (e) {
       await unlink(/*turbopackIgnore: true*/ tmp).catch(() => undefined);
       if (code(e) === "ENOSPC") throw new UserError("Spazio esaurito sul disco del server");
       throw e;
+    } finally {
+      // exclusive: the temporary name is a second link to the finished file
+      if (opts.exclusive) await unlink(/*turbopackIgnore: true*/ tmp).catch(() => undefined);
     }
   }
 
-  async mkdir(p: string): Promise<void> {
+  /**
+   * Puts the file `from` at `to` without ever replacing anything: link(2) fails with EEXIST if
+   * `to` exists (a link too), atomically. Where hard links are unavailable it falls back to a check
+   * followed by rename (a small race window). The caller removes `from` afterwards.
+   */
+  private async linkExclusive(from: string, to: string): Promise<void> {
+    try {
+      await link(/*turbopackIgnore: true*/ from, /*turbopackIgnore: true*/ to);
+    } catch (e) {
+      if (code(e) === "EEXIST") throw new DriveExistsError();
+      if (code(e) === "EPERM" || code(e) === "ENOTSUP" || code(e) === "EOPNOTSUPP" || code(e) === "EXDEV" || code(e) === "EMLINK") {
+        if (await this.statRaw(to)) throw new DriveExistsError();
+        await rename(/*turbopackIgnore: true*/ from, /*turbopackIgnore: true*/ to);
+        return;
+      }
+      throw e;
+    }
+  }
+
+  async mkdir(p: string, opts: { exclusive?: boolean } = {}): Promise<void> {
     const norm = normalizeDrivePath(p);
     const abs = await this.resolve(norm);
     try {
-      await mkdir(/*turbopackIgnore: true*/ abs, { recursive: true });
+      await mkdir(/*turbopackIgnore: true*/ abs, { recursive: !opts.exclusive });
     } catch (e) {
+      if (opts.exclusive) {
+        if (code(e) === "EEXIST") throw new DriveExistsError();
+        if (code(e) === "ENOENT" || code(e) === "ENOTDIR") throw new DriveNotFoundError("La cartella di destinazione non esiste");
+      }
       if (code(e) === "EEXIST" || code(e) === "ENOTDIR") throw new UserError("Esiste già un file con questo nome");
       if (code(e) === "ENOSPC") throw new UserError("Spazio esaurito sul disco del server");
       throw e;
@@ -204,12 +235,21 @@ export class LocalDriver implements StorageDriver {
     const absFrom = await this.resolve(f, true);
     const absTo = await this.resolve(t, true);
     if (!(await this.stat(f))) throw new DriveNotFoundError();
-    if (await this.statRaw(absTo)) throw new UserError("Esiste già un elemento con questo nome");
+    if (await this.statRaw(absTo)) throw new DriveExistsError();
     try {
-      await rename(/*turbopackIgnore: true*/ absFrom, /*turbopackIgnore: true*/ absTo);
+      const src = await lstat(/*turbopackIgnore: true*/ absFrom);
+      if (src.isFile()) {
+        // a file is linked, not renamed: rename(2) would silently replace a file created meanwhile
+        await this.linkExclusive(absFrom, absTo);
+        await unlink(/*turbopackIgnore: true*/ absFrom);
+      } else {
+        // a folder cannot be hard-linked: renaming onto an EMPTY folder created in this instant still wins
+        await rename(/*turbopackIgnore: true*/ absFrom, /*turbopackIgnore: true*/ absTo);
+      }
     } catch (e) {
+      if (e instanceof UserError) throw e;
       if (code(e) === "ENOENT") throw new UserError("La cartella di destinazione non esiste");
-      if (code(e) === "ENOTEMPTY" || code(e) === "EEXIST") throw new UserError("Esiste già un elemento con questo nome");
+      if (code(e) === "ENOTEMPTY" || code(e) === "EEXIST") throw new DriveExistsError();
       throw e;
     }
   }

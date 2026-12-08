@@ -4,7 +4,7 @@
 // Authorization header: they never appear in URLs, logs or error messages. Agent F1.
 import { Readable, Transform } from "node:stream";
 import { UserError } from "@/server/errors";
-import { baseName, DriveNotFoundError, guessMime, normalizeDrivePath } from "./paths";
+import { baseName, DriveExistsError, DriveNotFoundError, guessMime, normalizeDrivePath } from "./paths";
 import type { ByteRange, DriveEntry, SpaceInfo, StorageDriver } from "./types";
 
 export type WebDavConfig = { url: string; user: string; pass: string; root: string };
@@ -218,7 +218,7 @@ export class WebDavDriver implements StorageDriver {
     if (status === 404) return new DriveNotFoundError();
     if (status === 507) return new UserError("Spazio esaurito su Hetzner");
     if (status === 409) return new UserError("La cartella di destinazione non esiste");
-    if (status === 412) return new UserError("Esiste già un elemento con questo nome");
+    if (status === 412) return new DriveExistsError();
     if (status === 423) return new UserError("L'elemento è bloccato su Hetzner: riprova tra poco");
     if (status === 429 || status === 503) return new UserError("Hetzner è occupato: riprova tra poco");
     if (status === 416) return new UserError("Intervallo non valido");
@@ -337,10 +337,18 @@ export class WebDavDriver implements StorageDriver {
     return raw;
   }
 
-  async write(p: string, body: Readable, size?: number): Promise<void> {
+  async write(p: string, body: Readable, size?: number, opts: { exclusive?: boolean } = {}): Promise<void> {
     const norm = normalizeDrivePath(p);
     if (!norm) throw new UserError("Percorso non valido");
     const headers: Record<string, string> = { "Content-Type": "application/octet-stream" };
+    if (opts.exclusive) {
+      // not every server honours If-None-Match, so look first too (a race window remains there)
+      if (await this.stat(norm)) {
+        body.destroy();
+        throw new DriveExistsError();
+      }
+      headers["If-None-Match"] = "*";
+    }
     if (size !== undefined) headers["Content-Length"] = String(size);
     const ac = new AbortController();
     body.once("error", () => ac.abort());
@@ -383,11 +391,19 @@ export class WebDavDriver implements StorageDriver {
     throw this.statusError(res.status);
   }
 
-  async mkdir(p: string): Promise<void> {
+  async mkdir(p: string, opts: { exclusive?: boolean } = {}): Promise<void> {
     const norm = normalizeDrivePath(p);
     if (!norm) {
       await this.ensureRoot();
       return;
+    }
+    if (opts.exclusive) {
+      // MKCOL does not create parents (409) and refuses an existing target (405): exactly the contract
+      const status = await this.mkcol(this.urlOf(norm));
+      if (status === 201) return;
+      if (status === 405) throw new DriveExistsError();
+      if (status === 409) throw new DriveNotFoundError("La cartella di destinazione non esiste");
+      throw this.statusError(status);
     }
     const segs = norm.split("/");
     // try the whole path first; only when a parent is missing walk down from the top
@@ -410,7 +426,7 @@ export class WebDavDriver implements StorageDriver {
     if (!f || !t) throw new UserError("Non si può spostare la cartella principale");
     if (t === f || t.startsWith(`${f}/`)) throw new UserError("Non si può spostare una cartella dentro sé stessa");
     // not every server honours "Overwrite: F", so look first
-    if (await this.stat(t)) throw new UserError("Esiste già un elemento con questo nome");
+    if (await this.stat(t)) throw new DriveExistsError();
     const src = await this.stat(f);
     if (!src) throw new DriveNotFoundError();
     const res = await this.request("MOVE", this.urlOf(f, src.type === "dir"), {
