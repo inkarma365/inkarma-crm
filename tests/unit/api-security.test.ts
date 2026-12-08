@@ -5,7 +5,7 @@ import { API_SCOPES } from "@/server/api/scopes";
 import { registry } from "@/server/api/registry";
 import type { ApiOperation, OperationInput } from "@/server/api/registry/types";
 import { setServiceAccountActive } from "@/server/api/service-accounts";
-import { API_NOW, setupApi, type CallOptions } from "../helpers/api";
+import { API_NOW, createHumanSession, setupApi, type CallOptions } from "../helpers/api";
 import { fakeOps } from "../helpers/api-fake-ops";
 
 /**
@@ -71,10 +71,15 @@ describe.each(ALL.map((op) => [op.id, op] as const))("%s", (_id, op) => {
     expect((await api.call(path, opts)).status).toBe(401);
   });
 
-  it("a session cookie without a key: 401 (cookies are ignored)", async () => {
+  it("a REAL session cookie without a key: 401 (cookies are ignored)", async () => {
     const api = setupApi({ scopes: neededScopes(op), registry: ALL });
-    const r = await api.call(path, { ...opts, key: null, headers: { cookie: "better-auth.session_token=anything.signed; __Secure-better-auth.session_token=x" } });
+    const human = await createHumanSession(api.db);
+    // the cookie is genuine: Better Auth itself resolves it to the person
+    expect(human.cookie).toMatch(/session_token=/);
+    expect(human.userId).not.toBeNull();
+    const r = await api.call(path, { ...opts, key: null, headers: { cookie: human.cookie } });
     expect(r.status).toBe(401);
+    expect(r.body.error.code).toBe("invalid_api_key");
   });
 
   it.each(["api_key", "key", "token"])("key in the query string (?%s=): 400", async (name) => {

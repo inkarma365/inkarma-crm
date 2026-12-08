@@ -128,3 +128,11 @@ Modificati: `src/server/api/idempotency.ts`, `src/proxy.ts`, `src/lib/public-pat
 - Il parametro `now` di `handleHttp` serve ai test; in produzione è `new Date()`.
 - `getDeps()` è letto a ogni richiesta (come nelle altre route); se è costoso va messo in cache.
 - Il proxy risponde 411 anche a un `POST` senza body e senza `Content-Length`: i client HTTP standard mandano `Content-Length: 0`; un client che non lo fa deve aggiungerlo (va scritto nella documentazione per chi costruisce l'agente, Task 12).
+
+## Fix round 1: cookie di sessione reale
+
+Review: il test «cookie di sessione valido, nessuna chiave → 401» mandava una stringa finta.
+
+- `tests/helpers/api.ts`: nuova `createHumanSession(db, email?, password?)`. Crea una persona con la vera istanza Better Auth (`createAuth(db)`), fa `signInEmail` con `returnHeaders`, ricava l'header `Cookie` dai `Set-Cookie` (nome e valore firmato reali) e lo risolve con `auth.api.getSession`, restituendo `{ cookie, userId, email }`.
+- `tests/unit/api-security.test.ts`: il test generato crea una sessione reale per ogni operazione, verifica che il cookie contenga `session_token=` e che Better Auth lo risolva a un utente (`userId` non null), poi chiama senza `Authorization` e asserisce 401 `invalid_api_key`. Non può degradare a un cookie finto.
+- Comando: `npx vitest run tests/unit/api-security.test.ts tests/unit/api-pipeline.test.ts` → 2 file, 190 test passati. `tsc` ed eslint puliti.

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { vi } from "vitest";
 import type { Db } from "@/db/client";
+import { createAuth } from "@/lib/auth-core";
 import { user } from "@/db/schema";
 import { resetAuditAggregates } from "@/server/api/audit";
 import { type CreateApiKeyInput, createApiKey, resetPepperWarning } from "@/server/api/keys";
@@ -23,6 +24,23 @@ export function resetApiState(): void {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   delete process.env.TRUSTED_PROXY_HOPS;
   delete process.env.API_DISABLED;
+}
+
+/**
+ * Signs a human in through the real Better Auth instance and returns the `Cookie` header a browser
+ * would send (real cookie name, signed value), plus the session as Better Auth itself resolves it.
+ * Use it to prove that a session is never accepted where an API key is required.
+ */
+export async function createHumanSession(db: Db, email = "persona@x.it", password = "Password-123") {
+  const auth = createAuth(db);
+  await auth.api.createUser({ body: { email, name: "Persona", password, role: "user" } });
+  const { headers } = await auth.api.signInEmail({ body: { email, password }, returnHeaders: true });
+  const cookie = headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+  const resolved = await auth.api.getSession({ headers: new Headers({ cookie }) });
+  return { cookie, userId: resolved?.user.id ?? null, email };
 }
 
 export type ApiKeyFixture = { id: string; keyId: string; plaintext: string };
