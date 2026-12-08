@@ -283,6 +283,11 @@ async function execute(
     }
     return await finish(outcome);
   } catch (err) {
+    // a ZodError that reaches here came from a service re-validating with its own schema (our own
+    // input validation throws an ApiError): the client sees a 422, but it may hide a server bug
+    if (err instanceof ZodError) {
+      console.error(`[api] ${requestId} ${op?.id ?? "?"}: internal ZodError mapped to 422`, err.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
+    }
     const apiError = toApiError(err);
     if (reservation) {
       // nothing was executed (precondition or quota refused, possibly inside the handler): free the key for the retry

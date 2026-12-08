@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z, ZodError } from "zod";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { queryOf } from "@/server/api/pipeline";
 import { defineOperation } from "@/server/api/registry/types";
@@ -84,6 +84,37 @@ describe("handler headers cannot override the hardening headers", () => {
     expect(r.status).toBe(200);
     check(r, "text/plain");
     expect(r.headers.get("content-disposition")).toBe('attachment; filename="a.txt"');
+  });
+});
+
+describe("an internal ZodError", () => {
+  it("is still a 422 for the client but is logged server-side with the request id", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const op = defineOperation({
+      id: "zod.internal",
+      method: "GET",
+      path: "/zod-internal",
+      scopes: ["customers:read"],
+      rateClass: "read",
+      input: {},
+      output: dto,
+      mutation: false,
+      ifMatch: false,
+      audit: { resourceType: "zod", resourceId: () => null },
+      summary: "zod",
+      description: "zod",
+      async handler() {
+        z.object({ campo: z.string() }).parse({}); // a service re-validating with its own schema, and a server bug
+        throw new ZodError([]);
+      },
+    });
+    const api = setupApi({ scopes: ["customers:read"], registry: [op] });
+    const r = await api.call("/zod-internal");
+    expect(r.status).toBe(422);
+    const requestId = r.headers.get("x-request-id")!;
+    const logged = log.mock.calls.find((c) => String(c[0]).includes(requestId));
+    expect(logged, "console.error with the requestId").toBeTruthy();
+    expect(String(logged![0])).toContain("zod.internal");
   });
 });
 
