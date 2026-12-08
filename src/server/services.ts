@@ -5,13 +5,16 @@ import { annualCents, BILLING_PERIODS, nextRenewalKey, SERVICE_KINDS } from "@/d
 import { effectiveExpiryKey } from "@/domain/domain-expiry";
 import { displayDomainName } from "@/domain/domain-name";
 import { addDaysKey, isDateKey, romeDateKey } from "@/domain/rome-time";
-import { UserError } from "@/server/errors";
+import { userError } from "@/server/errors";
 import { listRenewals, type RenewalItem } from "@/server/renewals";
 import { z } from "@/lib/zod-it";
+import msg from "@/i18n/messages/server-core";
+import { vmsg } from "@/i18n/zod";
+import type { Locale } from "@/i18n/locales";
 
 export type Service = typeof service.$inferSelect;
 
-const dayKey = z.string().refine(isDateKey, "Data non valida");
+const dayKey = z.string().refine(isDateKey, vmsg(msg, "validation.dateInvalid"));
 const optDay = z
   .union([z.literal(""), dayKey])
   .nullish()
@@ -20,14 +23,14 @@ const optText = (max: number) =>
   z
     .string()
     .trim()
-    .max(max, `Massimo ${max} caratteri`)
+    .max(max, vmsg(msg, "validation.max", { max }))
     .nullish()
     .transform((v) => (v ? v : null));
-const cents = z.number().int("Importo non valido").min(0, "L'importo non può essere negativo").max(100_000_000_00, "Importo troppo alto");
+const cents = z.number().int(vmsg(msg, "validation.amountInvalid")).min(0, vmsg(msg, "validation.amountNegative")).max(100_000_000_00, vmsg(msg, "validation.amountTooHigh"));
 
 export const serviceInput = z.object({
   kind: z.enum(SERVICE_KINDS),
-  description: z.string().trim().min(1, "Scrivi una descrizione").max(200, "Massimo 200 caratteri"),
+  description: z.string().trim().min(1, vmsg(msg, "services.descriptionRequired")).max(200, vmsg(msg, "validation.max", { max: 200 })),
   domainId: z
     .string()
     .max(100)
@@ -50,18 +53,18 @@ export type ParsedServiceInput = z.output<typeof serviceInput>;
 function checkDomain(db: Db, customerId: string, domainId: string | null) {
   if (!domainId) return;
   const d = db.select({ customerId: domainName.customerId }).from(domainName).where(eq(domainName.id, domainId)).get();
-  if (!d || d.customerId !== customerId) throw new UserError("Il dominio scelto non appartiene a questo cliente");
+  if (!d || d.customerId !== customerId) throw userError(msg, "services.domainOtherCustomer");
 }
 
 function getService(db: Db, id: string): Service {
   const s = db.select().from(service).where(eq(service.id, id)).get();
-  if (!s) throw new UserError("Servizio non trovato");
+  if (!s) throw userError(msg, "notFound.service");
   return s;
 }
 
 export function createService(db: Db, customerId: string, input: ServiceInput, byUserId: string, now: Date = new Date()): Service {
   const i = serviceInput.parse(input);
-  if (!db.select({ id: customer.id }).from(customer).where(eq(customer.id, customerId)).get()) throw new UserError("Cliente non trovato");
+  if (!db.select({ id: customer.id }).from(customer).where(eq(customer.id, customerId)).get()) throw userError(msg, "notFound.customer");
   checkDomain(db, customerId, i.domainId);
   return db
     .insert(service)
@@ -97,8 +100,8 @@ export function reactivateService(db: Db, id: string, now: Date = new Date()): v
 export function markServiceRenewed(db: Db, id: string, byUserId: string | null, now: Date = new Date()): { from: string; to: string } {
   return db.transaction((tx) => {
     const s = tx.select().from(service).where(eq(service.id, id)).get();
-    if (!s) throw new UserError("Servizio non trovato");
-    if (s.cancelledAt) throw new UserError("Il servizio è cessato: riattivalo prima di rinnovarlo");
+    if (!s) throw userError(msg, "notFound.service");
+    if (s.cancelledAt) throw userError(msg, "services.cancelled");
     const to = nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt);
     tx.update(service).set({ nextRenewalAt: to, updatedAt: now }).where(eq(service.id, id)).run();
     tx.insert(renewalLog)
@@ -189,10 +192,10 @@ export type RenewalsOverview = {
   };
 };
 
-export function renewalsOverview(db: Db, { days, todayKey }: { days: number; todayKey: string }): RenewalsOverview {
+export function renewalsOverview(db: Db, { days, todayKey, locale }: { days: number; todayKey: string; locale?: Locale }): RenewalsOverview {
   const toKey = addDaysKey(todayKey, days);
   // every overdue item, however old: it stays here until it is renewed, cancelled or edited
-  const all = listRenewals(db, { toKey });
+  const all = listRenewals(db, { toKey, locale });
 
   const reminders = db.select().from(renewalReminder).all();
   const reminderFor = (it: RenewalItem): RenewalRow["reminder"] => {

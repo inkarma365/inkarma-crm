@@ -10,6 +10,10 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import type { QuickLink } from "@/domain/defaults";
 import { QUICK_LINK_LIMITS, quickLinkSchema, quickLinksSchema } from "@/domain/settings-validation";
+import { useLocale, useT } from "@/i18n/client";
+import messages from "@/i18n/messages/settings-company";
+import { localizeZodIssue } from "@/i18n/zod";
+import type { Locale } from "@/i18n/locales";
 import { SaveBar } from "./save-bar";
 import { SettingsCard } from "./section";
 
@@ -30,7 +34,7 @@ function move<T>(list: T[], from: number, to: number): T[] {
 }
 
 /** Per-row field errors, by row id. */
-function rowErrors(rows: Row[]): Record<string, RowErrors> {
+function rowErrors(rows: Row[], locale: Locale): Record<string, RowErrors> {
   const out: Record<string, RowErrors> = {};
   for (const r of rows) {
     const parsed = quickLinkSchema.safeParse(fromRow(r));
@@ -38,7 +42,7 @@ function rowErrors(rows: Row[]): Record<string, RowErrors> {
     const errs: RowErrors = {};
     for (const issue of parsed.error.issues) {
       const key = issue.path[0];
-      if ((key === "label" || key === "url") && !errs[key]) errs[key] = issue.message;
+      if ((key === "label" || key === "url") && !errs[key]) errs[key] = localizeZodIssue(issue, locale);
     }
     out[r.id] = errs;
   }
@@ -46,6 +50,8 @@ function rowErrors(rows: Row[]): Record<string, RowErrors> {
 }
 
 export function LinksEditor({ initial }: { initial: QuickLink[] }) {
+  const t = useT(messages);
+  const locale = useLocale();
   const [saved, setSaved] = useState(() => toRows(initial));
   const [rows, setRows] = useState(saved);
   const [errors, setErrors] = useState<Record<string, RowErrors>>({});
@@ -64,15 +70,15 @@ export function LinksEditor({ initial }: { initial: QuickLink[] }) {
   const add = () => setRows((rs) => [...rs, { id: newId(), label: "", url: "", adminOnly: false }]);
 
   function onSave() {
-    const found = rowErrors(rows);
+    const found = rowErrors(rows, locale);
     if (Object.keys(found).length > 0) {
       setErrors(found);
-      toast.error("Controlla i link evidenziati");
+      toast.error(t("links.checkLinks"));
       return;
     }
     const parsed = quickLinksSchema.safeParse(rows.map(fromRow));
     if (!parsed.success) {
-      toast.error(parsed.error.issues[0]?.message ?? "Controlla i link");
+      toast.error(parsed.error.issues[0] ? localizeZodIssue(parsed.error.issues[0], locale) : t("links.checkOne"));
       return;
     }
     save(async () => {
@@ -86,7 +92,7 @@ export function LinksEditor({ initial }: { initial: QuickLink[] }) {
       setRows(clean);
       setSaved(clean);
       setErrors({});
-      toast.success("Link salvati");
+      toast.success(t("links.saved"));
     });
   }
 
@@ -94,53 +100,53 @@ export function LinksEditor({ initial }: { initial: QuickLink[] }) {
     <div className="space-y-6">
       <SettingsCard
         id="links-list"
-        title="Link rapidi"
-        description="Compaiono in fondo al menu e si aprono in una nuova scheda. Utili per collegare strumenti esterni."
+        title={t("links.title")}
+        description={t("links.description")}
         action={
           <Button id="links-add" type="button" variant="outline" className="min-h-11 md:min-h-8" disabled={saving || rows.length >= QUICK_LINK_LIMITS.count} onClick={add}>
-            <Plus aria-hidden /> Aggiungi link
+            <Plus aria-hidden /> {t("links.add")}
           </Button>
         }
       >
         <fieldset className="min-w-0 space-y-4" disabled={saving}>
-          {rows.length === 0 && <p className="text-sm text-muted-foreground">Nessun link: aggiungine uno per mostrarlo nel menu.</p>}
+          {rows.length === 0 && <p className="text-sm text-muted-foreground">{t("links.empty")}</p>}
           <ul className="space-y-4">
             {rows.map((r, i) => {
               const e = errors[r.id] ?? {};
-              const name = r.label.trim() || `link ${i + 1}`;
+              const name = r.label.trim() || t("links.fallbackName", { n: i + 1 });
               return (
-                <li key={r.id} aria-label={`Link ${i + 1}`} className="space-y-3 rounded-xl border p-4">
+                <li key={r.id} aria-label={t("links.itemAria", { n: i + 1 })} className="space-y-3 rounded-xl border p-4">
                   <div className="grid gap-4 sm:grid-cols-[minmax(0,12rem)_minmax(0,1fr)]">
                     <Field data-invalid={e.label ? true : undefined}>
-                      <FieldLabel htmlFor={`link-label-${r.id}`}>Nome</FieldLabel>
+                      <FieldLabel htmlFor={`link-label-${r.id}`}>{t("links.name")}</FieldLabel>
                       <Input id={`link-label-${r.id}`} className="h-11 md:h-9" maxLength={QUICK_LINK_LIMITS.label} placeholder="T3" value={r.label}
                         aria-invalid={e.label ? true : undefined} aria-describedby={e.label ? `link-label-err-${r.id}` : undefined}
                         onChange={(ev) => patch(r.id, { label: ev.target.value })} />
                       {e.label && <FieldError id={`link-label-err-${r.id}`}>{e.label}</FieldError>}
                     </Field>
                     <Field data-invalid={e.url ? true : undefined}>
-                      <FieldLabel htmlFor={`link-url-${r.id}`}>Indirizzo (URL)</FieldLabel>
+                      <FieldLabel htmlFor={`link-url-${r.id}`}>{t("links.url")}</FieldLabel>
                       <Input id={`link-url-${r.id}`} type="url" className="h-11 md:h-9" autoCapitalize="none" spellCheck={false} placeholder="https://…" value={r.url}
                         aria-invalid={e.url ? true : undefined} aria-describedby={e.url ? `link-url-err-${r.id}` : undefined}
                         onChange={(ev) => patch(r.id, { url: ev.target.value })} />
-                      {e.url ? <FieldError id={`link-url-err-${r.id}`}>{e.url}</FieldError> : <FieldDescription>Deve iniziare con http:// o https://</FieldDescription>}
+                      {e.url ? <FieldError id={`link-url-err-${r.id}`}>{e.url}</FieldError> : <FieldDescription>{t("links.urlHint")}</FieldDescription>}
                     </Field>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <FieldLabel htmlFor={`link-admin-${r.id}`} className="min-h-11 font-normal">
                       <Checkbox id={`link-admin-${r.id}`} checked={r.adminOnly} onCheckedChange={(v) => patch(r.id, { adminOnly: v === true })} />
-                      Solo amministratori
+                      {t("links.adminOnly")}
                     </FieldLabel>
                     <span className="grow" />
-                    <Button type="button" variant="ghost" size="icon" className="size-11 md:size-9" aria-label={`Sposta in alto ${name}`}
+                    <Button type="button" variant="ghost" size="icon" className="size-11 md:size-9" aria-label={t("links.moveUp", { name })}
                       disabled={i === 0} onClick={() => setRows((rs) => move(rs, i, i - 1))}>
                       <ArrowUp aria-hidden />
                     </Button>
-                    <Button type="button" variant="ghost" size="icon" className="size-11 md:size-9" aria-label={`Sposta in basso ${name}`}
+                    <Button type="button" variant="ghost" size="icon" className="size-11 md:size-9" aria-label={t("links.moveDown", { name })}
                       disabled={i === rows.length - 1} onClick={() => setRows((rs) => move(rs, i, i + 1))}>
                       <ArrowDown aria-hidden />
                     </Button>
-                    <Button type="button" variant="ghost" size="icon" className="size-11 md:size-9" aria-label={`Elimina ${name}`} onClick={() => remove(r.id)}>
+                    <Button type="button" variant="ghost" size="icon" className="size-11 md:size-9" aria-label={t("links.remove", { name })} onClick={() => remove(r.id)}>
                       <Trash2 aria-hidden />
                     </Button>
                   </div>

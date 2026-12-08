@@ -1,3 +1,6 @@
+import apiMessages from "@/i18n/messages/server-api";
+import { tFor } from "@/i18n/translate";
+import { getLocale } from "@/i18n/server";
 import { getSessionUser } from "@/lib/session";
 import { getDeps } from "./deps";
 import { placesLimiter, type autocompleteRequest } from "./places";
@@ -13,10 +16,12 @@ const BODY_MAX = 2048;
 export async function placesRoute(req: Request, handle: typeof autocompleteRequest): Promise<Response> {
   const headers = { "Cache-Control": "no-store" };
   const user = await getSessionUser();
-  if (!user) return Response.json({ error: "Non autenticato" }, { status: 401, headers });
+  const locale = user?.locale ?? await getLocale().catch(() => "it" as const);
+  const t = tFor(apiMessages, locale);
+  if (!user) return Response.json({ error: t("unauthenticated") }, { status: 401, headers });
   const params = await bodyParams(req);
-  if (!params) return Response.json({ error: "Richiesta non valida" }, { status: 400, headers });
-  const { status, body } = await handle(params, { userId: user.id, client: getDeps().places, allow: placesLimiter(), now: Date.now() });
+  if (!params) return Response.json({ error: t("invalidRequest") }, { status: 400, headers });
+  const { status, body } = await handle(params, { userId: user.id, client: getDeps().places, allow: placesLimiter(), now: Date.now(), locale });
   return Response.json(body, { status, headers });
 }
 

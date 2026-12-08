@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { expect, it } from "vitest";
 import { scan } from "../../scripts/i18n-scan";
 const baseline = "docs/i18n/scan-baseline.json";
-(existsSync(baseline) ? it : it.skip)("scanner ratchet (baseline added in W1)", () => { try { execFileSync(process.execPath, ["--no-warnings", "scripts/i18n-scan.ts", "--baseline", baseline], { stdio: "pipe" }); } catch (error) { const e = error as { stdout?: Buffer }; throw new Error(e.stdout?.toString() || String(error)); } });
+(existsSync(baseline) ? it : it.skip)("scanner ratchet (baseline added in W1)", () => { try { execFileSync(process.execPath, ["--no-warnings", "scripts/i18n-scan.ts", "--baseline", baseline], { stdio: "pipe" }); } catch (error) { const e = error as { stdout?: Buffer }; throw new Error(e.stdout?.toString() || String(error)); } }, 60_000); // a whole-source scan: over 5 s on a loaded machine
 it("finds UI expressions and respects markers and exclusions", () => {
   const dir = mkdtempSync(join(tmpdir(), "i18n-scan-"));
   try {

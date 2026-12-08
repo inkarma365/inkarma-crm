@@ -49,15 +49,19 @@ export function startMonitorWorker(getDb: () => Db, getDeps: () => Deps): () => 
   const intervals: ReturnType<typeof setInterval>[] = [];
   const steps = [
     { name: "uptime", interval: 5 * MINUTE_MS, run: runUptimeTick },
+    // i18n: data (step names, only used in logs)
     { name: "WHOIS", interval: 15 * MINUTE_MS, run: refreshDueWhois },
     { name: "promemoria", interval: 15 * MINUTE_MS, run: runRenewalReminders },
     // expired shares (transfer files deleted) and abandoned chunked uploads (src/server/files)
     { name: "condivisioni", interval: 15 * MINUTE_MS, run: runShareMaintenance },
     // server health rounds: due every `health.checkEveryMinutes`, see runHealthTick
+    // i18n: data (log label)
     { name: "stato server", interval: 30_000, run: runHealthTick },
     // two-way Google Calendar sync of every connected user; a no-op without the OAuth client
+    // i18n: data (log label)
     { name: "google calendar", interval: 2 * MINUTE_MS, run: (db: Db, deps: Deps) => runGoogleCalendarSync(db, deps) },
     {
+      // i18n: data (log label)
       name: "pulizia storico",
       interval: DAY_MS,
       run: (db: Db, deps: Deps) => {

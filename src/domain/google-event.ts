@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import { EVENT_KIND_LABELS, KIND_DURATION, type EventKind } from "./calendar";
+import type { Locale } from "@/i18n/locales";
+import notifyCalendar from "@/i18n/messages/notify-calendar";
+import { tFor } from "@/i18n/translate";
+import { KIND_DURATION, type EventKind } from "./calendar";
 import { projectHref } from "./paths";
 import { addDaysKey, daysBetweenKeys, isDateKey, romeDateKey, romeTime, romeToUtc, TZ } from "./rome-time";
 
@@ -17,7 +20,7 @@ export type GoogleSourceEvent = {
   endsAt: Date | null;
   allDay: boolean;
   /** Categories of the linked project (empty without one). */
-  categories?: { label: string }[];
+  categories?: { label: string; labelHr?: string | null }[];
   job: { id: string; code: string; customer: string } | null;
   assignees: { id: string; name: string }[];
 };
@@ -60,6 +63,7 @@ export type CrmShape = { title: string; allDay: boolean; date: string; startTime
 export const KIND_COLOR_ID: Record<EventKind, string> = { consegna: "11", scadenza: "6", appuntamento: "9", promemoria: "5" };
 
 export const TITLE_MAX = 120;
+// i18n: data (placeholder written into the stored title)
 export const UNTITLED = "(senza titolo)";
 
 /** Deterministic Google id: the CRM uuid without dashes (hex is valid base32hex, 5-1024 chars). */
@@ -81,15 +85,25 @@ function allDayEndKey(e: Pick<GoogleSourceEvent, "startsAt" | "endsAt">): string
   return last > first ? last : addDaysKey(first, 1);
 }
 
-function describe(e: GoogleSourceEvent, baseUrl: string, forUserId?: string): { text: string; url: string } {
+function describe(e: GoogleSourceEvent, baseUrl: string, forUserId?: string, locale: Locale = "it"): { text: string; url: string } {
+  const t = tFor(notifyCalendar, locale);
   const base = baseUrl.replace(/\/+$/, "");
   const url = e.job ? `${base}${projectHref(e.job.id)}` : `${base}/calendario?d=${romeDateKey(e.startsAt)}`;
-  const lines = [EVENT_KIND_LABELS[e.kind]];
-  if (e.job) lines.push(`Progetto: ${e.job.code}${e.job.customer ? ` · ${e.job.customer}` : ""}`);
-  if (e.categories?.length) lines.push(`Categorie: ${e.categories.map((c) => c.label).join(", ")}`);
+  const lines: string[] = [t(`kind.${e.kind}`)];
+  if (e.job) {
+    lines.push(
+      e.job.customer
+        ? t("google.projectWithCustomer", { code: e.job.code, customer: e.job.customer })
+        : t("google.project", { code: e.job.code }),
+    );
+  }
+  if (e.categories?.length) {
+    const list = e.categories.map((c) => (locale === "hr" ? (c.labelHr ?? c.label) : c.label)).join(", ");
+    lines.push(t("google.categories", { list }));
+  }
   const others = e.assignees.filter((a) => a.id !== forUserId).map((a) => a.name);
-  if (others.length) lines.push(`Con: ${others.join(", ")}`);
-  lines.push(`Apri nel CRM: ${url}`);
+  if (others.length) lines.push(t("google.with", { list: others.join(", ") }));
+  lines.push(t("google.openCrm", { url }));
   return { text: lines.join("\n"), url };
 }
 
@@ -99,8 +113,15 @@ function describe(e: GoogleSourceEvent, baseUrl: string, forUserId?: string): { 
  * have to be stripped again when the title is edited on the phone. `forUserId` leaves that user
  * out of the "Con:" line.
  */
-export function toGooglePayload(e: GoogleSourceEvent, prefs: ReminderPrefs, baseUrl: string, forUserId?: string): GooglePayload {
-  const { text, url } = describe(e, baseUrl, forUserId);
+export function toGooglePayload(
+  e: GoogleSourceEvent,
+  prefs: ReminderPrefs,
+  baseUrl: string,
+  forUserId?: string,
+  /** Language of the user the Google calendar belongs to (description lines); default Italian. */
+  locale: Locale = "it",
+): GooglePayload {
+  const { text, url } = describe(e, baseUrl, forUserId, locale);
   const minutes = e.allDay ? prefs.allDayReminderMin : prefs.timedReminderMin;
   return {
     status: "confirmed",

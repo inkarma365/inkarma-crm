@@ -4,26 +4,32 @@ import type { Db } from "@/db/client";
 import { mailAccountAccess, user } from "@/db/schema";
 import {
   newUserSchema,
-  PASSWORD_LONG,
-  PASSWORD_SHORT,
+  PASSWORD_MAX,
+  PASSWORD_MIN,
   passwordChangeSchema,
   passwordSchema,
   personNameSchema,
   type NewUserInput,
   type PasswordChangeInput,
+  localeSchema,
   type Role,
 } from "@/domain/users";
+import { DEFAULT_LOCALE, isLocale, type Locale } from "@/i18n/locales";
 import type { Auth } from "@/lib/auth-core";
-import { UserError } from "@/server/errors";
+import { userError } from "@/server/errors";
 import { LATEST_NEWS } from "@/domain/news";
 import { markNewsSeen } from "@/server/news";
+import domainMsg from "@/i18n/messages/server-domain";
+import msg from "@/i18n/messages/server-core";
+import { vmsg } from "@/i18n/zod";
+import { ref, renderRef } from "@/i18n/ref";
 
-export const SELF_DEACTIVATE = "Non puoi disattivare il tuo account";
-export const SELF_ROLE = "Non puoi cambiare il tuo ruolo: chiedi a un altro amministratore";
-export const LAST_ADMIN = "Deve restare almeno un amministratore attivo";
-export const USER_NOT_FOUND = "Utente non trovato";
-export const EMAIL_TAKEN = "Esiste già un utente con questa email";
-export const NOT_ALLOWED = "Non hai i permessi per questa operazione";
+export const SELF_DEACTIVATE = renderRef(ref(msg, "users.selfDeactivate"), "it");
+export const SELF_ROLE = renderRef(ref(msg, "users.selfRole"), "it");
+export const LAST_ADMIN = renderRef(ref(msg, "users.lastAdmin"), "it");
+export const USER_NOT_FOUND = renderRef(ref(msg, "users.notFound"), "it");
+export const EMAIL_TAKEN = renderRef(ref(msg, "users.emailTaken"), "it");
+export const NOT_ALLOWED = renderRef(ref(msg, "users.notAllowed"), "it");
 
 /** A row of the team list (settings → Utenti). No password, sessions or ban reason. */
 export type TeamMember = {
@@ -32,6 +38,7 @@ export type TeamMember = {
   email: string;
   role: Role;
   active: boolean;
+  locale: Locale;
   createdAt: Date;
 };
 
@@ -40,7 +47,13 @@ export type TeamMember = {
  * session headers (see `adminApi`). Every call is checked again by Better Auth itself.
  */
 export type AdminApi = {
-  createUser(body: { email: string; password: string; name: string; role: Role }): Promise<{ id: string }>;
+  createUser(body: {
+    email: string;
+    password: string;
+    name: string;
+    role: Role;
+    data?: { locale: Locale };
+  }): Promise<{ id: string }>;
   setRole(body: { userId: string; role: Role }): Promise<void>;
   banUser(body: { userId: string; banReason?: string }): Promise<void>;
   unbanUser(body: { userId: string }): Promise<void>;
@@ -56,12 +69,12 @@ function isApiError(e: unknown): e is { status: string | number; body?: { code?:
 function mapError(e: unknown): never {
   if (isApiError(e)) {
     const code = e.body?.code ?? "";
-    if (code.startsWith("USER_ALREADY_EXISTS")) throw new UserError(EMAIL_TAKEN);
-    if (code === "USER_NOT_FOUND") throw new UserError(USER_NOT_FOUND);
-    if (code === "PASSWORD_TOO_SHORT") throw new UserError(PASSWORD_SHORT);
-    if (code === "PASSWORD_TOO_LONG") throw new UserError(PASSWORD_LONG);
+    if (code.startsWith("USER_ALREADY_EXISTS")) throw userError(msg, "users.emailTaken");
+    if (code === "USER_NOT_FOUND") throw userError(msg, "users.notFound");
+    if (code === "PASSWORD_TOO_SHORT") throw userError(domainMsg, "users.passwordShort", { min: PASSWORD_MIN });
+    if (code === "PASSWORD_TOO_LONG") throw userError(domainMsg, "users.passwordLong", { max: PASSWORD_MAX });
     if (e.status === "FORBIDDEN" || e.status === "UNAUTHORIZED" || e.status === 403 || e.status === 401) {
-      throw new UserError(NOT_ALLOWED);
+      throw userError(msg, "users.notAllowed");
     }
   }
   throw e;
@@ -102,13 +115,22 @@ export function adminApi(api: Auth["api"], headers: Headers): AdminApi {
 
 const activeCond = or(isNull(user.banned), eq(user.banned, false));
 
-function toMember(r: { id: string; name: string; email: string; role: string | null; banned: boolean | null; createdAt: Date }): TeamMember {
+function toMember(r: {
+  id: string;
+  name: string;
+  email: string;
+  role: string | null;
+  banned: boolean | null;
+  locale: string;
+  createdAt: Date;
+}): TeamMember {
   return {
     id: r.id,
     name: r.name,
     email: r.email,
     role: r.role === "admin" ? "admin" : "user",
     active: !r.banned,
+    locale: isLocale(r.locale) ? r.locale : DEFAULT_LOCALE,
     createdAt: r.createdAt,
   };
 }
@@ -119,6 +141,7 @@ const memberCols = {
   email: user.email,
   role: user.role,
   banned: user.banned,
+  locale: user.locale,
   createdAt: user.createdAt,
 };
 
@@ -151,7 +174,7 @@ export function listTeam(db: Db): TeamMember[] {
 
 function getMember(db: Db, id: string): TeamMember {
   const r = db.select(memberCols).from(user).where(eq(user.id, id)).get();
-  if (!r) throw new UserError(USER_NOT_FOUND);
+  if (!r) throw userError(msg, "users.notFound");
   return toMember(r);
 }
 
@@ -167,7 +190,7 @@ export function assertKeepsActiveAdmin(db: Db, targetId: string): void {
     .from(user)
     .where(and(eq(user.role, "admin"), activeCond, ne(user.id, targetId)))
     .all();
-  if (others.length === 0) throw new UserError(LAST_ADMIN);
+  if (others.length === 0) throw userError(msg, "users.lastAdmin");
 }
 
 /** Creates a user with a temporary password (the admin hands it over). */
@@ -175,15 +198,23 @@ export function createTeamUser(db: Db, api: AdminApi, input: NewUserInput): Prom
   return serialized(async () => {
     const v = newUserSchema.parse(input);
     const taken = db.select({ id: user.id }).from(user).where(eq(user.email, v.email)).get();
-    if (taken) throw new UserError(EMAIL_TAKEN);
-    const { id } = await api.createUser({ email: v.email, password: v.password, name: v.name, role: v.role });
+    if (taken) throw userError(msg, "users.emailTaken");
+    const { id } = await api.createUser({
+      email: v.email,
+      password: v.password,
+      name: v.name,
+      role: v.role,
+      data: { locale: v.locale },
+    });
+    // belt and braces: the column is the source of truth whatever the admin endpoint did with `data`
+    db.update(user).set({ locale: v.locale }).where(eq(user.id, id)).run();
     // a new account starts up to date: "Novità" is about what changes from now on
     markNewsSeen(db, id, LATEST_NEWS);
     return getMember(db, id);
   });
 }
 
-const roleInput = z.object({ userId: z.string().min(1), role: z.enum(["admin", "user"], { error: "Ruolo non valido" }) });
+const roleInput = z.object({ userId: z.string().min(1), role: z.enum(["admin", "user"], { error: vmsg(msg, "users.roleInvalid") }) });
 
 /** Amministratore ↔ Operatore. Never on yourself; never demotes the last active admin. */
 export function changeRole(
@@ -195,7 +226,7 @@ export function changeRole(
   return serialized(async () => {
     const { userId, role } = roleInput.parse(input);
     const target = getMember(db, userId);
-    if (userId === actorId) throw new UserError(SELF_ROLE);
+    if (userId === actorId) throw userError(msg, "users.selfRole");
     if (target.role === role) return target;
     if (role !== "admin") assertKeepsActiveAdmin(db, userId);
     await api.setRole({ userId, role });
@@ -204,6 +235,14 @@ export function changeRole(
     if (role !== "admin") db.delete(mailAccountAccess).where(eq(mailAccountAccess.userId, userId)).run();
     return getMember(db, userId);
   });
+}
+
+/** Changes the interface language of any user (admin only: the caller checks). */
+export function setUserLocale(db: Db, input: { userId: string; locale: Locale }): TeamMember {
+  const locale = localeSchema.parse(input.locale);
+  const target = getMember(db, input.userId);
+  db.update(user).set({ locale, updatedAt: new Date() }).where(eq(user.id, target.id)).run();
+  return getMember(db, target.id);
 }
 
 /**
@@ -223,7 +262,7 @@ export function setUserActive(
       if (!target.active) await api.unbanUser({ userId: target.id });
       return getMember(db, target.id);
     }
-    if (target.id === actorId) throw new UserError(SELF_DEACTIVATE);
+    if (target.id === actorId) throw userError(msg, "users.selfDeactivate");
     if (!target.active) return target;
     assertKeepsActiveAdmin(db, target.id);
     await api.banUser({ userId: target.id, banReason: "Disattivato dall'amministratore" });
@@ -250,7 +289,7 @@ export function resetUserPassword(
 // Own profile (any signed-in user): Better Auth endpoints with the user's own headers
 // ------------------------------------------------------------------------------------------
 
-export const WRONG_PASSWORD = "La password attuale non è corretta";
+export const WRONG_PASSWORD = renderRef(ref(msg, "users.wrongPassword"), "it");
 
 /** Changes the signed-in user's display name. Returns the normalized name. */
 export async function updateOwnName(api: Auth["api"], headers: Headers, rawName: string): Promise<string> {
@@ -271,7 +310,7 @@ export async function changeOwnPassword(api: Auth["api"], headers: Headers, inpu
       headers,
     });
   } catch (e) {
-    if (isApiError(e) && e.body?.code === "INVALID_PASSWORD") throw new UserError(WRONG_PASSWORD);
+    if (isApiError(e) && e.body?.code === "INVALID_PASSWORD") throw userError(msg, "users.wrongPassword");
     mapError(e);
   }
 }

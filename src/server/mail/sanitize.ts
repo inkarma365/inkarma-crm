@@ -166,6 +166,7 @@ function transform(tagName: string, raw: Record<string, string>, ctx: Context): 
   return { tagName: name, attribs };
 }
 
+// i18n: data (HTML shell of the email body, language of the message)
 function wrapDocument(body: string, css: string, blockedImages: number): string {
   return `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><style>${BASE_CSS}</style>${
     css.trim() ? `<style>${css}</style>` : ""

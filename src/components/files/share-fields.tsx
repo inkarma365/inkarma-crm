@@ -5,6 +5,8 @@ import { useId, useRef, type KeyboardEvent } from "react";
 import { CustomerPicker } from "@/components/intake/customer-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useT } from "@/i18n/client";
+import filesShareForm from "@/i18n/messages/files-share-form";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -30,6 +32,7 @@ export function ShareFields({
   mode: "link" | "transfer";
   now: Date;
 }) {
+  const t = useT(filesShareForm);
   const uid = useId();
   const id = (k: string) => `${uid}-${k}`;
   const recipientsRef = useRef<HTMLInputElement>(null);
@@ -54,7 +57,7 @@ export function ShareFields({
   return (
     <div className="grid gap-4">
       <div className="grid gap-2">
-        <Label htmlFor={id("title")}>Titolo</Label>
+        <Label htmlFor={id("title")}>{t("title.label")}</Label>
         <Input
           id={id("title")}
           value={draft.title}
@@ -77,7 +80,7 @@ export function ShareFields({
         <ExpiryPicker id={id("expiry")} value={draft.expiry} onChange={(expiry) => onChange({ expiry })} now={now} error={errors.expiry} disabled={disabled} />
 
         <div className="grid content-start gap-2">
-          <Label htmlFor={id("password")}>Password (facoltativa)</Label>
+          <Label htmlFor={id("password")}>{t("password.label")}</Label>
           <Input
             id={id("password")}
             type="password"
@@ -96,14 +99,14 @@ export function ShareFields({
             </p>
           ) : (
             <p id={id("password-hint")} className="text-xs text-muted-foreground">
-              Almeno 6 caratteri. Comunicala tu al destinatario: non viene scritta nell&apos;email.
+              {t("password.hint")}
             </p>
           )}
         </div>
       </div>
 
       <div className="grid gap-2">
-        <Label htmlFor={id("recipients")}>Invia per email a (facoltativo)</Label>
+        <Label htmlFor={id("recipients")}>{t("recipients.label")}</Label>
         <div
           className="flex min-h-11 flex-wrap items-center gap-1.5 rounded-lg border border-input px-2 py-1.5 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 md:min-h-9 dark:bg-input/30"
           onClick={() => recipientsRef.current?.focus()}
@@ -113,7 +116,7 @@ export function ShareFields({
               <span className="truncate">{email}</span>
               <button
                 type="button"
-                aria-label={`Togli ${email}`}
+                aria-label={t("recipients.remove", { email })}
                 disabled={disabled}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -153,23 +156,23 @@ export function ShareFields({
             {errors.recipients}
           </p>
         ) : (
-          <p className="text-xs text-muted-foreground">Ognuno riceve un link personale: così vedi chi ha scaricato. Massimo {MAX_RECIPIENTS} indirizzi.</p>
+          <p className="text-xs text-muted-foreground">{t("recipients.hint", { max: MAX_RECIPIENTS })}</p>
         )}
         {canSuggest && (
           <Button type="button" variant="outline" size="sm" className="h-11 w-fit md:h-8" disabled={disabled} onClick={() => onChange({ recipients: [...draft.recipients, customerEmail] })}>
             <Plus aria-hidden />
-            Aggiungi {customerEmail}
+            {t("recipients.add", { email: customerEmail })}
           </Button>
         )}
       </div>
 
       <div className="grid gap-2">
-        <Label htmlFor={id("message")}>Messaggio (facoltativo)</Label>
+        <Label htmlFor={id("message")}>{t("message.label")}</Label>
         <Textarea id={id("message")} rows={3} maxLength={2000} value={draft.message} onChange={(e) => onChange({ message: e.target.value })} disabled={disabled} />
       </div>
 
       <div className="grid gap-2">
-        <Label>Cliente collegato (facoltativo)</Label>
+        <Label>{t("customer.label")}</Label>
         <CustomerPicker value={draft.customer} onChange={(customer) => onChange({ customer })} />
       </div>
 
@@ -177,7 +180,7 @@ export function ShareFields({
         <div className="flex min-h-11 items-center gap-3 md:min-h-9">
           <Switch id={id("notify")} checked={draft.notifyOnDownload} onCheckedChange={(v) => onChange({ notifyOnDownload: v })} disabled={disabled} />
           <Label htmlFor={id("notify")} className="flex-1 cursor-pointer font-normal">
-            Avvisami quando scaricano
+            {t("notify.label")}
           </Label>
         </div>
         {mode === "transfer" && (
@@ -190,11 +193,11 @@ export function ShareFields({
                 disabled={disabled || draft.expiry.preset === "mai"}
               />
               <Label htmlFor={id("delete")} className="flex-1 cursor-pointer font-normal">
-                Elimina i file alla scadenza
+                {t("deleteOnExpiry.label")}
               </Label>
             </div>
             <p className="pl-[44px] text-xs text-muted-foreground">
-              {draft.expiry.preset === "mai" ? "Senza scadenza i file restano finché non elimini il trasferimento." : "Libera spazio: dopo la scadenza i file non si recuperano più."}
+              {draft.expiry.preset === "mai" ? t("deleteOnExpiry.never") : t("deleteOnExpiry.free")}
             </p>
           </div>
         )}

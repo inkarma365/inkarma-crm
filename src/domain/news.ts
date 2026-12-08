@@ -27,6 +27,17 @@ export type NewsRelease = {
 /** Newest first. */
 export const NEWS: readonly NewsRelease[] = [
   {
+    n: 13,
+    date: "2026-12-08",
+    title: "Il CRM parla anche croato",
+    items: [
+      { title: "Ognuno con la sua lingua", text: "Ogni account ha la sua lingua: italiano o croato. Menu, pagine, avvisi, notifiche e riassunti dell'assistente arrivano nella lingua che hai scelto, senza cambiare niente per gli altri colleghi." },
+      { title: "Dove si cambia", text: "Apri il tuo «Profilo», sezione «Lingua»: scegli e premi «Salva lingua». Il cambio vale subito, su tutti i tuoi dispositivi." },
+      { title: "Ai clienti si scrive in italiano", text: "Email, preventivi, documenti da firmare e pagine per i clienti restano in italiano, anche se chi li invia usa il croato. Restano come sono stati scritti anche i testi inseriti da voi: titoli, note, brief e messaggi." },
+      { title: "Lingua dei nuovi account", text: "Impostazioni › Utenti: scegli la lingua quando crei un account. Puoi cambiarla in seguito dal menu accanto al nome. In Impostazioni › Categorie puoi dare anche il nome croato a categorie e servizi.", adminOnly: true },
+    ],
+  },
+  {
     n: 12,
     date: "2026-12-08",
     title: "Assistenza: i clienti aprono richieste da una pagina dedicata e tu le gestisci in un posto solo",

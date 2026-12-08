@@ -1,3 +1,4 @@
+import { INTL_TAG, type Locale } from "@/i18n/locales";
 import type { ClientEntry } from "./types";
 
 export type SortKey = "name" | "modified" | "size";
@@ -5,16 +6,19 @@ export type SortState = { key: SortKey; dir: "asc" | "desc" };
 
 export const DEFAULT_SORT: SortState = { key: "name", dir: "asc" };
 
-const collator = new Intl.Collator("it", { numeric: true, sensitivity: "base" });
+const collators: Record<Locale, Intl.Collator> = {
+  it: new Intl.Collator(INTL_TAG.it, { numeric: true, sensitivity: "base" }),
+  hr: new Intl.Collator(INTL_TAG.hr, { numeric: true, sensitivity: "base" }),
+};
 
 /** Name order that reads naturally: "foto 2" before "foto 10", accents and case ignored. */
-export const compareNames = (a: string, b: string) => collator.compare(a, b);
+export const compareNames = (a: string, b: string, locale: Locale = "it") => collators[locale].compare(a, b);
 
 /**
  * Folders always come first (like every file manager); inside each group the chosen column decides,
  * ties fall back to the name. Entries without a date or size go last in either direction.
  */
-export function sortEntries(entries: ClientEntry[], sort: SortState): ClientEntry[] {
+export function sortEntries(entries: ClientEntry[], sort: SortState, locale: Locale = "it"): ClientEntry[] {
   const sign = sort.dir === "asc" ? 1 : -1;
   const value = (e: ClientEntry): number | null => (sort.key === "size" ? e.size : sort.key === "modified" ? (e.modifiedAt ? Date.parse(e.modifiedAt) : null) : null);
   return [...entries].sort((a, b) => {
@@ -27,9 +31,9 @@ export function sortEntries(entries: ClientEntry[], sort: SortState): ClientEntr
         if (vb === null || Number.isNaN(vb)) return -1;
         return (va - vb) * sign;
       }
-      return compareNames(a.name, b.name);
+      return compareNames(a.name, b.name, locale);
     }
-    return compareNames(a.name, b.name) * sign;
+    return compareNames(a.name, b.name, locale) * sign;
   });
 }
 

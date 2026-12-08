@@ -18,6 +18,9 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { useT } from "@/i18n/client";
+import calendarService from "@/i18n/messages/calendar-service";
+import common from "@/i18n/messages/common";
 
 type Confirm = "edit" | "renew" | "cancel" | "delete" | null;
 
@@ -37,6 +40,8 @@ export function ServiceRowActions({
   renewTo: string;
 }) {
   const [dialog, setDialog] = useState<Confirm>(null);
+  const t = useT(calendarService);
+  const tc = useT(common);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -61,26 +66,26 @@ export function ServiceRowActions({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="size-11 md:size-8" aria-label={`Azioni per ${service.description}`}>
+          <Button variant="ghost" size="icon" className="size-11 md:size-8" aria-label={t("row.actionsFor", { description: service.description })}>
             <MoreVertical aria-hidden />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem className="min-h-11 md:min-h-0" onSelect={() => setDialog("edit")}>
-            <Pencil aria-hidden /> Modifica
+            <Pencil aria-hidden /> {tc("edit")}
           </DropdownMenuItem>
           {!cancelled && (
             <DropdownMenuItem className="min-h-11 md:min-h-0" onSelect={() => setDialog("renew")}>
-              <RefreshCw aria-hidden /> Rinnovato
+              <RefreshCw aria-hidden /> {t("row.renewed")}
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem className="min-h-11 md:min-h-0" onSelect={() => (cancelled ? run(() => setServiceCancelledAction(service.id, customerId, false), "Servizio riattivato") : setDialog("cancel"))}>
+          <DropdownMenuItem className="min-h-11 md:min-h-0" onSelect={() => (cancelled ? run(() => setServiceCancelledAction(service.id, customerId, false), t("row.resumed")) : setDialog("cancel"))}>
             {cancelled ? <RotateCcw aria-hidden /> : <Ban aria-hidden />}
-            {cancelled ? "Riattiva" : "Cessa"}
+            {cancelled ? t("row.resume") : t("row.end")}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" className="min-h-11 md:min-h-0" onSelect={() => setDialog("delete")}>
-            <Trash2 aria-hidden /> Elimina
+            <Trash2 aria-hidden /> {tc("delete")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -97,11 +102,9 @@ export function ServiceRowActions({
       <AlertDialog open={dialog === "cancel" || isDelete} onOpenChange={close}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{isDelete ? "Eliminare il servizio?" : "Cessare il servizio?"}</AlertDialogTitle>
+            <AlertDialogTitle>{isDelete ? t("row.deleteTitle") : t("row.endTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {isDelete
-                ? `«${service.description}» verrà eliminato per sempre. Se il cliente non lo paga più, di solito conviene cessarlo.`
-                : `«${service.description}» esce dal totale annuo e dai promemoria. Potrai riattivarlo quando vuoi.`}
+              {isDelete ? t("row.deleteText", { description: service.description }) : t("row.endText", { description: service.description })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {error && (
@@ -111,7 +114,7 @@ export function ServiceRowActions({
           )}
           <AlertDialogFooter>
             <AlertDialogCancel className="h-11 md:h-9" disabled={pending}>
-              Annulla
+              {tc("cancel")}
             </AlertDialogCancel>
             <Button
               type="button"
@@ -120,12 +123,12 @@ export function ServiceRowActions({
               disabled={pending}
               onClick={() =>
                 isDelete
-                  ? run(() => deleteServiceAction(service.id, customerId), "Servizio eliminato")
-                  : run(() => setServiceCancelledAction(service.id, customerId, true), "Servizio cessato")
+                  ? run(() => deleteServiceAction(service.id, customerId), t("row.deleted"))
+                  : run(() => setServiceCancelledAction(service.id, customerId, true), t("row.ended"))
               }
             >
               {pending && <Loader2 className="animate-spin" aria-hidden />}
-              {isDelete ? "Elimina" : "Cessa"}
+              {isDelete ? tc("delete") : t("row.end")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

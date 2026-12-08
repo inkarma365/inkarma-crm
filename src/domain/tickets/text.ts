@@ -39,6 +39,7 @@ export function normalizeDomain(input: string): string | null {
   return HOST_RE.test(host) && !/^\d+(?:\.\d+){3}$/.test(host) ? host : null;
 }
 
+// i18n: data (the settings screen translates these by key: tickets-settings `canned.vars`)
 /** Variables of a canned response (`{{nome}}`…), with the label shown in the settings. */
 export const CANNED_VARS = [
   { key: "nome", label: "Nome del richiedente" },

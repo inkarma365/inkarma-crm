@@ -16,26 +16,30 @@ import {
   SidebarRail,
   SidebarSeparator,
 } from "@/components/ui/sidebar";
+import { useT } from "@/i18n/client";
+import labels from "@/i18n/messages/labels";
+import shellNav from "@/i18n/messages/shell-nav";
 import { MailBadge } from "./mail-badge";
 import { MAIN_NAV, SECONDARY_NAV, isActivePath, visibleNav, type NavItem, type ShellFeatures, type ShellLink, type ShellUser } from "./nav-items";
 import { TicketBadge } from "./ticket-badge";
 import { NavPending } from "./nav-pending";
 import { NewIntakeSidebarButton } from "./new-intake-button";
-import { ROLE_LABEL, UserAvatar, UserMenu } from "./user-menu";
+import { UserAvatar, UserMenu } from "./user-menu";
 
 function NavLink({ item, pathname, ticketBadge }: { item: NavItem; pathname: string; ticketBadge: number }) {
+  const t = useT(shellNav);
   const active = isActivePath(pathname, item.href);
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         asChild
         isActive={active}
-        tooltip={item.label}
+        tooltip={t(item.labelKey)}
         className="relative h-10 data-active:bg-sidebar-accent data-active:font-semibold"
       >
         <Link href={item.href} aria-current={active ? "page" : undefined}>
           <item.icon className={active ? "text-brand" : undefined} />
-          <span>{item.label}</span>
+          <span>{t(item.labelKey)}</span>
           {item.badge === "mail" && (
             <MailBadge className="ml-auto group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:top-0 group-data-[collapsible=icon]:right-0 group-data-[collapsible=icon]:ml-0 group-data-[collapsible=icon]:size-2.5 group-data-[collapsible=icon]:h-2.5 group-data-[collapsible=icon]:min-w-2.5 group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:[&>[aria-hidden]]:hidden" />
           )}
@@ -51,6 +55,8 @@ function NavLink({ item, pathname, ticketBadge }: { item: NavItem; pathname: str
 
 /** Desktop sidebar (md and up), collapsible to icons. Hidden on mobile (see BottomNav). */
 export function AppSidebar({ user, links, features }: { user: ShellUser; links: ShellLink[]; features: ShellFeatures }) {
+  const t = useT(shellNav);
+  const tl = useT(labels);
   const pathname = usePathname();
   const secondary = SECONDARY_NAV.filter((i) => !i.adminOnly || user.role === "admin");
   return (
@@ -104,14 +110,14 @@ export function AppSidebar({ user, links, features }: { user: ShellUser; links: 
             <SidebarSeparator />
             <SidebarGroup>
               <SidebarGroupContent>
-                <SidebarMenu aria-label="Link rapidi">
+                <SidebarMenu aria-label={t("aria.quickLinks")}>
                   {links.map((l) => (
                     <SidebarMenuItem key={`${l.label}|${l.url}`}>
                       <SidebarMenuButton asChild tooltip={l.label} className="h-10">
                         <a href={l.url} target="_blank" rel="noopener noreferrer">
                           <ExternalLink />
                           <span>{l.label}</span>
-                          <span className="sr-only"> (si apre in una nuova scheda)</span>
+                          <span className="sr-only">{t("aria.newTab")}</span>
                         </a>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
@@ -132,11 +138,11 @@ export function AppSidebar({ user, links, features }: { user: ShellUser; links: 
               trigger={
                 <SidebarMenuButton size="lg">
                   {/* name from content: "Menu utente <nome> <ruolo>" contains the visible text (WCAG 2.5.3) */}
-                  <span className="sr-only">Menu utente</span>
+                  <span className="sr-only">{t("user.menu")}</span>
                   <UserAvatar name={user.name} className="size-8" decorative />
                   <span className="grid flex-1 text-left leading-tight">
                     <span className="truncate text-sm font-medium">{user.name}</span>
-                    <span className="truncate text-xs text-muted-foreground">{ROLE_LABEL[user.role]}</span>
+                    <span className="truncate text-xs text-muted-foreground">{tl(`role.${user.role}`)}</span>
                   </span>
                   <ChevronsUpDown className="ml-auto size-4" />
                 </SidebarMenuButton>

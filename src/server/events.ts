@@ -1,8 +1,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { and, asc, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
-import { z } from "@/lib/zod-it";
+import { vmsg, z } from "@/lib/zod-it";
 import type { Db } from "@/db/client";
-import { customer, event, eventAssignee, job, jobCategory, user } from "@/db/schema";
+import { customer, event, eventAssignee, job, jobCategory, projectCategory, user } from "@/db/schema";
 import type { CategoryRef } from "@/domain/categories";
 import { EVENT_KINDS, eventWhenLabel, KIND_DURATION, type EventKind } from "@/domain/calendar";
 import { buildIcs } from "@/domain/ics";
@@ -10,8 +10,12 @@ import { addDaysKey, isDateKey, isTime, romeDateKey, romeTime, romeToUtc } from 
 import { isTerminal } from "@/domain/status";
 import type { Deps } from "@/server/deps";
 import { loadJobCatalogs } from "@/server/categories";
-import { UserError } from "@/server/errors";
-import { JOB_CLOSED } from "@/server/job-edit";
+import notifyErrors from "@/i18n/messages/notify-errors";
+import notifyText from "@/i18n/messages/notify-text";
+import { isLocale, type Locale } from "@/i18n/locales";
+import { tFor } from "@/i18n/translate";
+import { userError } from "@/server/errors";
+
 import { fireNotify } from "@/server/jobs";
 import { projectHref } from "@/domain/paths";
 
@@ -31,10 +35,10 @@ export type CalendarEvent = {
   assignees: { id: string; name: string }[];
   createdById: string;
 };
-export const EVENT_NOT_FOUND = "Appuntamento non trovato";
+export const EVENT_NOT_FOUND = notifyErrors.it.event.notFound;
 const TITLE_MAX = 120;
 
-const timeField = z.string({ error: "Ora non valida" }).refine(isTime, "Ora non valida");
+const timeField = z.string({ error: vmsg(notifyErrors, "event.timeInvalid") }).refine(isTime, vmsg(notifyErrors, "event.timeInvalid"));
 
 /**
  * Dialog input: Rome wall time. Timed events have start and end on `date`; all-day events take
@@ -43,29 +47,29 @@ const timeField = z.string({ error: "Ora non valida" }).refine(isTime, "Ora non 
 export const eventInput = z
   .object({
     title: z
-      .string({ error: "Scrivi un titolo" })
+      .string({ error: vmsg(notifyErrors, "event.titleRequired") })
       .trim()
-      .min(1, "Scrivi un titolo")
-      .max(TITLE_MAX, `Titolo: al massimo ${TITLE_MAX} caratteri`),
-    kind: z.enum(EVENT_KINDS, { error: "Tipo di appuntamento non valido" }),
-    allDay: z.boolean({ error: "Richiesta non valida" }),
+      .min(1, vmsg(notifyErrors, "event.titleRequired"))
+      .max(TITLE_MAX, vmsg(notifyErrors, "event.titleLong", { max: TITLE_MAX })),
+    kind: z.enum(EVENT_KINDS, { error: vmsg(notifyErrors, "event.kindInvalid") }),
+    allDay: z.boolean({ error: vmsg(notifyErrors, "event.requestInvalid") }),
     date: z
-      .string({ error: "Data non valida" })
-      .refine((d) => isDateKey(d) && d >= "2000-01-01" && d <= "2099-12-31", "Data non valida"),
+      .string({ error: vmsg(notifyErrors, "event.dateInvalid") })
+      .refine((d) => isDateKey(d) && d >= "2000-01-01" && d <= "2099-12-31", vmsg(notifyErrors, "event.dateInvalid")),
     startTime: timeField.optional(),
     endTime: timeField.optional(),
     jobId: z.string().min(1).max(100).nullable(),
     assigneeIds: z
-      .array(z.string().min(1).max(100), { error: "Scegli almeno una persona" })
-      .min(1, "Scegli almeno una persona")
-      .max(20, "Troppe persone"),
+      .array(z.string().min(1).max(100), { error: vmsg(notifyErrors, "event.peopleRequired") })
+      .min(1, vmsg(notifyErrors, "event.peopleRequired"))
+      .max(20, vmsg(notifyErrors, "event.peopleTooMany")),
   })
   .superRefine((v, ctx) => {
     if (v.allDay) return;
-    if (!v.startTime) ctx.addIssue({ code: "custom", path: ["startTime"], message: "Indica l'ora di inizio" });
-    if (!v.endTime) ctx.addIssue({ code: "custom", path: ["endTime"], message: "Indica l'ora di fine" });
+    if (!v.startTime) ctx.addIssue({ code: "custom", path: ["startTime"], message: vmsg(notifyErrors, "event.startRequired") });
+    if (!v.endTime) ctx.addIssue({ code: "custom", path: ["endTime"], message: vmsg(notifyErrors, "event.endRequired") });
     if (v.startTime && v.endTime && romeToUtc(v.date, v.endTime) <= romeToUtc(v.date, v.startTime)) {
-      ctx.addIssue({ code: "custom", path: ["endTime"], message: "L'ora di fine deve essere dopo l'inizio" });
+      ctx.addIssue({ code: "custom", path: ["endTime"], message: vmsg(notifyErrors, "event.endBeforeStart") });
     }
   });
 export type EventInput = z.input<typeof eventInput>;
@@ -112,12 +116,12 @@ function assertAssignees(tx: Db, ids: string[]) {
     .from(user)
     .where(and(inArray(user.id, ids), sql`coalesce(${user.banned}, 0) = 0`))
     .all();
-  if (ok.length !== ids.length) throw new UserError("Persona non trovata o disattivata");
+  if (ok.length !== ids.length) throw userError(notifyErrors, "user.personNotFound");
 }
 
 function jobOf(tx: Db, jobId: string): { closed: boolean } {
   const j = tx.select({ status: job.status }).from(job).where(eq(job.id, jobId)).get();
-  if (!j) throw new UserError("Progetto non trovato");
+  if (!j) throw userError(notifyErrors, "job.notFound");
   return { closed: isTerminal(j.status) };
 }
 
@@ -136,7 +140,7 @@ const baseSelect = (db: Db) =>
 
 type BaseRow = Awaited<ReturnType<ReturnType<typeof baseSelect>["all"]>>[number];
 
-function hydrate(db: Db, rows: BaseRow[]): CalendarEvent[] {
+function hydrate(db: Db, rows: BaseRow[], locale: Locale = "it"): CalendarEvent[] {
   const ids = rows.map((r) => r.event.id);
   const people = ids.length
     ? db
@@ -147,7 +151,7 @@ function hydrate(db: Db, rows: BaseRow[]): CalendarEvent[] {
         .orderBy(asc(user.name))
         .all()
     : [];
-  const catalogs = loadJobCatalogs(db, rows.flatMap((r) => (r.event.jobId ? [r.event.jobId] : [])));
+  const catalogs = loadJobCatalogs(db, rows.flatMap((r) => (r.event.jobId ? [r.event.jobId] : [])), locale);
   return rows.map(({ event: e, jobCode, custKind, custName, custCompany }) => ({
     id: e.id,
     title: e.title,
@@ -165,6 +169,20 @@ function hydrate(db: Db, rows: BaseRow[]): CalendarEvent[] {
   }));
 }
 
+/**
+ * The events with the Croatian name of their categories attached (`labelHr`), for the feeds
+ * written in Croatian (ICS, Google Calendar). Events keep their shape otherwise.
+ */
+export function withCategoryLabelsHr<E extends { categories: { id: string; label: string }[] }>(
+  db: Db,
+  events: E[],
+): (Omit<E, "categories"> & { categories: { id: string; label: string; labelHr: string | null }[] })[] {
+  const names = new Map(
+    db.select({ id: projectCategory.id, labelHr: projectCategory.labelHr }).from(projectCategory).all().map((c) => [c.id, c.labelHr]),
+  );
+  return events.map((e) => ({ ...e, categories: e.categories.map((c) => ({ ...c, labelHr: names.get(c.id) ?? null })) }));
+}
+
 export function getEvent(db: Db, id: string): CalendarEvent | null {
   const row = baseSelect(db).where(eq(event.id, id)).get();
   return row ? hydrate(db, [row])[0] : null;
@@ -174,8 +192,16 @@ function notifyUrl(e: CalendarEvent): string {
   return e.job ? projectHref(e.job.id) : `/calendario?d=${romeDateKey(e.startsAt)}`;
 }
 
-function notifyBody(e: CalendarEvent): string {
-  return `${eventWhenLabel(e)}${e.job ? ` · ${e.job.code}` : ""}`;
+function notifyBody(e: CalendarEvent, locale: Locale): string {
+  return `${eventWhenLabel(e, locale)}${e.job ? ` · ${e.job.code}` : ""}`;
+}
+
+/** Push/email text of an appointment notification, composed in the recipient's language. */
+function eventText(key: "event.newTitle" | "event.movedTitle" | "event.cancelledTitle", e: CalendarEvent) {
+  return (locale: Locale) => ({
+    title: tFor(notifyText, locale)(key, { title: e.title }),
+    body: notifyBody(e, locale),
+  });
 }
 
 /** Creates the event; assignees other than the creator get "Nuovo appuntamento · <titolo>". */
@@ -187,7 +213,7 @@ export function createEvent(db: Db, raw: EventInput, byUserId: string, deps: Dep
     const tx = asDb(txn);
     if (v.jobId) {
       // closed jobs are frozen (Task 12b): no new appointments
-      if (jobOf(tx, v.jobId).closed) throw new UserError(JOB_CLOSED);
+      if (jobOf(tx, v.jobId).closed) throw userError(notifyErrors, "job.closed");
     }
     assertAssignees(tx, assigneeIds);
     tx.insert(event)
@@ -199,8 +225,7 @@ export function createEvent(db: Db, raw: EventInput, byUserId: string, deps: Dep
   calendarChanged(deps, assigneeIds);
   fireNotify(deps, {
     userIds: assigneeIds.filter((u) => u !== byUserId),
-    title: `Nuovo appuntamento · ${created.title}`,
-    body: notifyBody(created),
+    text: eventText("event.newTitle", created),
     url: notifyUrl(created),
   });
   return created;
@@ -218,7 +243,7 @@ export function updateEvent(db: Db, id: string, raw: EventInput, byUserId: strin
   const { before, oldIds } = db.transaction((txn) => {
     const tx = asDb(txn);
     const prev = tx.select().from(event).where(eq(event.id, id)).get();
-    if (!prev) throw new UserError(EVENT_NOT_FOUND);
+    if (!prev) throw userError(notifyErrors, "event.notFound");
     const prevIds = tx
       .select({ userId: eventAssignee.userId })
       .from(eventAssignee)
@@ -234,7 +259,7 @@ export function updateEvent(db: Db, id: string, raw: EventInput, byUserId: strin
         prev.allDay !== v.allDay ||
         prev.startsAt.getTime() !== when.startsAt.getTime() ||
         (prev.endsAt?.getTime() ?? null) !== when.endsAt.getTime();
-      if (j.closed && moves) throw new UserError(JOB_CLOSED);
+      if (j.closed && moves) throw userError(notifyErrors, "job.closed");
     }
     tx.update(event)
       .set({ title: v.title, kind: v.kind, ...when, allDay: v.allDay })
@@ -249,8 +274,7 @@ export function updateEvent(db: Db, id: string, raw: EventInput, byUserId: strin
   const added = assigneeIds.filter((u) => !oldIds.includes(u) && u !== byUserId);
   fireNotify(deps, {
     userIds: added,
-    title: `Nuovo appuntamento · ${updated.title}`,
-    body: notifyBody(updated),
+    text: eventText("event.newTitle", updated),
     url: notifyUrl(updated),
   });
   const moved =
@@ -260,8 +284,7 @@ export function updateEvent(db: Db, id: string, raw: EventInput, byUserId: strin
   if (moved) {
     fireNotify(deps, {
       userIds: assigneeIds.filter((u) => oldIds.includes(u) && u !== byUserId),
-      title: `Appuntamento spostato · ${updated.title}`,
-      body: notifyBody(updated),
+      text: eventText("event.movedTitle", updated),
       url: notifyUrl(updated),
     });
   }
@@ -274,7 +297,7 @@ export function updateEvent(db: Db, id: string, raw: EventInput, byUserId: strin
  */
 export function deleteEvent(db: Db, id: string, byUserId: string, deps: Deps): { jobId: string | null; date: string } {
   const prev = getEvent(db, id);
-  if (!prev) throw new UserError(EVENT_NOT_FOUND);
+  if (!prev) throw userError(notifyErrors, "event.notFound");
   db.transaction((txn) => {
     const tx = asDb(txn);
     tx.delete(eventAssignee).where(eq(eventAssignee.eventId, id)).run();
@@ -283,8 +306,7 @@ export function deleteEvent(db: Db, id: string, byUserId: string, deps: Deps): {
   calendarChanged(deps, prev.assignees.map((a) => a.id));
   fireNotify(deps, {
     userIds: prev.assignees.map((a) => a.id).filter((u) => u !== byUserId),
-    title: `Appuntamento annullato · ${prev.title}`,
-    body: notifyBody(prev),
+    text: eventText("event.cancelledTitle", prev),
     url: prev.job ? projectHref(prev.job.id) : `/calendario?d=${romeDateKey(prev.startsAt)}`,
   });
   return { jobId: prev.job?.id ?? null, date: romeDateKey(prev.startsAt) };
@@ -297,7 +319,7 @@ export function deleteEvent(db: Db, id: string, byUserId: string, deps: Deps): {
  */
 export function listEvents(
   db: Db,
-  f: { from: Date; to: Date; categoryIds?: string[]; userId?: string },
+  f: { from: Date; to: Date; categoryIds?: string[]; userId?: string; locale?: Locale },
 ): CalendarEvent[] {
   const conds = [
     lt(event.startsAt, f.to),
@@ -320,12 +342,12 @@ export function listEvents(
     .where(and(...conds))
     .orderBy(asc(event.startsAt), asc(event.id))
     .all();
-  return hydrate(db, rows);
+  return hydrate(db, rows, f.locale);
 }
 
 /** All events of a job, by start (job page card). */
-export function listJobEvents(db: Db, jobId: string): CalendarEvent[] {
-  return hydrate(db, baseSelect(db).where(eq(event.jobId, jobId)).orderBy(asc(event.startsAt), asc(event.id)).all());
+export function listJobEvents(db: Db, jobId: string, locale: Locale = "it"): CalendarEvent[] {
+  return hydrate(db, baseSelect(db).where(eq(event.jobId, jobId)).orderBy(asc(event.startsAt), asc(event.id)).all(), locale);
 }
 
 export type NextJobEvent = { id: string; kind: EventKind; startsAt: Date; allDay: boolean };
@@ -436,7 +458,7 @@ function storedNonce(v: string | null): Buffer | null {
 /** The user's feed token (URL part), creating the nonce on first use (profile page). */
 export function ensureIcalToken(db: Db, userId: string, secret: string = icsSecret()): string {
   const u = db.select({ nonce: user.icalToken }).from(user).where(eq(user.id, userId)).get();
-  if (!u) throw new UserError("Utente non trovato");
+  if (!u) throw userError(notifyErrors, "user.notFound");
   const nonce = storedNonce(u.nonce);
   return nonce ? tokenFor(nonce, secret) : regenerateIcalToken(db, userId, secret);
 }
@@ -450,7 +472,7 @@ export function regenerateIcalToken(db: Db, userId: string, secret: string = ics
     .where(eq(user.id, userId))
     .returning({ id: user.id })
     .get();
-  if (!r) throw new UserError("Utente non trovato");
+  if (!r) throw userError(notifyErrors, "user.notFound");
   return tokenFor(nonce, secret);
 }
 
@@ -487,7 +509,7 @@ export function calendarFeedResponse(
   if (raw.length !== NONCE_BYTES + MAC_BYTES) return notFound();
   const nonce = raw.subarray(0, NONCE_BYTES);
   const u = db
-    .select({ id: user.id, name: user.name, banned: user.banned })
+    .select({ id: user.id, name: user.name, banned: user.banned, locale: user.locale })
     .from(user)
     .where(eq(user.icalToken, nonce.toString("base64url")))
     .get();
@@ -500,10 +522,11 @@ export function calendarFeedResponse(
     to: romeToUtc(addDaysKey(today, FEED_FUTURE_DAYS + 1)),
     userId: u.id,
   });
+  const locale = isLocale(u.locale) ? u.locale : "it";
   const body = buildIcs(
-    events.map((e) => ({ ...e, job: e.job ? { id: e.job.id, code: e.job.code } : null })),
+    (locale === "hr" ? withCategoryLabelsHr(db, events) : events).map((e) => ({ ...e, job: e.job ? { id: e.job.id, code: e.job.code } : null })),
     `inKarma CRM · ${u.name}`,
-    { baseUrl: deps.baseUrl, now },
+    { baseUrl: deps.baseUrl, now, locale },
   );
   return new Response(body, {
     status: 200,

@@ -1,6 +1,10 @@
 /** Pure logic of the «Iscrizioni» page (client- and server-safe). */
+import { formatInt, groupedCount } from "@/components/mail/settings/logic";
 import type { SubscriptionStatus, UnsubscribeMethod } from "@/domain/mail/types";
 import { romeDateKey } from "@/domain/rome-time";
+import type { Locale } from "@/i18n/locales";
+import messages from "@/i18n/messages/mailset-subs";
+import { tFor } from "@/i18n/translate";
 import { formatDate, formatTime } from "@/lib/format";
 
 /** A `SubscriptionView` as the browser gets it: instants in milliseconds, only what is shown. */
@@ -28,11 +32,11 @@ export type Cleanup = "archive" | "trash";
 
 export const rowId = (r: { accountId: string; key: string }) => `${r.accountId} ${r.key}`;
 
-export const NO_METHOD_REASON = "Non offre un modo per disiscriverti: puoi bloccarlo";
+export const NO_METHOD_REASON = messages.it.reason.noMethod;
 
 /** Why «Disiscrivi» is disabled, as visible text; null when it works. */
-export function unsubscribeReason(row: Pick<SubscriptionRow, "refusal" | "method">): string | null {
-  return row.refusal ?? (row.method ? null : NO_METHOD_REASON);
+export function unsubscribeReason(row: Pick<SubscriptionRow, "refusal" | "method">, locale: Locale = "it"): string | null {
+  return row.refusal ?? (row.method ? null : tFor(messages, locale)("reason.noMethod"));
 }
 
 /** Whether «Disiscrivi» makes sense for the row's state. */
@@ -66,42 +70,53 @@ export function summarize(rows: SubscriptionRow[], accountId: string): Summary {
   };
 }
 
-const count = (n: number) => new Intl.NumberFormat("it-IT", { useGrouping: "always" }).format(n);
-
-export function headline({ senders, emails90, suggested }: Summary): string {
-  if (senders === 0) return "Negli ultimi 90 giorni non ti ha scritto nessuna newsletter o lista.";
-  const wrote =
-    senders === 1
-      ? `1 mittente ti ha scritto ${count(emails90)} email negli ultimi 90 giorni.`
-      : `${count(senders)} mittenti ti hanno scritto ${count(emails90)} email negli ultimi 90 giorni.`;
+export function headline({ senders, emails90, suggested }: Summary, locale: Locale = "it"): string {
+  const t = tFor(messages, locale);
+  if (senders === 0) return t("headline.none");
+  const wrote = groupedCount(
+    t.plural("headline.wrote", senders, { emails: formatInt(emails90, locale) }),
+    senders,
+    locale,
+  );
   if (suggested === 0) return wrote;
-  return `${wrote} Non ne apri ${count(suggested)}.`;
+  return `${wrote} ${t("headline.unopened", { number: formatInt(suggested, locale) })}`;
 }
 
 /** «alle 10:42» today, «il 03/12/2026» before. */
-export function whenActed(at: number, now: Date): string {
+export function whenActed(at: number, now: Date, locale: Locale = "it"): string {
+  const t = tFor(messages, locale);
   const d = new Date(at);
-  return romeDateKey(d) === romeDateKey(now) ? `alle ${formatTime(d)}` : `il ${formatDate(d)}`;
+  return romeDateKey(d) === romeDateKey(now)
+    ? t("when.at", { time: formatTime(d, locale) })
+    : t("when.on", { date: formatDate(d, locale) });
 }
 
 /** What happened, shown in the row; null for a sender nobody touched. */
-export function outcomeText(row: SubscriptionRow, now: Date): string | null {
-  const when = row.actedAt ? ` ${whenActed(row.actedAt, now)}` : "";
+export function outcomeText(row: SubscriptionRow, now: Date, locale: Locale = "it"): string | null {
+  const t = tFor(messages, locale);
+  // one sentence per shape: no time, today at a time, on an earlier day
+  const dated = (key: "unsubscribed" | "sent" | "blocked") => {
+    if (!row.actedAt) return t(`outcome.${key}`);
+    const d = new Date(row.actedAt);
+    return romeDateKey(d) === romeDateKey(now)
+      ? t(`outcome.${key}At`, { time: formatTime(d, locale) })
+      : t(`outcome.${key}On`, { date: formatDate(d, locale) });
+  };
   switch (row.status) {
     case "attiva":
       return null;
     case "disiscritta":
-      return `Disiscritto${when}`;
+      return dated("unsubscribed");
     case "in_corso":
-      return `Email di disiscrizione inviata${when}`;
+      return dated("sent");
     case "da_confermare":
-      return "Completa sul sito";
+      return t("outcome.completeOnSite");
     case "bloccata":
-      return `Bloccato${when}: le nuove email vanno nel cestino`;
+      return dated("blocked");
     case "tenuta":
-      return "Tenuta: non te la suggeriamo più";
+      return t("outcome.kept");
     case "errore":
-      return row.error ?? "Disiscrizione non riuscita";
+      return row.error ?? t("outcome.failed");
   }
 }
 
@@ -125,10 +140,10 @@ export type Plan = {
 };
 
 /** What «Disiscrivi» on several rows would do. */
-export function unsubscribePlan(rows: SubscriptionRow[]): Plan {
+export function unsubscribePlan(rows: SubscriptionRow[], locale: Locale = "it"): Plan {
   const plan: Plan = { oneClick: [], mailto: [], link: [], skipped: [] };
   for (const row of rows) {
-    const reason = unsubscribeReason(row) ?? (isOpen(row) ? null : "Già gestito");
+    const reason = unsubscribeReason(row, locale) ?? (isOpen(row) ? null : tFor(messages, locale)("reason.handled"));
     if (reason) plan.skipped.push({ row, reason });
     else if (row.method === "one_click") plan.oneClick.push(row);
     else if (row.method === "mailto") plan.mailto.push(row);
@@ -139,10 +154,14 @@ export function unsubscribePlan(rows: SubscriptionRow[]): Plan {
 
 export const planned = (plan: Plan) => [...plan.oneClick, ...plan.mailto, ...plan.link];
 
-export function cleanupMessage(action: Cleanup, result: { ok: number; failed: number }): string {
-  const verb = action === "archive" ? ["archiviata", "archiviate"] : ["spostata nel cestino", "spostate nel cestino"];
-  if (result.ok === 0 && result.failed === 0) return "Nessuna email da spostare";
-  const done = result.ok === 1 ? `1 email ${verb[0]}` : `${count(result.ok)} email ${verb[1]}`;
+export function cleanupMessage(action: Cleanup, result: { ok: number; failed: number }, locale: Locale = "it"): string {
+  const t = tFor(messages, locale);
+  if (result.ok === 0 && result.failed === 0) return t("cleanup.none");
+  const done = groupedCount(
+    t.plural(action === "archive" ? "cleanup.archived" : "cleanup.trashed", result.ok),
+    result.ok,
+    locale,
+  );
   if (result.failed === 0) return done;
-  return `${done}, ${count(result.failed)} non spostate`;
+  return t("cleanup.partial", { done, failed: formatInt(result.failed, locale) });
 }

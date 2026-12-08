@@ -4,6 +4,9 @@ import { Loader2 } from "lucide-react";
 import { UnsavedGuard } from "@/components/shell/unsaved-guard";
 import { Button } from "@/components/ui/button";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import shared from "@/i18n/messages/settings-shared";
 import { cn } from "@/lib/utils";
 
 /**
@@ -25,6 +28,8 @@ export function SaveBar({
   hint?: string | null;
 }) {
   const hydrated = useHydrated();
+  const t = useT(shared);
+  const tc = useT(common);
   return (
     <>
       <UnsavedGuard dirty={dirty} />
@@ -39,16 +44,16 @@ export function SaveBar({
           )}
         >
           <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground" role="status">
-            {hint ?? (dirty ? "Modifiche non salvate" : "Nessuna modifica da salvare")}
+            {hint ?? (dirty ? t("saveBar.unsaved") : t("saveBar.clean"))}
           </p>
           {dirty && (
             <Button type="button" variant="ghost" className="h-11 md:h-8" onClick={onReset} disabled={pending}>
-              Annulla
+              {tc("cancel")}
             </Button>
           )}
           <Button type="button" className="h-11 min-w-24 md:h-8" onClick={onSave} disabled={!hydrated || !dirty || pending}>
             {pending && <Loader2 className="animate-spin" aria-hidden />}
-            Salva
+            {tc("save")}
           </Button>
         </div>
       </div>

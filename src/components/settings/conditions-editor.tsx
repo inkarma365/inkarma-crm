@@ -19,9 +19,13 @@ import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { CONDITION_KEYS, CONDITION_VARS, CONDITIONS_MAX, placeholderError } from "@/domain/settings-validation";
+import { CONDITION_KEYS, CONDITION_VARS, CONDITIONS_MAX } from "@/domain/settings-validation";
+import { useFormat, useLocale, useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import messages from "@/i18n/messages/settings-messages";
+import shared from "@/i18n/messages/settings-shared";
 import { cn } from "@/lib/utils";
-import { insertPlaceholder, PlaceholderChips, PlaceholderWarning } from "./placeholders";
+import { insertPlaceholder, PlaceholderChips, PlaceholderWarning, usePlaceholderProblem } from "./placeholders";
 import { SaveBar } from "./save-bar";
 import { SettingsCard } from "./section";
 
@@ -30,10 +34,17 @@ type Form = ConditionsValues;
 
 const PREVIEW_URL = "/impostazioni/condizioni/anteprima";
 // "always": engines disagree on grouping four digits in it-IT, so server and browser would differ
-const nf = new Intl.NumberFormat("it-IT", { useGrouping: "always" });
+const GROUPED = { useGrouping: "always" } as const;
 
 /** Settings → Condizioni: the single contract text printed on every project sheet, PDF preview of the unsaved text. */
 export function ConditionsEditor({ initial, defaults }: { initial: ConditionsValues; defaults: ConditionsValues }) {
+  const t = useT(messages);
+  const ts = useT(shared);
+  const tc = useT(common);
+  const locale = useLocale();
+  const { number } = useFormat();
+  const nf = { format: (n: number) => number(n, GROUPED) };
+  const placeholderProblem = usePlaceholderProblem();
   const [saved, setSaved] = useState<Form>(initial);
   const [form, setForm] = useState(saved);
   const [error, setError] = useState<string | undefined>();
@@ -48,7 +59,7 @@ export function ConditionsEditor({ initial, defaults }: { initial: ConditionsVal
   };
 
   function validate(): ConditionsValues | null {
-    const msg = form.text.length > CONDITIONS_MAX ? `Testo troppo lungo (massimo ${nf.format(CONDITIONS_MAX)} caratteri)` : placeholderError(form.text, CONDITION_KEYS);
+    const msg = form.text.length > CONDITIONS_MAX ? t("conditions.tooLong", { max: nf.format(CONDITIONS_MAX) }) : placeholderProblem(form.text, CONDITION_KEYS);
     setError(msg ?? undefined);
     return msg ? null : { text: form.text };
   }
@@ -56,7 +67,7 @@ export function ConditionsEditor({ initial, defaults }: { initial: ConditionsVal
   function onSave() {
     const v = validate();
     if (!v) {
-      toast.error("Controlla i campi evidenziati");
+      toast.error(ts("form.checkFields"));
       return;
     }
     start(async () => {
@@ -67,13 +78,13 @@ export function ConditionsEditor({ initial, defaults }: { initial: ConditionsVal
       }
       setSaved(v);
       setForm(v);
-      toast.success("Condizioni salvate");
+      toast.success(t("conditions.saved"));
     });
   }
 
   function preview() {
     if (!validate()) {
-      toast.error("Correggi i campi evidenziati per vedere l'anteprima");
+      toast.error(t("conditions.fixForPreview"));
       return;
     }
     // the hidden input is always in sync with the text; submitted inside the click (no popup blocking)
@@ -83,10 +94,10 @@ export function ConditionsEditor({ initial, defaults }: { initial: ConditionsVal
   const len = form.text.length;
   return (
     <div className="space-y-6">
-      <SettingsCard id="condizioni" title="Condizioni di servizio" description="Un unico testo, valido per tutti i progetti, qualunque categoria abbiano: è stampato sulla scheda e mostrato alla firma. Le firme già raccolte restano invariate.">
+      <SettingsCard id="condizioni" title={t("conditions.title")} description={t("conditions.description")}>
         <div className="space-y-3">
           <Label htmlFor="cond-text" className="sr-only">
-            Condizioni di servizio
+            {t("conditions.title")}
           </Label>
           <Textarea
             id="cond-text"
@@ -99,36 +110,35 @@ export function ConditionsEditor({ initial, defaults }: { initial: ConditionsVal
           />
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
             <span data-testid="char-count" className={cn("text-muted-foreground tabular-nums", len > CONDITIONS_MAX && "text-destructive")}>
-              {nf.format(len)} / {nf.format(CONDITIONS_MAX)} caratteri
+              {t("conditions.counter", { count: nf.format(len), max: nf.format(CONDITIONS_MAX) })}
             </span>
-            {dirty && <span className="text-brand">Modificato</span>}
+            {dirty && <span className="text-brand">{t("conditions.modified")}</span>}
           </div>
-          {error && !placeholderError(form.text, CONDITION_KEYS) && <FieldError>{error}</FieldError>}
+          {error && !placeholderProblem(form.text, CONDITION_KEYS) && <FieldError>{error}</FieldError>}
+          {locale === "hr" && <p className="text-sm text-muted-foreground">{t("conditions.customerLanguage")}</p>}
           <PlaceholderWarning text={form.text} allowed={CONDITION_KEYS} />
           <PlaceholderChips vars={CONDITION_VARS} onInsert={(k) => insertPlaceholder(ref.current, form.text, k, set)} />
           <div className="flex flex-wrap gap-2 pt-1">
             <Button type="button" variant="outline" className="h-11 md:h-8" onClick={preview}>
               <FileText aria-hidden />
-              Anteprima PDF
+              {t("conditions.previewPdf")}
             </Button>
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button type="button" variant="ghost" className="h-11 md:h-8" disabled={form.text === defaults.text}>
                   <RotateCcw aria-hidden />
-                  Ripristina bozza predefinita
+                  {t("conditions.restore")}
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>Ripristinare la bozza predefinita?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    Il testo torna alla bozza iniziale (da far verificare a un legale). Diventa definitivo solo quando premi «Salva».
-                  </AlertDialogDescription>
+                  <AlertDialogTitle>{t("conditions.restoreTitle")}</AlertDialogTitle>
+                  <AlertDialogDescription>{t("conditions.restoreText")}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel className="h-11 md:h-8">Annulla</AlertDialogCancel>
+                  <AlertDialogCancel className="h-11 md:h-8">{tc("cancel")}</AlertDialogCancel>
                   <AlertDialogAction className="h-11 md:h-8" onClick={() => set(defaults.text)}>
-                    Ripristina
+                    {t("conditions.restoreConfirm")}
                   </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>

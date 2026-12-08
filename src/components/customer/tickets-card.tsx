@@ -4,12 +4,15 @@ import { StatusChip } from "@/components/tickets/staff/chips";
 import { ago } from "@/components/tickets/staff/format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getDb } from "@/db/client";
+import { getT } from "@/i18n/server";
+import customersCards from "@/i18n/messages/customers-cards";
 import { requireUser } from "@/lib/session";
 import { canUseTickets } from "@/server/tickets/core";
 import { customerTickets } from "@/server/tickets/staff";
 
 /** «Richieste di assistenza» of the customer page: the latest ten. Absent for who cannot use the support desk. */
 export async function CustomerTicketsCard({ customerId }: { customerId: string }) {
+  const t = await getT(customersCards);
   const user = await requireUser();
   const db = getDb();
   if (!canUseTickets(db, user)) return null;
@@ -21,13 +24,13 @@ export async function CustomerTicketsCard({ customerId }: { customerId: string }
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <LifeBuoy className="size-4 text-muted-foreground" aria-hidden />
-          Richieste di assistenza
+          {t("tickets.title")}
           {rows.length > 0 && <span className="font-normal text-muted-foreground">· {rows.length}</span>}
         </CardTitle>
       </CardHeader>
       <CardContent>
         {rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nessuna richiesta di assistenza per questo cliente.</p>
+          <p className="text-sm text-muted-foreground">{t("tickets.empty")}</p>
         ) : (
           <ul className="divide-y">
             {rows.map((t) => (

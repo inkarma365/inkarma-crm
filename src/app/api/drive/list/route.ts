@@ -1,11 +1,13 @@
+import filesApi from "@/i18n/messages/files-api";
 import { getSessionUser } from "@/lib/session";
-import { failure, json } from "@/server/files/http";
+import { failure, json, requestT } from "@/server/files/http";
 import { normalizeDrivePath, parseStorageIdParam } from "@/server/files/paths";
 import { getDriver } from "@/server/files/storage";
 
 /** `GET /api/drive/list?storage=&path=` → `{entries, space}` (folders first). Session required. */
 export async function GET(req: Request) {
-  if (!(await getSessionUser())) return json(401, { error: "Non autenticato" });
+  const t = await requestT(filesApi);
+  if (!(await getSessionUser())) return json(401, { error: t("auth") });
   try {
     const q = new URL(req.url).searchParams;
     const driver = getDriver(parseStorageIdParam(q.get("storage")));

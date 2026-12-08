@@ -1,6 +1,11 @@
 import { desc, eq, and, ne } from "drizzle-orm";
-import { ZodError } from "zod";
+import { ZodError, type z } from "zod";
 import type { Db } from "@/db/client";
+import type { Locale } from "@/i18n/locales";
+import coreMessages from "@/i18n/messages/server-core";
+import { renderRef } from "@/i18n/ref";
+import { tFor } from "@/i18n/translate";
+import { localizeZodIssue } from "@/i18n/zod";
 import { domainName, job } from "@/db/schema";
 import {
   fieldErrorsFromIssues,
@@ -24,7 +29,8 @@ export type IntakeResult =
 
 export type CustomerResult = { ok: true; customer: CustomerOption } | { ok: false; fieldErrors: FieldErrors };
 
-const GENERIC = "Salvataggio non riuscito. Riprova tra poco.";
+const localizedFieldErrors = (issues: z.core.$ZodIssue[], locale: Locale) =>
+  fieldErrorsFromIssues(issues.map((i) => ({ path: i.path, message: localizeZodIssue(i, locale) })));
 
 export function toCustomerOption(c: Customer): CustomerOption {
   return {
@@ -82,30 +88,32 @@ export function submitIntake(
   byUserId: string,
   deps: Deps,
   intakeId?: unknown,
+  locale: Locale = "it",
 ): IntakeResult {
   const key = isIntakeId(intakeId) ? `${byUserId}:${intakeId.toLowerCase()}` : null;
   const now = deps.now().getTime();
   const done = key ? recentIntake(db, key, now) : null;
   if (done) return { ok: true, jobId: done.jobId, code: done.code, url: intakeTarget(done.jobId, after) };
   const parsed = intakeInput.safeParse(raw);
-  if (!parsed.success) return { ok: false, fieldErrors: fieldErrorsFromIssues(parsed.error.issues) };
+  if (!parsed.success) return { ok: false, fieldErrors: localizedFieldErrors(parsed.error.issues, locale) };
   try {
     const { job: row } = createJob(db, parsed.data, byUserId, deps);
     if (key) rememberIntake(key, row.id, row.code, now);
     return { ok: true, jobId: row.id, code: row.code, url: intakeTarget(row.id, after) };
   } catch (e) {
     if (e instanceof IntakeFieldError) {
-      return e.field ? { ok: false, fieldErrors: { [e.field]: e.message } } : { ok: false, formError: e.message };
+      const message = e.ref ? renderRef(e.ref, locale) : e.message;
+      return e.field ? { ok: false, fieldErrors: { [e.field]: message } } : { ok: false, formError: message };
     }
-    if (e instanceof ZodError) return { ok: false, fieldErrors: fieldErrorsFromIssues(e.issues) };
+    if (e instanceof ZodError) return { ok: false, fieldErrors: localizedFieldErrors(e.issues, locale) };
     console.error("[intake] createJob failed", e);
-    return { ok: false, formError: GENERIC };
+    return { ok: false, formError: tFor(coreMessages, locale)("intake.saveFailed") };
   }
 }
 
-export function submitCustomer(db: Db, raw: unknown, now: Date): CustomerResult {
+export function submitCustomer(db: Db, raw: unknown, now: Date, locale: Locale = "it"): CustomerResult {
   const parsed = customerInput.safeParse(raw);
-  if (!parsed.success) return { ok: false, fieldErrors: fieldErrorsFromIssues(parsed.error.issues) };
+  if (!parsed.success) return { ok: false, fieldErrors: localizedFieldErrors(parsed.error.issues, locale) };
   return { ok: true, customer: toCustomerOption(createCustomer(db, parsed.data, now)) };
 }
 

@@ -5,14 +5,22 @@ import { SubscriptionsView } from "@/components/mail/subscriptions/subscriptions
 import { PageHeader } from "@/components/shell/page-header";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db/client";
+import { getT } from "@/i18n/server";
+import messages from "@/i18n/messages/mailset-navigation";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
 import { requireUser } from "@/lib/session";
 import { listAccounts } from "@/server/mail/accounts";
 import { listSubscriptions } from "@/server/mail/subscriptions";
 
-export const metadata: Metadata = { title: "Iscrizioni · Posta · inKarma CRM" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT(messages);
+  return { title: t("subscriptionsTitle") };
+}
 
 export default async function IscrizioniPage() {
   const user = await requireUser();
+  const t = await getT(messages);
+  const te = await getT(mailErrors);
   const db = getDb();
   const now = new Date();
   const accounts = listAccounts(db, user);
@@ -21,13 +29,13 @@ export default async function IscrizioniPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Iscrizioni"
-        description="Newsletter e liste che scrivono alle tue caselle."
+        title={t("subscriptions")}
+        description={t("subscriptionsDescription")}
         actions={
           <Button asChild variant="outline" className="h-11 md:h-8">
             <Link href="/posta">
               <ChevronLeft aria-hidden />
-              Torna alla posta
+              {t("back")}
             </Link>
           </Button>
         }
@@ -47,7 +55,8 @@ export default async function IscrizioniPage() {
           method: v.method,
           httpUrl: v.methods.httpUrl ?? null,
           mailto: v.mailto ? { to: v.mailto.to, subject: v.mailto.subject } : null,
-          refusal: v.refusal,
+          // the only refusal the server gives is the spam one
+          refusal: v.refusal ? te("unsubscribe.spamRefusal") : null,
           status: v.status,
           actedAt: v.actedAt?.getTime() ?? null,
           error: v.error,

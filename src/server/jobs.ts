@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { z } from "@/lib/zod-it";
+import { vmsg, z } from "@/lib/zod-it";
 import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { assignmentRule, customer, domainName, job, jobAssignee, statusEvent } from "@/db/schema";
@@ -11,6 +11,11 @@ import { matchAssignees, matchRuleAssignees, type Rule } from "@/domain/rules";
 import { getActiveUserIds } from "@/server/active-users";
 import type { Deps } from "@/server/deps";
 import { currentSelection, loadJobCatalog, validateSelection, writeSelection } from "@/server/categories";
+import { ref, renderRef } from "@/i18n/ref";
+import { tFor, type TextKey } from "@/i18n/translate";
+import notifyErrors from "@/i18n/messages/notify-errors";
+import notifyText from "@/i18n/messages/notify-text";
+import domainMsg from "@/i18n/messages/server-domain";
 import { IntakeFieldError } from "@/server/errors";
 import { nextSequence } from "@/server/sequences";
 
@@ -34,7 +39,7 @@ const description = z
   .string({ error: MSG.description })
   .trim()
   .min(DESCRIPTION_MIN, MSG.description)
-  .max(DESCRIPTION_MAX, `Brief troppo lungo (massimo ${DESCRIPTION_MAX} caratteri)`);
+  .max(DESCRIPTION_MAX, vmsg(notifyErrors, "job.briefLong", { max: DESCRIPTION_MAX }));
 const deadline = z.string().refine(isDeadline, MSG.deadline);
 
 /** "Nuovo progetto": the customer must already exist (`customerId`; see server/intake.ts `submitCustomer`). */
@@ -56,9 +61,18 @@ export const intakeInput = z
   });
 export type IntakeInput = z.input<typeof intakeInput>;
 
-export const LINK_MISSING = "Il progetto collegato non esiste";
-export const LINK_INVALID = "Puoi collegare solo un altro progetto dello stesso cliente";
-export const ASSIGNEE_INACTIVE = "Utente non attivo: non può essere assegnato";
+export const LINK_MISSING = notifyErrors.it.job.linkMissing;
+export const LINK_INVALID = notifyErrors.it.job.linkInvalid;
+export const ASSIGNEE_INACTIVE = notifyErrors.it.user.inactive;
+
+/** An IntakeFieldError from the `notify-errors` catalog: Italian message, translatable `ref`. */
+export function intakeFieldError(
+  field: string | null,
+  key: TextKey<typeof notifyErrors.it>,
+): IntakeFieldError {
+  const reference = ref(notifyErrors, key);
+  return new IntakeFieldError(field, renderRef(reference, "it"), reference);
+}
 
 /** A linked project must exist and belong to the same customer; a project can't link to itself. */
 function assertLinkable(db: Db, linkedId: string, owner: { customerId: string; selfId?: string }) {
@@ -67,17 +81,17 @@ function assertLinkable(db: Db, linkedId: string, owner: { customerId: string; s
     .from(job)
     .where(eq(job.id, linkedId))
     .get();
-  if (!linked) throw new IntakeFieldError("linkedJobId", LINK_MISSING);
+  if (!linked) throw intakeFieldError("linkedJobId", "job.linkMissing");
   if (linked.id === owner.selfId || linked.customerId !== owner.customerId) {
-    throw new IntakeFieldError("linkedJobId", LINK_INVALID);
+    throw intakeFieldError("linkedJobId", "job.linkInvalid");
   }
 }
 
 /** A linked domain must exist and belong to the project's customer. */
 export function assertDomainOfCustomer(db: Db, domainId: string, customerId: string) {
   const d = db.select({ customerId: domainName.customerId }).from(domainName).where(eq(domainName.id, domainId)).get();
-  if (!d) throw new IntakeFieldError("domainId", MSG.domainMissing);
-  if (d.customerId !== customerId) throw new IntakeFieldError("domainId", MSG.domainOtherCustomer);
+  if (!d) throw new IntakeFieldError("domainId", MSG.domainMissing, ref(domainMsg, "intake.domainMissing"));
+  if (d.customerId !== customerId) throw new IntakeFieldError("domainId", MSG.domainOtherCustomer, ref(domainMsg, "intake.domainOtherCustomer"));
 }
 
 /** A transaction exposes the same query API as Db (sync driver). */
@@ -126,8 +140,10 @@ export function assignmentNotice(
 ): Parameters<Deps["notify"]>[0] {
   return {
     userIds,
-    title: `Assegnato progetto ${j.code}`,
-    body: `${j.title} · ${customerName}`,
+    text: (locale) => {
+      const t = tFor(notifyText, locale);
+      return { title: t("project.assignedTitle", { code: j.code }), body: `${j.title} · ${customerName}` };
+    },
     url: projectHref(j.id),
   };
 }
@@ -155,7 +171,7 @@ export function createJob(
   const result = db.transaction((txn) => {
     const tx = asDb(txn);
     const cust = tx.select().from(customer).where(eq(customer.id, input.customerId)).get();
-    if (!cust) throw new IntakeFieldError("customerId", "Cliente non trovato");
+    if (!cust) throw intakeFieldError("customerId", "customer.notFound");
     if (input.linkedJobId) assertLinkable(tx, input.linkedJobId, { customerId: input.customerId });
     if (input.domainId) assertDomainOfCustomer(tx, input.domainId, input.customerId);
 
@@ -202,7 +218,7 @@ export function createJob(
     if (explicit.length > 0) {
       // chosen by hand: they replace the rules (and the "everybody" fallback) for this project
       const active = new Set(getActiveUserIds(tx));
-      if (explicit.some((u) => !active.has(u))) throw new IntakeFieldError("assigneeIds", ASSIGNEE_INACTIVE);
+      if (explicit.some((u) => !active.has(u))) throw intakeFieldError("assigneeIds", "user.inactive");
       for (const userId of explicit) tx.insert(jobAssignee).values({ jobId: id, userId }).run();
       assigneeIds = explicit;
     } else {
@@ -213,8 +229,13 @@ export function createJob(
 
   fireNotify(deps, {
     userIds: result.assigneeIds,
-    title: `Nuovo progetto ${result.job.code}`,
-    body: `${result.job.title} · ${result.customerName}`,
+    text: (locale) => {
+      const t = tFor(notifyText, locale);
+      return {
+        title: t("project.newTitle", { code: result.job.code }),
+        body: `${result.job.title} · ${result.customerName}`,
+      };
+    },
     url: projectHref(result.job.id),
   });
   return { job: result.job, assigneeIds: result.assigneeIds };

@@ -1,5 +1,8 @@
 import type { RenewalSettings } from "@/domain/defaults";
 import { renderTemplate } from "@/domain/templates";
+import emailTeam from "@/i18n/messages/email-team";
+import type { Locale } from "@/i18n/locales";
+import { tFor } from "@/i18n/translate";
 import { formatWhen } from "@/lib/format";
 import { formatShareBytes } from "@/server/files/shares-access";
 import type { EmailContent } from "./layout";
@@ -15,9 +18,9 @@ export const BUTTON_FOLLOW = "Segui il progetto";
 export const BUTTON_PROPOSAL = "Vedi e approva la proposta";
 export const BUTTON_PROPOSAL_QUOTE = "Apri il preventivo";
 export const BUTTON_SIGN = "Firma la scheda progetto";
-export const BUTTON_OPEN_CRM = "Apri nel CRM";
+export const BUTTON_OPEN_CRM = emailTeam.it.openCrm;
 export const BUTTON_DOWNLOAD = "Scarica i file";
-export const TEAM_FOOTER = "Notifica automatica del CRM inKarma";
+export const TEAM_FOOTER = emailTeam.it.footer;
 
 /** A subject on one line, as mail headers require. */
 export function oneLine(s: string): string {
@@ -131,10 +134,17 @@ export function renewalEmail(tpl: Pick<RenewalSettings, "subject" | "body">, var
 export function teamNotificationEmail(
   p: { title: string; body: string },
   url: string,
-  footerNote: string = TEAM_FOOTER,
+  footerNote?: string,
+  locale: Locale = "it",
 ): EmailParts {
+  const t = tFor(emailTeam, locale);
   return {
     subject: oneLine(p.title),
-    content: { preheader: p.body.split("\n")[0].slice(0, 120), body: p.body, button: { label: BUTTON_OPEN_CRM, url }, footerNote },
+    content: {
+      preheader: p.body.split("\n")[0].slice(0, 120),
+      body: p.body,
+      button: { label: t("openCrm"), url },
+      footerNote: footerNote ?? t("footer"),
+    },
   };
 }

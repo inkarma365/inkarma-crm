@@ -18,6 +18,10 @@ import {
 } from "@/domain/google-event";
 import { addDaysKey, romeDateKey, romeToUtc } from "@/domain/rome-time";
 import { getDeps, type Deps } from "@/server/deps";
+import { isLocale, type Locale } from "@/i18n/locales";
+import notifyCalendar from "@/i18n/messages/notify-calendar";
+import notifyText from "@/i18n/messages/notify-text";
+import { tFor } from "@/i18n/translate";
 import { UserError } from "@/server/errors";
 import {
   createEvent,
@@ -26,6 +30,7 @@ import {
   getEvent,
   listEvents,
   updateEvent,
+  withCategoryLabelsHr,
   type CalendarEvent,
   type EventInput,
 } from "@/server/events";
@@ -44,6 +49,7 @@ const CALENDAR_NAME = "inKarma CRM";
 const PAST_DAYS = 30;
 const FUTURE_DAYS = 365;
 
+// i18n: data (the messages below are stored in google_calendar_link.lastError)
 export const MSG_REVOKED = "Google Calendar scollegato: ricollegalo dal Profilo";
 const MSG_DECRYPT = "Impossibile leggere il collegamento: ricollega Google Calendar dal Profilo";
 const MSG_FORBIDDEN = "Google ha rifiutato l'accesso al calendario: ricollega l'account dal Profilo";
@@ -61,6 +67,8 @@ type Ctx = {
   session: GoogleSession;
   calendarId: string;
   prefs: ReminderPrefs;
+  /** The owner's language: the description of the events we write. */
+  locale: Locale;
   now: Date;
 };
 
@@ -110,7 +118,15 @@ function isAssigned(db: Db, eventId: string, userId: string): boolean {
     .get();
 }
 
-const payloadFor = (c: Ctx, e: CalendarEvent): GooglePayload => toGooglePayload(e, c.prefs, c.deps.baseUrl, c.userId);
+const payloadFor = (c: Ctx, e: CalendarEvent): GooglePayload =>
+  toGooglePayload(c.locale === "hr" ? withCategoryLabelsHr(c.db, [e])[0] : e, c.prefs, c.deps.baseUrl, c.userId, c.locale);
+
+/**
+ * Change-detection hash of an event. Always computed on the Italian rendering: switching the
+ * user's language changes only the wording, so it must not make every event look modified (no
+ * mass re-sync). Events that really change are re-sent in the new language.
+ */
+const hashFor = (c: Ctx, e: CalendarEvent): string => hashOf(toGooglePayload(e, c.prefs, c.deps.baseUrl, c.userId));
 
 // --- pull: Google → CRM ---
 
@@ -184,13 +200,13 @@ function pullLinked(c: Ctx, g: GoogleEvent, link: typeof googleEventLink.$inferS
     return;
   }
   // changed in the CRM and not yet sent: the CRM wins, the push overwrites Google
-  if (hashOf(payloadFor(c, ev)) !== link.hash) {
+  if (hashFor(c, ev) !== link.hash) {
     saveEventLink(c, ev.id, link.googleEventId, g.etag ?? null, null);
     return;
   }
   try {
     const next = updateEvent(c.db, ev.id, { ...eventToInput(ev), ...shape } as EventInput, c.userId, depsWithoutSelf(c.deps, c.userId));
-    saveEventLink(c, ev.id, link.googleEventId, g.etag ?? null, hashOf(payloadFor(c, next)));
+    saveEventLink(c, ev.id, link.googleEventId, g.etag ?? null, hashFor(c, next));
   } catch (e) {
     if (!isRefusal(e)) throw e;
     warnRefused(e);
@@ -300,7 +316,7 @@ async function push(c: Ctx) {
 
   for (const ev of desired) {
     const payload = payloadFor(c, ev);
-    const hash = hashOf(payload);
+    const hash = hashFor(c, ev);
     const link = links.get(ev.id);
     if (link && link.hash === hash) continue;
     const { gid, etag } = await writeEvent(c, ev.id, payload, link?.googleEventId);
@@ -336,10 +352,15 @@ function resetCalendar(db: Db, userId: string) {
   });
 }
 
+function ownerLocale(db: Db, userId: string): Locale {
+  const row = db.select({ locale: user.locale }).from(user).where(eq(user.id, userId)).get();
+  return isLocale(row?.locale) ? row.locale : "it";
+}
+
 async function runPass(db: Db, userId: string, deps: Deps, google: GoogleCalendarClient, session: GoogleSession) {
   let link = getLink(db, userId)!;
   if (!link.calendarId) {
-    const description = "Appuntamenti del CRM inKarma. Le modifiche fatte qui tornano nel CRM.";
+    const description = tFor(notifyCalendar, ownerLocale(db, userId))("google.calendarDescription");
     const cal = await google.insertCalendar(session, { summary: CALENDAR_NAME, timeZone: "Europe/Rome", description });
     setLink(db, userId, { calendarId: cal.id, syncToken: null });
     link = getLink(db, userId)!;
@@ -352,6 +373,7 @@ async function runPass(db: Db, userId: string, deps: Deps, google: GoogleCalenda
     session,
     calendarId: link.calendarId!,
     prefs: { timedReminderMin: link.timedReminderMin, allDayReminderMin: link.allDayReminderMin },
+    locale: ownerLocale(db, userId),
     now: deps.now(),
   };
   await pull(c);
@@ -401,8 +423,10 @@ export async function syncUser(db: Db, userId: string, deps: Deps, google: Googl
       setLink(db, userId, { status: "revoked", lastError: MSG_REVOKED });
       fireNotify(deps, {
         userIds: [userId],
-        title: "Google Calendar scollegato",
-        body: "Ricollegalo dal Profilo per riavere i tuoi appuntamenti su Google.",
+        text: (locale) => ({
+          title: tFor(notifyText, locale)("google.revokedTitle"),
+          body: tFor(notifyText, locale)("google.revokedBody"),
+        }),
         url: "/profilo#profilo-google",
       });
       return;

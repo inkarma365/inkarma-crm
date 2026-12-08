@@ -1,9 +1,12 @@
+import type { Locale } from "@/i18n/locales";
 import { getDb } from "@/db/client";
-import { UserError } from "./errors";
+import { userError } from "./errors";
 import { getMailer } from "./mailer";
 import { notify } from "./notify";
 import { placesClient, type PlacesClient } from "./places";
 import { sendPush } from "./push";
+import msg from "@/i18n/messages/server-core";
+import { ref, renderRef } from "@/i18n/ref";
 
 /** `cid` + `contentDisposition: "inline"` make an image part of the HTML body (`<img src="cid:...">`). */
 export type MailAttachment = {
@@ -25,10 +28,9 @@ export type Mailer = {
   }): Promise<void>;
 };
 
-export type NotifyPayload = {
+/** Fields shared by both shapes of NotifyPayload. */
+type NotifyCommon = {
   userIds: string[];
-  title: string;
-  body: string;
   /** App path ("/progetti/<id>", see projectHref): push click target and, absolute, the email link. */
   url: string;
   /** Optional app icon badge count for the push (0 clears it). Computed by the caller. */
@@ -38,6 +40,16 @@ export type NotifyPayload = {
   /** Which channels to use; default both (push to users with notifyPush, email to users with notifyEmail). */
   channels?: { push?: boolean; email?: boolean };
 };
+
+/**
+ * Either the legacy fixed text (Italian for everybody) or `text(locale)`, called once per language
+ * among the recipients so each colleague is notified in their own language.
+ */
+export type NotifyPayload = NotifyCommon &
+  (
+    | { title: string; body: string; text?: undefined }
+    | { text: (locale: Locale) => { title: string; body: string }; title?: undefined; body?: undefined }
+  );
 
 export type Deps = {
   now: () => Date;
@@ -56,7 +68,7 @@ export type Deps = {
 const DEV_BASE_URL = "http://localhost:3000";
 
 export const PUBLIC_BASE_URL_MISSING =
-  "Indirizzo pubblico del CRM non configurato (PUBLIC_BASE_URL): impossibile stampare codici QR validi. Avvisa l'amministratore.";
+  renderRef(ref(msg, "deps.publicBaseUrlMissing"), "it");
 
 /** `PUBLIC_BASE_URL` without trailing slash (links in emails, QR codes); localhost when unset. */
 export function publicBaseUrl(): string {
@@ -71,7 +83,7 @@ export function publicBaseUrl(): string {
 export function requirePublicBaseUrl(env: Record<string, string | undefined> = process.env): string {
   const v = env.PUBLIC_BASE_URL?.trim();
   if (v) return v.replace(/\/+$/, "");
-  if (env.NODE_ENV === "production") throw new UserError(PUBLIC_BASE_URL_MISSING);
+  if (env.NODE_ENV === "production") throw userError(msg, "deps.publicBaseUrlMissing");
   return DEV_BASE_URL;
 }
 

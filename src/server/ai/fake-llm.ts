@@ -10,7 +10,9 @@ import { TICKET_TRIAGE_SCHEMA_NAME } from "./prompts/ticket-triage";
 import { TRIAGE_SCHEMA_NAME } from "./prompts/triage";
 import type { ChatMessage, ChatRequest, ChatResponse, ChatUsage, LlmPort } from "./openrouter";
 
+// i18n: data (output of the fake model, which writes Italian like the real one)
 export const FAKE_NOTE = "Bozza scritta dall'assistente di prova";
+// i18n: data (output of the fake model)
 export const FAKE_CHECK_NOTE = "Verificare prezzi, date e impegni prima di inviare";
 
 const textOf = (m: ChatMessage): string =>
@@ -177,11 +179,15 @@ function answer(request: ChatRequest): ChatResponse {
   const kind = request.response_format?.json_schema.name;
   const base = { model: request.model, toolCalls: [], finishReason: "stop" };
   if (kind === TRIAGE_SCHEMA_NAME) {
-    const content = JSON.stringify(fakeTriage(request));
+    const result = fakeTriage(request);
+    const properties = request.response_format?.json_schema.schema.properties as Record<string, unknown> | undefined;
+    const content = JSON.stringify(properties?.summaryHr ? { ...result, summaryHr: "Probni sažetak", keyPointsHr: ["Probna ključna točka"], reasonHr: "Probni razlog" } : result);
     return { ...base, content, usage: usageOf(request, content) };
   }
   if (kind === TICKET_TRIAGE_SCHEMA_NAME) {
-    const content = JSON.stringify(fakeTicketTriage(request));
+    const properties = request.response_format?.json_schema.schema.properties as Record<string, unknown> | undefined;
+    const result = fakeTicketTriage(request);
+    const content = JSON.stringify(properties?.summaryHr ? { ...result, summaryHr: "Probni sažetak", missingInfoHr: result.missingInfo.map(() => "Probno pitanje"), reasonHr: "Probni razlog" } : result);
     return { ...base, content, usage: usageOf(request, content) };
   }
   if (kind === DRAFT_SCHEMA_NAME) {
@@ -195,7 +201,9 @@ function answer(request: ChatRequest): ChatResponse {
         usage: usageOf(request, next),
       };
     }
-    const content = JSON.stringify(fakeDraft(request));
+    const result = fakeDraft(request);
+    const properties = request.response_format?.json_schema.schema.properties as Record<string, unknown> | undefined;
+    const content = JSON.stringify(properties?.notesHr ? { ...result, notesHr: ["Skica probnog asistenta", "Provjeri cijene, datume i obveze prije slanja"] } : result);
     return { ...base, content, usage: usageOf(request, content) };
   }
   const content = "Risposta di prova";
@@ -206,6 +214,7 @@ function answer(request: ChatRequest): ChatResponse {
 export function fakeLlm({ delayMs = 60 }: { delayMs?: number } = {}): LlmPort {
   const wait = (signal?: AbortSignal) =>
     new Promise<void>((resolve, reject) => {
+      // i18n: data (DOMException name)
       const aborted = () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
       if (signal?.aborted) return aborted();
       setTimeout(() => (signal?.aborted ? aborted() : resolve()), delayMs);

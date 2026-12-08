@@ -17,6 +17,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import shellCalendar from "@/i18n/messages/shell-calendar";
 
 /**
  * Body of the "Calendario sul telefono" profile section: the personal subscription link (ICS feed
@@ -24,6 +27,8 @@ import { useHydrated } from "@/hooks/use-hydrated";
  * heading of its own: /profilo wraps it in its `Section`.
  */
 export function IcsLinkSettings({ url: initialUrl }: { url: string }) {
+  const t = useT(shellCalendar);
+  const tc = useT(common);
   const hydrated = useHydrated();
   const inputId = useId();
   const [url, setUrl] = useState(initialUrl);
@@ -39,7 +44,7 @@ export function IcsLinkSettings({ url: initialUrl }: { url: string }) {
       setTimeout(() => setCopied(false), 2000);
     } catch {
       (document.getElementById(inputId) as HTMLInputElement | null)?.select();
-      toast.error("Copia non riuscita: seleziona il link e copialo a mano");
+      toast.error(t("ics.copyFailed"));
     }
   }
 
@@ -49,14 +54,14 @@ export function IcsLinkSettings({ url: initialUrl }: { url: string }) {
       setConfirm(false);
       if (!r.ok) return void toast.error(r.error);
       setUrl(r.url);
-      toast.success("Nuovo link creato", { description: "Aggiorna l'abbonamento nei tuoi calendari." });
+      toast.success(t("ics.newLink"), { description: t("ics.newLinkDescription") });
     });
   }
 
   return (
     <div data-hydrated={hydrated} className="space-y-4">
         <div className="grid gap-2">
-          <Label htmlFor={inputId}>Link di abbonamento</Label>
+          <Label htmlFor={inputId}>{t("ics.title")}</Label>
           <div className="flex gap-2">
             <Input
               id={inputId}
@@ -67,52 +72,49 @@ export function IcsLinkSettings({ url: initialUrl }: { url: string }) {
             />
             <Button type="button" variant="outline" className="h-11 shrink-0 md:h-9" onClick={copy} disabled={!hydrated}>
               {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-              {copied ? "Copiato" : "Copia"}
+              {copied ? tc("copied") : tc("copy")}
             </Button>
           </div>
           <p className="sr-only" aria-live="polite">
-            {copied ? "Link copiato" : ""}
+            {copied ? t("ics.copiedLive") : ""}
           </p>
         </div>
 
         <ul className="space-y-2 text-sm text-muted-foreground">
           <li>
-            <span className="font-medium text-foreground">Google Calendar</span> (dal computer): Altri calendari → + → Da URL,
-            incolla il link. Google lo aggiorna ogni qualche ora.
+            <span className="font-medium text-foreground">{t("ics.googleLabel")}</span> {t("ics.googleHow")}
           </li>
           <li>
-            <span className="font-medium text-foreground">iPhone / Mac</span>:{" "}
+            <span className="font-medium text-foreground">{t("ics.appleLabel")}</span>:{" "}
             <a href={webcal} className="font-medium text-foreground underline underline-offset-4">
-              apri il link nel Calendario
+              {t("ics.openLink")}
             </a>{" "}
-            oppure Impostazioni → Calendario → Account → Aggiungi account → Altro → Aggiungi calendario sottoscritto.
+            {t("ics.appleOr")}
           </li>
         </ul>
 
         <Button type="button" variant="ghost" className="-ml-2 h-11 text-muted-foreground md:h-9" onClick={() => setConfirm(true)} disabled={!hydrated}>
           <RefreshCw aria-hidden />
-          Rigenera link
+          {t("ics.regenerate")}
         </Button>
 
       <AlertDialog open={confirm} onOpenChange={(o) => !pending && setConfirm(o)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Rigenerare il link?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Usalo se il link è finito nelle mani sbagliate. Dopo dovrai abbonarti di nuovo nei tuoi calendari.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t("ics.regenerateTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("ics.regenerateDescription")}</AlertDialogDescription>
           </AlertDialogHeader>
           <p className="flex gap-2 text-sm text-amber-700 dark:text-amber-400">
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-            Il link attuale smette subito di funzionare: i calendari abbonati non si aggiorneranno più.
+            {t("ics.regenerateWarning")}
           </p>
           <AlertDialogFooter>
             <AlertDialogCancel className="h-11 md:h-9" disabled={pending}>
-              Annulla
+              {tc("cancel")}
             </AlertDialogCancel>
             <Button type="button" variant="destructive" className="h-11 md:h-9" onClick={regenerate} disabled={pending}>
               {pending && <Loader2 className="animate-spin" aria-hidden />}
-              Rigenera
+              {t("ics.regenerateConfirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

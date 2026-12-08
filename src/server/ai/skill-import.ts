@@ -9,7 +9,11 @@ import type { Db } from "@/db/client";
 import { aiSkill } from "@/db/schema";
 import type { SkillFile } from "@/domain/mail/types";
 import { skillSchema } from "@/domain/mail/validation";
-import { UserError } from "@/server/errors";
+import type { Locale } from "@/i18n/locales";
+import ai from "@/i18n/messages/mailsrv-ai";
+import { validationRef } from "@/i18n/messages/mailsrv-validation";
+import { tFor } from "@/i18n/translate";
+import { UserError, userError } from "@/server/errors";
 import { assertMailAdmin, type MailUser } from "@/server/mail/access";
 import { createSkill, updateSkill, type SkillWithAccounts } from "./skills";
 
@@ -26,11 +30,11 @@ export type SkillImportPreview = {
   description: string;
   body: string;
   files: SkillFile[];
-  /** Italian notes about what was left out. */
+  /** Notes about what was left out, in the language asked for (default Italian). */
   warnings: string[];
 };
 
-const DAMAGED = "File .zip non leggibile o danneggiato";
+const damaged = () => userError(ai, "import.damaged");
 
 type Entry = { path: string; size: number; symlink: boolean };
 
@@ -39,16 +43,16 @@ function readIndex(zip: Uint8Array): Entry[] {
   const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
   let end = zip.length - 22;
   while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
-  if (end < 0) throw new UserError(DAMAGED);
+  if (end < 0) throw damaged();
   const count = view.getUint16(end + 10, true);
   let at = view.getUint32(end + 16, true);
-  if (count === 0xffff || at === 0xffffffff) throw new UserError(DAMAGED);
+  if (count === 0xffff || at === 0xffffffff) throw damaged();
   // folders count too, but generously: the real limit is on files
-  if (count > SKILL_ZIP_MAX_FILES * 3) throw new UserError(`Troppi file nel .zip (massimo ${SKILL_ZIP_MAX_FILES})`);
+  if (count > SKILL_ZIP_MAX_FILES * 3) throw userError(ai, "import.tooManyFiles", { max: SKILL_ZIP_MAX_FILES });
   const entries: Entry[] = [];
   const decoder = new TextDecoder();
   for (let i = 0; i < count; i++) {
-    if (at + 46 > zip.length || view.getUint32(at, true) !== 0x02014b50) throw new UserError(DAMAGED);
+    if (at + 46 > zip.length || view.getUint32(at, true) !== 0x02014b50) throw damaged();
     const system = view.getUint8(at + 5);
     const method = view.getUint16(at + 10, true);
     const compressed = view.getUint32(at + 20, true);
@@ -57,7 +61,7 @@ function readIndex(zip: Uint8Array): Entry[] {
     const extra = view.getUint16(at + 30, true);
     const comment = view.getUint16(at + 32, true);
     const attributes = view.getUint32(at + 38, true);
-    if (method !== 0 && method !== 8) throw new UserError(DAMAGED);
+    if (method !== 0 && method !== 8) throw damaged();
     entries.push({
       path: decoder.decode(zip.subarray(at + 46, at + 46 + nameLength)),
       // the bytes that unpacking would allocate, whichever the method
@@ -78,7 +82,7 @@ function assertSafePath(path: string): void {
     /[\u0000-\u001F\u007F]/.test(path) ||
     path.split("/").includes("..")
   ) {
-    throw new UserError("Il .zip contiene percorsi non ammessi («..», percorsi assoluti o caratteri strani)");
+    throw userError(ai, "import.unsafePath");
   }
 }
 
@@ -87,9 +91,9 @@ function decodeText(bytes: Uint8Array, path: string): string {
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
-    throw new UserError(`Il file «${path}» non è un testo UTF-8`);
+    throw userError(ai, "import.notUtf8", { path });
   }
-  if (text.includes("\u0000")) throw new UserError(`Il file «${path}» non è un testo`);
+  if (text.includes("\u0000")) throw userError(ai, "import.notText", { path });
   return text.replace(/\r\n?/g, "\n");
 }
 
@@ -130,10 +134,10 @@ export function parseFrontmatter(text: string): { fields: Record<string, string>
 
 function fromSkillMd(text: string, files: SkillFile[], warnings: string[]): SkillImportPreview {
   const parsed = parseFrontmatter(text);
-  if (!parsed) throw new UserError("SKILL.md deve iniziare con l'intestazione tra due righe «---», con name e description");
+  if (!parsed) throw userError(ai, "import.noHeader");
   const { name, description, title } = parsed.fields;
-  if (!name) throw new UserError("Nell'intestazione di SKILL.md manca «name»");
-  if (!description) throw new UserError("Nell'intestazione di SKILL.md manca «description»");
+  if (!name) throw userError(ai, "import.noName");
+  if (!description) throw userError(ai, "import.noDescription");
   const checked = skillSchema.safeParse({
     name,
     title: (title ?? /^#[ \t]+(.+)$/m.exec(parsed.body)?.[1] ?? "").trim().slice(0, 120),
@@ -141,23 +145,26 @@ function fromSkillMd(text: string, files: SkillFile[], warnings: string[]): Skil
     body: parsed.body,
     files,
   });
-  if (!checked.success) throw new UserError(checked.error.issues[0]?.message ?? "Skill non valida");
+  if (!checked.success) {
+    const message = checked.error.issues[0]?.message;
+    throw message ? new UserError(message, validationRef(message)) : userError(ai, "import.invalid");
+  }
   const out = checked.data;
   return { name: out.name, title: out.title, description: out.description, body: out.body, files: out.files, warnings };
 }
 
-function fromZip(zip: Uint8Array): SkillImportPreview {
-  if (zip.length > SKILL_ZIP_MAX_BYTES) throw new UserError("Il .zip supera 2 MB");
+function fromZip(zip: Uint8Array, locale: Locale): SkillImportPreview {
+  if (zip.length > SKILL_ZIP_MAX_BYTES) throw userError(ai, "import.zipTooBig");
   const entries = readIndex(zip);
   const seen = new Set<string>();
   for (const e of entries) {
     assertSafePath(e.path);
-    if (e.symlink) throw new UserError("Il .zip contiene collegamenti simbolici: non sono ammessi");
-    if (seen.has(e.path)) throw new UserError("Il .zip contiene due file con lo stesso nome");
+    if (e.symlink) throw userError(ai, "import.symlinks");
+    if (seen.has(e.path)) throw userError(ai, "import.sameName");
     seen.add(e.path);
   }
   const files = entries.filter((e) => !e.path.endsWith("/") && !SYSTEM_FILE.test(e.path));
-  if (files.length > SKILL_ZIP_MAX_FILES) throw new UserError(`Troppi file nel .zip (massimo ${SKILL_ZIP_MAX_FILES})`);
+  if (files.length > SKILL_ZIP_MAX_FILES) throw userError(ai, "import.tooManyFiles", { max: SKILL_ZIP_MAX_FILES });
 
   const top = new Set(files.map((f) => f.path.split("/")[0]));
   const root = files.some((f) => f.path === "SKILL.md")
@@ -165,17 +172,16 @@ function fromZip(zip: Uint8Array): SkillImportPreview {
     : top.size === 1 && files.some((f) => f.path === `${[...top][0]}/SKILL.md`)
       ? `${[...top][0]}/`
       : null;
-  if (root === null) throw new UserError("Nel .zip non c'è SKILL.md (alla radice o nell'unica cartella)");
+  if (root === null) throw userError(ai, "import.noSkillMd");
 
   const wanted = files.filter((f) => TEXT_FILE.test(f.path));
-  if (wanted.reduce((n, f) => n + f.size, 0) > SKILL_TEXT_MAX_BYTES) throw new UserError("I file di testo superano 512 KB in totale");
+  if (wanted.reduce((n, f) => n + f.size, 0) > SKILL_TEXT_MAX_BYTES) throw userError(ai, "import.textTooBig");
   const skipped = files.filter((f) => !TEXT_FILE.test(f.path)).map((f) => f.path.slice(root.length));
   const warnings = skipped.length
-    ? [`Ignorati perché non sono testi (.md, .txt, .json, .csv, .yaml): ${skipped.slice(0, 10).join(", ")}${skipped.length > 10 ? "…" : ""}`]
+    ? [tFor(ai, locale)("import.skipped", { files: `${skipped.slice(0, 10).join(", ")}${skipped.length > 10 ? "…" : ""}` })]
     : [];
 
   const names = new Set(wanted.map((f) => f.path));
-  const TOO_BIG = "I file di testo superano 512 KB in totale";
   let unpacked: Record<string, Uint8Array>;
   try {
     // fflate reads the sizes on its own (zip64 fields included) and allocates what it reads: the
@@ -185,34 +191,34 @@ function fromZip(zip: Uint8Array): SkillImportPreview {
       filter: (f) => {
         if (!names.has(f.name)) return false;
         total += f.originalSize;
-        if (f.originalSize > SKILL_TEXT_MAX_BYTES || total > SKILL_TEXT_MAX_BYTES) throw new UserError(TOO_BIG);
+        if (f.originalSize > SKILL_TEXT_MAX_BYTES || total > SKILL_TEXT_MAX_BYTES) throw userError(ai, "import.textTooBig");
         return true;
       },
     });
   } catch (e) {
-    throw e instanceof UserError ? e : new UserError(DAMAGED);
+    throw e instanceof UserError ? e : damaged();
   }
   let skillMd: string | null = null;
   const extra: SkillFile[] = [];
   for (const { path } of wanted) {
     const bytes = unpacked[path];
-    if (!bytes) throw new UserError(DAMAGED);
+    if (!bytes) throw damaged();
     const relative = path.slice(root.length);
     const content = decodeText(bytes, relative);
     if (relative === "SKILL.md") skillMd = content;
     else extra.push({ path: relative, content });
   }
-  if (skillMd === null) throw new UserError(DAMAGED);
+  if (skillMd === null) throw damaged();
   extra.sort((a, b) => a.path.localeCompare(b.path));
   return fromSkillMd(skillMd, extra, warnings);
 }
 
 /** What would be saved from an uploaded `SKILL.md` or `.zip`. Throws `UserError` with the reason. */
-export function previewSkillImport(buffer: Uint8Array): SkillImportPreview {
+export function previewSkillImport(buffer: Uint8Array, locale: Locale = "it"): SkillImportPreview {
   if (buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && (buffer[2] === 3 || buffer[2] === 5)) {
-    return fromZip(buffer);
+    return fromZip(buffer, locale);
   }
-  if (buffer.length > SKILL_TEXT_MAX_BYTES) throw new UserError("SKILL.md supera 512 KB");
+  if (buffer.length > SKILL_TEXT_MAX_BYTES) throw userError(ai, "import.skillMdTooBig");
   return fromSkillMd(decodeText(buffer, "SKILL.md"), [], []);
 }
 

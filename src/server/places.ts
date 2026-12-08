@@ -1,3 +1,6 @@
+import apiMessages from "@/i18n/messages/server-api";
+import { tFor } from "@/i18n/translate";
+import type { Locale } from "@/i18n/locales";
 /**
  * Google Places API (New) behind the CRM's own routes (`/api/places/*`): the key
  * (`GOOGLE_PLACES_API_KEY`) never reaches the browser. Without a key there is no client and the
@@ -133,20 +136,20 @@ export function placesLimiter() {
 }
 
 export type PlacesReply = { status: number; body: unknown };
-type RequestCtx = { userId: string; client: PlacesClient | null; allow: ReturnType<typeof createRateLimiter>; now: number };
+type RequestCtx = { userId: string; client: PlacesClient | null; allow: ReturnType<typeof createRateLimiter>; now: number; locale?: Locale };
 
 const SESSION = /^[A-Za-z0-9_-]{8,64}$/;
 const PLACE_ID = /^[A-Za-z0-9_-]{1,300}$/;
-const bad: PlacesReply = { status: 400, body: { error: "Richiesta non valida" } };
+const bad = (locale: Locale = "it"): PlacesReply => ({ status: 400, body: { error: tFor(apiMessages, locale)("invalidRequest") } });
 
 async function reply(ctx: RequestCtx, run: (client: PlacesClient) => Promise<unknown>): Promise<PlacesReply> {
   if (!ctx.client) return { status: 503, body: { disabled: true } };
-  if (!ctx.allow(ctx.userId, ctx.now)) return { status: 429, body: { error: PLACES_TOO_MANY } };
+  if (!ctx.allow(ctx.userId, ctx.now)) return { status: 429, body: { error: tFor(apiMessages, ctx.locale ?? "it")("placesRate") } };
   try {
     return { status: 200, body: await run(ctx.client) };
   } catch (e) {
     console.error("[places]", e instanceof Error ? e.message : e);
-    return { status: 502, body: { error: PLACES_UNAVAILABLE } };
+    return { status: 502, body: { error: tFor(apiMessages, ctx.locale ?? "it")("placesUnavailable") } };
   }
 }
 
@@ -154,7 +157,7 @@ async function reply(ctx: RequestCtx, run: (client: PlacesClient) => Promise<unk
 export function autocompleteRequest(params: URLSearchParams, ctx: RequestCtx): Promise<PlacesReply> {
   const input = params.get("q")?.trim() ?? "";
   const sessionToken = params.get("s") ?? "";
-  if (input.length < INPUT_MIN || input.length > INPUT_MAX || !SESSION.test(sessionToken)) return Promise.resolve(bad);
+  if (input.length < INPUT_MIN || input.length > INPUT_MAX || !SESSION.test(sessionToken)) return Promise.resolve(bad(ctx.locale));
   return reply(ctx, async (c) => ({ suggestions: await c.autocomplete({ input, sessionToken }) }));
 }
 
@@ -162,6 +165,6 @@ export function autocompleteRequest(params: URLSearchParams, ctx: RequestCtx): P
 export function detailsRequest(params: URLSearchParams, ctx: RequestCtx): Promise<PlacesReply> {
   const placeId = params.get("id") ?? "";
   const sessionToken = params.get("s") ?? "";
-  if (!PLACE_ID.test(placeId) || !SESSION.test(sessionToken)) return Promise.resolve(bad);
+  if (!PLACE_ID.test(placeId) || !SESSION.test(sessionToken)) return Promise.resolve(bad(ctx.locale));
   return reply(ctx, async (c) => ({ address: await c.details({ placeId, sessionToken }) }));
 }

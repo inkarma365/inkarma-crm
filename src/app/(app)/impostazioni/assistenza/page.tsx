@@ -1,5 +1,7 @@
 import { AssistanceSettings } from "@/components/tickets/staff/settings-editor";
 import { getDb } from "@/db/client";
+import { getT } from "@/i18n/server";
+import ticketsSettings from "@/i18n/messages/tickets-settings";
 import { requireAdmin } from "@/lib/session";
 import { isAiConfigured } from "@/server/ai/openrouter";
 import { listAccounts } from "@/server/mail/accounts";
@@ -8,14 +10,15 @@ import { listBlocks, listCanned, ticketAssignees } from "@/server/tickets/staff"
 
 export default async function AssistenzaSettingsPage() {
   const admin = await requireAdmin();
+  const t = await getT(ticketsSettings);
   const db = getDb();
   const config = ticketConfig(db);
   const accounts = listAccounts(db, admin);
 
   const warnings: string[] = [];
-  if (!isAiConfigured()) warnings.push("Manca la chiave dell'assistente (OpenRouter): lo smistamento e le bozze AI non funzionano finché non la imposti sul server.");
-  if (config.account && !config.account.aiEnabled) warnings.push("L'assistente è spento sulla casella di supporto: attivalo nelle impostazioni della Posta per usare smistamento e bozze.");
-  if (config.settings.enabled && !config.ready) warnings.push("L'assistenza è attiva ma non pronta: controlla che la casella di supporto esista e sia attiva.");
+  if (!isAiConfigured()) warnings.push(t("warnings.noKey"));
+  if (config.account && !config.account.aiEnabled) warnings.push(t("warnings.mailboxAiOff"));
+  if (config.settings.enabled && !config.ready) warnings.push(t("warnings.notReady"));
 
   return (
     <AssistanceSettings

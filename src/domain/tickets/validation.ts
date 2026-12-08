@@ -1,8 +1,12 @@
 /**
  * Zod schemas of the «Assistenza» module (Italian messages), shared by the forms (client) and the
  * server actions. Public texts address the customer with «Lei», staff texts with «tu».
+ * Public messages stay Italian; staff messages are registered for translation.
  */
 import { z } from "@/lib/zod-it";
+import msgs from "../../i18n/messages/ticketsrv-validation.ts";
+import type { Params, TextKey } from "../../i18n/translate.ts";
+import { vmsg } from "../../i18n/zod.ts";
 import { isEmailAddress } from "../mail/addresses";
 import { cleanPersonName, NAME_MIN_LETTERS } from "../person-name";
 import { isHttpUrl, ticketSettingsSchema } from "../settings-validation";
@@ -18,12 +22,16 @@ import {
 export { ticketSettingsSchema };
 export const TICKET_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
+/** Staff messages: Italian text here, translated on screen by `localizeZodIssue`. */
+const m = (key: TextKey<typeof msgs.it>, params?: Params) => vmsg(msgs, key, params);
+
 const letters = (s: string) => (s.match(/\p{L}/gu) ?? []).length;
 const control = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 /** Free text: line breaks kept, control characters removed, trimmed. */
 const cleanText = (s: string) => s.replace(/\r\n?/g, "\n").replace(control, "").trim();
 const oneLine = (s: string) => cleanPersonName(s);
 
+// i18n: customer-facing
 const email = z
   .string({ error: "Inserisca l'indirizzo email" })
   .transform((s) => s.trim().toLowerCase())
@@ -35,6 +43,7 @@ const email = z
       .refine(isEmailAddress, "Indirizzo email non valido"),
   );
 
+// i18n: customer-facing
 const optionalLine = (max: number, msg: string) =>
   z
     .string()
@@ -42,6 +51,7 @@ const optionalLine = (max: number, msg: string) =>
     .transform((s) => oneLine(s ?? ""))
     .pipe(z.string().max(max, msg));
 
+// i18n: customer-facing
 const phone = z
   .string()
   .optional()
@@ -53,6 +63,7 @@ const phone = z
       .refine((v) => v === "" || /^[+()\d\s./-]+$/.test(v), "Telefono non valido"),
   );
 
+// i18n: customer-facing
 const domainField = z
   .string()
   .optional()
@@ -61,8 +72,10 @@ const domainField = z
   .refine((v) => v === "" || normalizeDomain(v) !== null, "Indirizzo del sito non valido (es. www.example.com)")
   .transform((v) => (v === "" ? "" : (normalizeDomain(v) ?? "")));
 
+// i18n: customer-facing
 const categoryField = z.enum(TICKET_CATEGORIES, { error: "Scelga una categoria" });
 
+// i18n: customer-facing
 /** The public form of `/tickets` (what the customer types). */
 export const publicTicketSchema = z
   .object({
@@ -116,8 +129,10 @@ export const antibotFieldsSchema = z.object({
   nonce: z.string().max(32).default(""),
 });
 
+// i18n: customer-facing
 const token = z.string({ error: "Link non valido" }).regex(TICKET_TOKEN_RE, "Link non valido");
 
+// i18n: customer-facing
 /** A reply written in the portal. */
 export const portalReplySchema = z.object({
   token,
@@ -135,6 +150,7 @@ export const portalReplySchema = z.object({
 });
 export type PortalReplyInput = z.infer<typeof portalReplySchema>;
 
+// i18n: customer-facing
 /** The customer's rating. */
 export const csatSchema = z.object({
   token,
@@ -164,30 +180,30 @@ const tagList = z
     z
       .string()
       .transform((s) => oneLine(s).toLowerCase())
-      .pipe(z.string().min(1, "Etichetta vuota").max(L.tags.length, `Ogni etichetta può avere al massimo ${L.tags.length} caratteri`)),
+      .pipe(z.string().min(1, m("tagEmpty")).max(L.tags.length, m("tagLength", { max: L.tags.length }))),
   )
-  .max(L.tags.count, `Al massimo ${L.tags.count} etichette`)
+  .max(L.tags.count, m("tagCount", { max: L.tags.count }))
   .transform((a) => [...new Set(a)]);
 
 /** Fields staff edit on the desk: every key optional, unknown keys refused. */
 export const staffTicketPatchSchema = z
   .strictObject({
-    subject: z.string().transform(oneLine).pipe(z.string().min(1, "Scrivi l'oggetto").max(L.subject.db, `Massimo ${L.subject.db} caratteri`)),
-    category: z.enum(TICKET_CATEGORIES, { error: "Categoria non valida" }),
+    subject: z.string().transform(oneLine).pipe(z.string().min(1, m("subject")).max(L.subject.db, m("max", { max: L.subject.db }))),
+    category: z.enum(TICKET_CATEGORIES, { error: m("category") }),
     priority: z.coerce
-      .number({ error: "Priorità non valida" })
-      .int("Priorità non valida")
-      .min(0, "Priorità non valida")
-      .max(3, "Priorità non valida")
+      .number({ error: m("priority") })
+      .int(m("priority"))
+      .min(0, m("priority"))
+      .max(3, m("priority"))
       .transform((n) => n as TicketPriority),
     assigneeId: id.nullable(),
     tags: tagList,
     domain: z
       .string()
       .transform((s) => s.trim())
-      .refine((v) => v === "" || normalizeDomain(v) !== null, "Indirizzo del sito non valido")
+      .refine((v) => v === "" || normalizeDomain(v) !== null, m("domain"))
       .transform((v) => (v === "" ? null : normalizeDomain(v))),
-    requesterName: z.string().transform(oneLine).pipe(z.string().min(1, "Scrivi il nome").max(L.name)),
+    requesterName: z.string().transform(oneLine).pipe(z.string().min(1, m("name")).max(L.name)),
     requesterPhone: z.string().transform(oneLine).pipe(z.string().max(L.phone)).transform((v) => v || null),
     requesterCompany: z.string().transform(oneLine).pipe(z.string().max(L.company)).transform((v) => v || null),
     customerId: id.nullable(),
@@ -196,22 +212,22 @@ export const staffTicketPatchSchema = z
   .partial();
 export type StaffTicketPatch = z.infer<typeof staffTicketPatchSchema>;
 
-export const ticketStatusSchema = z.enum(TICKET_STATUSES, { error: "Stato non valido" });
+export const ticketStatusSchema = z.enum(TICKET_STATUSES, { error: m("status") });
 
 /** An internal note. */
 export const ticketNoteSchema = z.object({
   body: z
-    .string({ error: "Scrivi la nota" })
+    .string({ error: m("note") })
     .transform(cleanText)
-    .pipe(z.string().min(1, "Scrivi la nota").max(L.note, `La nota può avere al massimo ${L.note} caratteri`)),
+    .pipe(z.string().min(1, m("note")).max(L.note, m("noteMax", { max: L.note }))),
 });
 
 export const cannedResponseSchema = z.object({
-  title: z.string({ error: "Scrivi il titolo" }).transform(oneLine).pipe(z.string().min(1, "Scrivi il titolo").max(L.cannedTitle, `Massimo ${L.cannedTitle} caratteri`)),
+  title: z.string({ error: m("title") }).transform(oneLine).pipe(z.string().min(1, m("title")).max(L.cannedTitle, m("max", { max: L.cannedTitle }))),
   body: z
-    .string({ error: "Scrivi il testo" })
+    .string({ error: m("text") })
     .transform(cleanText)
-    .pipe(z.string().min(1, "Scrivi il testo").max(L.cannedBody, `Massimo ${L.cannedBody} caratteri`)),
+    .pipe(z.string().min(1, m("text")).max(L.cannedBody, m("max", { max: L.cannedBody }))),
   category: z.enum(TICKET_CATEGORIES).nullable().default(null),
 });
 export type CannedResponseInput = z.infer<typeof cannedResponseSchema>;
@@ -219,16 +235,16 @@ export type CannedResponseInput = z.infer<typeof cannedResponseSchema>;
 /** A blocked sender: an email address or a whole domain (lowercase). */
 export const blockSchema = z
   .object({
-    kind: z.enum(TICKET_BLOCK_KINDS, { error: "Tipo non valido" }),
-    value: z.string({ error: "Scrivi l'indirizzo" }).transform((s) => s.trim().toLowerCase()),
-    note: z.string().optional().transform((s) => oneLine(s ?? "")).pipe(z.string().max(L.blockNote, `Massimo ${L.blockNote} caratteri`)),
+    kind: z.enum(TICKET_BLOCK_KINDS, { error: m("kind") }),
+    value: z.string({ error: m("address") }).transform((s) => s.trim().toLowerCase()),
+    note: z.string().optional().transform((s) => oneLine(s ?? "")).pipe(z.string().max(L.blockNote, m("max", { max: L.blockNote }))),
   })
   .superRefine((v, ctx) => {
-    if (v.kind === "email" && !isEmailAddress(v.value)) ctx.addIssue({ code: "custom", path: ["value"], message: "Indirizzo email non valido" });
-    if (v.kind === "dominio" && normalizeDomain(v.value) === null) ctx.addIssue({ code: "custom", path: ["value"], message: "Dominio non valido (es. example.com)" });
+    if (v.kind === "email" && !isEmailAddress(v.value)) ctx.addIssue({ code: "custom", path: ["value"], message: m("email") });
+    if (v.kind === "dominio" && normalizeDomain(v.value) === null) ctx.addIssue({ code: "custom", path: ["value"], message: m("blockDomain") });
   })
   .transform((v) => ({ ...v, value: v.kind === "dominio" ? (normalizeDomain(v.value) ?? v.value) : v.value }));
 export type BlockInput = z.infer<typeof blockSchema>;
 
 /** Optional privacy link for the settings form: kept here so D can reuse the same check. */
-export const privacyUrlSchema = z.string().trim().refine((v) => v === "" || isHttpUrl(v), "Indirizzo non valido");
+export const privacyUrlSchema = z.string().trim().refine((v) => v === "" || isHttpUrl(v), m("url"));

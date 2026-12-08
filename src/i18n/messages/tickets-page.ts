@@ -1,0 +1,127 @@
+import { defineMessages, plural } from "../define.ts";
+
+/** The pages of the support desk: the list (with its filters and pages), a single request, the loading state. */
+const it = {
+  meta: {
+    list: "Assistenza · inKarma CRM",
+    ticket: "{code} · Assistenza · inKarma CRM",
+  },
+  title: "Assistenza",
+  settings: "Impostazioni",
+  loading: "Caricamento",
+  notice: {
+    enabledNoMailbox: "L'assistenza è attiva ma manca la casella di posta: nessuna nuova richiesta arriva finché non la scegli nelle impostazioni.",
+    disabled: "L'assistenza non è attiva: i clienti non possono aprire richieste. Si attiva dalle impostazioni.",
+    notReady: "L'assistenza non è attiva o manca la casella di posta: le risposte non partono finché non la configuri.",
+  },
+  filter: {
+    view: "Vista",
+    category: "Categoria",
+    priority: "Priorità",
+    assignee: "Assegnatario",
+    sla: "Scadenza",
+    all: "Tutte",
+    allAssignees: "Tutti",
+    me: "Io",
+    unassigned: "Non assegnate",
+    late: "In ritardo",
+    atRisk: "A rischio",
+    search: "Cerca codice, oggetto, testo",
+    searchAria: "Cerca richieste",
+    searchButton: "Cerca",
+    reset: "Azzera filtri",
+  },
+  view: {
+    today: "Da gestire",
+    mine: "Miei",
+    unassigned: "Non assegnati",
+    waiting: "In attesa del cliente",
+    resolved: "Risolti",
+    all: "Tutti",
+    spam: "Spam",
+    toConfirm: "Da confermare",
+  },
+  empty: {
+    filtered: "Nessuna richiesta con questi filtri.",
+    view: "Nessuna richiesta in questa vista.",
+  },
+  pager: {
+    aria: "Pagine",
+    previous: "Precedenti",
+    next: "Successive",
+    summary: plural({
+      one: "Pagina {page} di {pages} · {count} richieste",
+      other: "Pagina {page} di {pages} · {count} richieste",
+    }),
+  },
+  alert: {
+    merged: "Questa richiesta è stata unita a {ref}: lavora su quella.",
+    spam: "Segnata come spam. Dal menu puoi dire che non lo è.",
+    duplicate: "Possibile doppione di {ref}. Se è lo stesso problema, uniscile dal menu.",
+    previous: "Il cliente ha riaperto un tema già chiuso: {ref}.",
+    aiError: "L'assistente non è riuscito ad analizzare la richiesta. Puoi riprovare dal pannello a destra.",
+  },
+} as const;
+
+export default defineMessages("tickets-page", it, {
+  meta: {
+    list: "Podrška · inKarma CRM",
+    ticket: "{code} · Podrška · inKarma CRM",
+  },
+  title: "Podrška",
+  settings: "Postavke",
+  loading: "Učitavanje",
+  notice: {
+    enabledNoMailbox: "Podrška je uključena, ali nedostaje pretinac e-pošte: novi zahtjevi ne stižu dok ga ne odabereš u postavkama.",
+    disabled: "Podrška nije uključena: klijenti ne mogu otvarati zahtjeve. Uključuje se u postavkama.",
+    notReady: "Podrška nije uključena ili nedostaje pretinac e-pošte: odgovori se ne šalju dok je ne postaviš.",
+  },
+  filter: {
+    view: "Prikaz",
+    category: "Kategorija",
+    priority: "Prioritet",
+    assignee: "Dodijeljeno",
+    sla: "Rok",
+    all: "Sve",
+    allAssignees: "Svi",
+    me: "Ja",
+    unassigned: "Nedodijeljeni",
+    late: "Kasni",
+    atRisk: "U riziku",
+    search: "Traži šifru, predmet, tekst",
+    searchAria: "Traži zahtjeve",
+    searchButton: "Traži",
+    reset: "Poništi filtre",
+  },
+  view: {
+    today: "Za obradu",
+    mine: "Moji",
+    unassigned: "Nedodijeljeni",
+    waiting: "Čeka klijenta",
+    resolved: "Riješeni",
+    all: "Svi",
+    spam: "Neželjena pošta",
+    toConfirm: "Za potvrdu",
+  },
+  empty: {
+    filtered: "Nema zahtjeva s ovim filtrima.",
+    view: "Nema zahtjeva u ovom prikazu.",
+  },
+  pager: {
+    aria: "Stranice",
+    previous: "Prethodne",
+    next: "Sljedeće",
+    summary: plural({
+      one: "Stranica {page} od {pages} · {count} zahtjev",
+      few: "Stranica {page} od {pages} · {count} zahtjeva",
+      other: "Stranica {page} od {pages} · {count} zahtjeva",
+    }),
+  },
+  alert: {
+    merged: "Ovaj zahtjev spojen je u {ref}: radi na tom zahtjevu.",
+    spam: "Označeno kao neželjena pošta. Iz izbornika možeš označiti da nije.",
+    duplicate: "Moguć duplikat zahtjeva {ref}. Ako je riječ o istom problemu, spoji ih iz izbornika.",
+    previous: "Klijent je ponovno otvorio temu koja je već zatvorena: {ref}.",
+    aiError: "Asistent nije uspio analizirati zahtjev. Možeš pokušati ponovno s desnog panela.",
+  },
+});

@@ -6,8 +6,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Composer, isUntouched, type OpenedDraft } from "@/components/mail/compose/composer";
 import type { ComposeRequest } from "@/components/mail/compose/dock-logic";
+import { useT } from "@/i18n/client";
+import mailDesk from "@/i18n/messages/mail-desk";
 
 export function ComposeScreen(props: ComposeRequest) {
+  const t = useT(mailDesk);
   const router = useRouter();
   // kept as first given: writing `?bozza=` into the address must not reopen the draft
   const [request] = useState<ComposeRequest>(props);
@@ -28,9 +31,9 @@ export function ComposeScreen(props: ComposeRequest) {
           className="inline-flex min-h-11 items-center gap-1.5 rounded-md px-1 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:min-h-8"
         >
           <ArrowLeft aria-hidden className="size-4" />
-          Posta
+          {t("mail")}
         </Link>
-        <h1 className="text-lg font-semibold">{request.kind === "nuova" && !request.draftId ? "Nuova email" : "Scrivi"}</h1>
+        <h1 className="text-lg font-semibold">{request.kind === "nuova" && !request.draftId ? t("compose.newEmail") : t("compose.write")}</h1>
       </div>
       <div className="min-h-0 flex-1">
         <Composer

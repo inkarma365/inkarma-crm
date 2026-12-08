@@ -14,10 +14,13 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useT } from "@/i18n/client";
+import shellAuth from "@/i18n/messages/shell-auth";
 import { signIn } from "@/lib/auth-client";
 import { safeNext } from "@/lib/safe-next";
 
 export default function LoginPage() {
+  const t = useT(shellAuth);
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -41,10 +44,10 @@ export default function LoginPage() {
     if (error) {
       setError(
         error.status === 429
-          ? "Troppi tentativi, riprova tra poco"
+          ? t("tooManyAttempts")
           : error.code === "BANNED_USER"
-            ? "Account disattivato: chiedi a un amministratore di riattivarlo"
-            : "Email o password non corretti",
+            ? t("banned")
+            : t("invalid"),
       );
       return;
     }
@@ -61,11 +64,11 @@ export default function LoginPage() {
             {/* eslint-disable-next-line @next/next/no-img-element -- static SVG mark */}
             <img src="/icons/mark.svg" alt="" width={37} height={40} className="mb-2 h-10 w-auto justify-self-center" />
             <CardTitle className="text-xl">inKarma CRM</CardTitle>
-            <CardDescription>Accedi per continuare</CardDescription>
+            <CardDescription>{t("subtitle")}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <div className="flex flex-col gap-2">
-              <Label htmlFor="email">Email</Label>
+              <Label htmlFor="email">{t("email")}</Label>
               <Input
                 id="email"
                 name="email"
@@ -80,7 +83,7 @@ export default function LoginPage() {
               />
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="password">Password</Label>
+              <Label htmlFor="password">{t("password")}</Label>
               <Input
                 id="password"
                 name="password"
@@ -99,7 +102,7 @@ export default function LoginPage() {
           </CardContent>
           <CardFooter>
             <Button type="submit" className="h-11 w-full" disabled={pending || !ready}>
-              Accedi
+              {t("submit")}
             </Button>
           </CardFooter>
         </form>

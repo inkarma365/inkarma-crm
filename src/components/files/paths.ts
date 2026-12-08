@@ -1,6 +1,9 @@
 // Client-safe path helpers (the server drivers re-check everything with normalizeDrivePath; these
 // only build links and labels). A drive path is relative POSIX: "" = root, "Clienti/Rossi/logo.pdf".
 import type { StorageId } from "@/db/schema";
+import { tFor } from "@/i18n/translate";
+import type { Locale } from "@/i18n/locales";
+import filesFormat from "@/i18n/messages/files-format";
 
 /** Joins a folder and a name: ("", "a") → "a", ("a/b", "c") → "a/b/c". */
 export function joinPath(dir: string, name: string): string {
@@ -65,13 +68,14 @@ export function zipHref(storage: StorageId, paths: string[]): string {
 }
 
 /** Toolbar button: what «download everything here» means, at the root of a storage or in a folder. */
-export function downloadAllLabel(path: string): { label: string; aria: string } {
+export function downloadAllLabel(path: string, locale: Locale = "it"): { label: string; aria: string } {
+  const t = tFor(filesFormat, locale);
   return path === ""
-    ? { label: "Scarica tutto l'archivio", aria: "Scarica tutto l'archivio in un unico file ZIP" }
-    : { label: "Scarica la cartella", aria: `Scarica la cartella «${baseName(path)}» in un unico file ZIP` };
+    ? { label: t("downloadAll.rootLabel"), aria: t("downloadAll.rootAria") }
+    : { label: t("downloadAll.folderLabel"), aria: t("downloadAll.folderAria", { name: baseName(path) }) };
 }
 
 /** The name suggested to the user for a folder-less selection, e.g. "3 elementi". */
-export function selectionLabel(n: number): string {
-  return n === 1 ? "1 elemento" : `${n} elementi`;
+export function selectionLabel(n: number, locale: Locale = "it"): string {
+  return tFor(filesFormat, locale).plural("count.item", n);
 }

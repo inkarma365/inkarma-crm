@@ -1,5 +1,7 @@
 "use server";
 
+import { getLocale, getT } from "@/i18n/server";
+import accounts from "@/i18n/messages/mailset-accounts";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
@@ -15,7 +17,7 @@ import { z } from "@/lib/zod-it";
 import { setAccountKbDocs } from "@/server/ai/kb";
 import { assertModelAvailable } from "@/server/ai/models";
 import { setAccountSkills } from "@/server/ai/skills";
-import { UserError, userMessage } from "@/server/errors";
+import { userError, userMessage } from "@/server/errors";
 import {
   createAccount,
   deleteAccount,
@@ -46,7 +48,7 @@ async function attempt<T extends object = object>(context: string, fn: (admin: M
     refresh();
     return { ok: true, ...data };
   } catch (e) {
-    return { ok: false, error: userMessage(e, context) };
+    return { ok: false, error: userMessage(e, context, await getLocale()) };
   }
 }
 
@@ -74,12 +76,12 @@ const testing = new Set<string>();
 export async function testConnectionAction(input: ConnectionInput): Promise<ActionState<{ test: ConnectionTest }>> {
   const admin = await requireAdmin();
   // repeated failed logins get an address banned by the mail server
-  if (testing.has(admin.id)) return { ok: false, error: "Una prova è già in corso" };
+  if (testing.has(admin.id)) return { ok: false, error: (await getT(accounts))("test.busy") };
   testing.add(admin.id);
   try {
-    return { ok: true, test: await testAccountConnection(getDb(), input) };
+    return { ok: true, test: await testAccountConnection(getDb(), input, {}, await getLocale()) };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "mail:test-connection") };
+    return { ok: false, error: userMessage(e, "mail:test-connection", await getLocale()) };
   } finally {
     testing.delete(admin.id);
   }
@@ -162,8 +164,8 @@ export async function setFolderSyncAction(accountId: string, folderId: string, e
       .from(mailFolder)
       .where(and(eq(mailFolder.id, id.parse(folderId)), eq(mailFolder.accountId, accountId)))
       .get();
-    if (!folder) throw new UserError("Cartella non trovata");
-    if (folder.specialUse === "inbox" && !enabled) throw new UserError("La posta in arrivo si sincronizza sempre");
+    if (!folder) throw userError(accounts, "folders.notFound");
+    if (folder.specialUse === "inbox" && !enabled) throw userError(accounts, "folders.inboxAlways");
     db.update(mailFolder).set({ syncEnabled: !!enabled }).where(eq(mailFolder.id, folder.id)).run();
     return {};
   });
@@ -174,6 +176,7 @@ const SYNC_WAIT_MS = 20_000;
 
 export async function syncNowAction(accountId: string): Promise<ActionState<{ message: string }>> {
   const admin = await requireAdmin();
+  const t = await getT(accounts);
   try {
     const db = getDb();
     getAccount(db, admin, id.parse(accountId));
@@ -184,14 +187,14 @@ export async function syncNowAction(accountId: string): Promise<ActionState<{ me
     ]);
     clearTimeout(timer);
     refresh();
-    if (!result) return { ok: true, message: "Sincronizzazione avviata: continua in sottofondo" };
-    if (result.status === "errore") return { ok: false, error: result.error ?? "Sincronizzazione non riuscita" };
-    if (result.status === "occupata") return { ok: true, message: "Una sincronizzazione è già in corso" };
-    if (result.status === "spenta") return { ok: false, error: "La casella è disattivata: riattivala per sincronizzarla" };
+    if (!result) return { ok: true, message: t("sync.started") };
+    if (result.status === "errore") return { ok: false, error: result.error ?? t("sync.failed") };
+    if (result.status === "occupata") return { ok: true, message: t("sync.busy") };
+    if (result.status === "spenta") return { ok: false, error: t("sync.disabledAction") };
     const n = result.added;
-    return { ok: true, message: n === 0 ? "Sincronizzata: nessuna email nuova" : n === 1 ? "Sincronizzata: 1 email nuova" : `Sincronizzata: ${n} email nuove` };
+    return { ok: true, message: n === 0 ? t("sync.none") : t.plural("sync.added", n) };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "mail:sync-now") };
+    return { ok: false, error: userMessage(e, "mail:sync-now", await getLocale()) };
   }
 }
 

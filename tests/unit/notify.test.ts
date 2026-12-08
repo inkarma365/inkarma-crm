@@ -195,4 +195,38 @@ describe("notify", () => {
     expect(mails[0].text).not.toContain("evil.example");
     expect(mails[0].text).toContain("https://crm.example.it/");
   });
+
+  it("renders the text once per recipient language (it + hr) and keeps legacy payloads Italian", async () => {
+    addUser("u1");
+    addUser("u2", { locale: "hr" });
+    addSub("u1", "https://push.example/it");
+    addSub("u2", "https://push.example/hr");
+    const { deps, pushes, mails } = fakeDeps();
+    const calls: string[] = [];
+    await notify(
+      db,
+      {
+        userIds: ["u1", "u2"],
+        url: "/progetti/j1",
+        text: (locale) => {
+          calls.push(locale);
+          return locale === "hr" ? { title: "Novi projekt", body: "Pojedinosti" } : { title: "Nuovo progetto", body: "Dettagli" };
+        },
+      },
+      deps,
+    );
+    expect([...calls].sort()).toEqual(["hr", "it"]);
+    const byEndpoint = Object.fromEntries(pushes.map((p) => [p.sub.endpoint, p.payload.title]));
+    expect(byEndpoint).toEqual({ "https://push.example/it": "Nuovo progetto", "https://push.example/hr": "Novi projekt" });
+    const bySubject = Object.fromEntries(mails.map((m) => [m.to, m]));
+    expect(bySubject["u1@x.it"].subject).toBe("Nuovo progetto");
+    expect(bySubject["u1@x.it"].text).toContain("Apri nel CRM");
+    expect(bySubject["u2@x.it"].subject).toBe("Novi projekt");
+    expect(bySubject["u2@x.it"].text).toContain("Otvori u CRM-u");
+    expect(bySubject["u2@x.it"].text).toContain("https://crm.example.it/profilo");
+
+    pushes.length = 0;
+    await notify(db, { ...payload, userIds: ["u2"] }, deps);
+    expect(pushes[0].payload.title).toBe(payload.title); // legacy: Italian to everyone
+  });
 });

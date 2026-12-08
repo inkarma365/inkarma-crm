@@ -21,13 +21,19 @@ import { URGENCY_OPTIONS } from "@/domain/intake";
 import { romeDateKey } from "@/domain/rome-time";
 import { isTerminal } from "@/domain/status";
 import { requireUser } from "@/lib/session";
+import jobsList from "@/i18n/messages/jobs-list";
 import { listCategories } from "@/server/categories";
 import { getDeps } from "@/server/deps";
 import { customerDomainOptions } from "@/server/intake";
 import { assignableUsers, linkCandidates, loadEditableJob } from "@/server/job-edit";
 import { loadJobPage, type JobPageData } from "@/server/job-page";
+import { getT, getUiLocale } from "@/i18n/server";
+import jobsDetail from "@/i18n/messages/jobs-detail";
 
-export const metadata: Metadata = { title: "Progetto · inKarma CRM" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT(jobsDetail);
+  return { title: t("page.meta") };
+}
 
 /** A card with an h2. `regionId`: also a landmark region named by the title. */
 function Section({ title, children, action, regionId }: { title: string; children: ReactNode; action?: ReactNode; regionId?: string }) {
@@ -53,19 +59,22 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function BriefCard({ data }: { data: JobPageData }) {
+async function BriefCard({ data }: { data: JobPageData }) {
   const { job } = data;
+  const t = await getT(jobsDetail);
+  const tu = await getT(jobsList);
+  const locale = await getUiLocale();
   const categories = categoriesText(job.categories);
   const services = categoriesText(job.services);
   return (
     <div className="space-y-3 text-sm">
       <p className="break-words whitespace-pre-wrap">{job.description}</p>
       <dl className="space-y-3 border-t pt-3">
-        {categories && <Row label="Categorie">{categories}</Row>}
-        {services && <Row label="Servizi">{services}</Row>}
-        <Row label="Urgenza">{URGENCY_OPTIONS.find((o) => o.key === job.urgency)?.label ?? job.urgency}</Row>
-        <Row label="Consegna prevista">
-          {job.deadline ? formatDeadline(job.deadline) : <span className="text-muted-foreground">Non indicata</span>}
+        {categories && <Row label={t("brief.categories")}>{categories}</Row>}
+        {services && <Row label={t("brief.services")}>{services}</Row>}
+        <Row label={t("brief.urgency")}>{URGENCY_OPTIONS.some((o) => o.key === job.urgency) ? tu(`urgency.${job.urgency}`) : job.urgency}</Row>
+        <Row label={t("brief.deadline")}>
+          {job.deadline ? formatDeadline(job.deadline, new Date(), locale) : <span className="text-muted-foreground">{t("brief.notSet")}</span>}
         </Row>
       </dl>
     </div>
@@ -85,9 +94,10 @@ export default async function ProgettoPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const me = await requireUser();
+  const t = await getT(jobsDetail);
   const { id } = await params;
   const { stampa, firma } = await searchParams;
-  const data = loadJobPage(getDb(), id, getDeps().baseUrl);
+  const data = loadJobPage(getDb(), id, getDeps().baseUrl, new Date(), await getUiLocale());
   if (!data) notFound();
   const { job } = data;
   // "Modifica progetto" and "Assegnatari", read-only once the project is closed
@@ -107,11 +117,11 @@ export default async function ProgettoPage({
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
         <div className="min-w-0 space-y-4">
           <Section
-            title="Brief"
+            title={t("page.brief")}
             action={
               editable && (
                 <EditJobDialog job={editable} candidates={linkCandidates(db, job.id)} domains={customerDomainOptions(db, job.customerId)}
-                  catalog={listCategories(db, { includeArchived: true }).filter((c) => !c.archived || editable.categoryIds.includes(c.id))} />
+                  catalog={listCategories(db, { includeArchived: true, locale: await getUiLocale() }).filter((c) => !c.archived || editable.categoryIds.includes(c.id))} />
               )
             }
           >
@@ -133,7 +143,7 @@ export default async function ProgettoPage({
               <PhotosCard jobId={job.id} code={job.code} photos={data.photos} />
             </CardContent>
           </Card>
-          <Section title="Note e cronologia">
+          <Section title={t("page.notes")}>
             <div className="space-y-6">
               <NoteComposer jobId={job.id} />
               <Timeline items={data.timeline} />
@@ -142,11 +152,11 @@ export default async function ProgettoPage({
         </div>
 
         <aside className="min-w-0 space-y-4">
-          <Section title="Assegnatari">
+          <Section title={t("page.assignees")}>
             <AssigneesCard jobId={job.id} assignees={data.assignees} users={closed ? [] : assignableUsers(db)} closed={closed} />
           </Section>
 
-          <Section title="Attività" regionId="attivita">
+          <Section title={t("page.tasks")} regionId="attivita">
             <TasksCard
               jobId={job.id}
               tasks={data.tasks.map((t) => ({
@@ -161,11 +171,11 @@ export default async function ProgettoPage({
             />
           </Section>
 
-          <Section title="Calendario">
+          <Section title={t("page.calendar")}>
             <JobEventsList events={data.events} today={romeDateKey(new Date())} closed={closed} />
           </Section>
 
-          <Section title="Scheda e firma">
+          <Section title={t("page.sheet")}>
             <div className="space-y-5">
               <DocumentsCard jobId={job.id} customerEmail={data.customer.email} />
               <div className="border-t pt-4">
@@ -184,7 +194,7 @@ export default async function ProgettoPage({
             </div>
           </Section>
 
-          <Section title="Progetti collegati">
+          <Section title={t("page.linked")}>
             <LinkedJobs jobId={job.id} linked={data.linked} />
           </Section>
         </aside>

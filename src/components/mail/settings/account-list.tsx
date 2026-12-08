@@ -7,6 +7,8 @@ import { Stamp } from "@/components/mail/primitives";
 import { Button } from "@/components/ui/button";
 import type { MailboxColor } from "@/domain/mail/types";
 import { cn } from "@/lib/utils";
+import accounts from "@/i18n/messages/mailset-accounts";
+import { useT } from "@/i18n/client";
 import type { SyncSummary } from "./logic";
 import { SortableRows } from "./sortable-rows";
 
@@ -23,8 +25,9 @@ export type AccountListItem = {
 const SYNC_ICON = { ok: CircleCheck, errore: CircleAlert, attesa: CircleDashed, spenta: CirclePause } as const;
 
 export function AccountList({ items }: { items: AccountListItem[] }) {
+  const t = useT(accounts);
   return (
-    <SortableRows items={items} label="Caselle" nameOf={(a) => a.name} onReorder={reorderAccountsAction}>
+    <SortableRows items={items} label={t("list.sortLabel")} nameOf={(a) => a.name} onReorder={reorderAccountsAction}>
       {(a) => {
         const Icon = SYNC_ICON[a.sync.tone];
         return (
@@ -37,7 +40,7 @@ export function AccountList({ items }: { items: AccountListItem[] }) {
                 </Link>
                 {a.unread > 0 && (
                   <span className="ml-2 text-xs text-muted-foreground tabular-nums">
-                    {a.unread} {a.unread === 1 ? "non letta" : "non lette"}
+                    {t.plural("list.unread", a.unread)}
                   </span>
                 )}
               </p>
@@ -50,7 +53,7 @@ export function AccountList({ items }: { items: AccountListItem[] }) {
                     <>
                       {" · "}
                       <Link href={`/posta/impostazioni/caselle/${a.id}?scheda=server`} className="underline underline-offset-2">
-                        Controlla il server
+                        {t("list.checkServer")}
                       </Link>
                     </>
                   )}
@@ -59,13 +62,13 @@ export function AccountList({ items }: { items: AccountListItem[] }) {
             </div>
             <div className="flex gap-2">
               <Button asChild variant="outline" className="h-11 md:h-8">
-                <Link href={`/posta/casella/${a.id}`} aria-label={`Apri la posta di ${a.name}`}>
-                  Apri
+                <Link href={`/posta/casella/${a.id}`} aria-label={t("list.openMailAria", { name: a.name })}>
+                  {t("list.open")}
                 </Link>
               </Button>
               <Button asChild variant="ghost" className="h-11 md:h-8">
-                <Link href={`/posta/impostazioni/caselle/${a.id}`} aria-label={`Impostazioni di ${a.name}`}>
-                  Impostazioni
+                <Link href={`/posta/impostazioni/caselle/${a.id}`} aria-label={t("list.settingsAria", { name: a.name })}>
+                  {t("list.settings")}
                 </Link>
               </Button>
             </div>

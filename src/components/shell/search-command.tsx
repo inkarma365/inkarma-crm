@@ -20,6 +20,9 @@ import { guardedNavigate } from "@/lib/nav-guard";
 import { cn } from "@/lib/utils";
 import type { SearchResult } from "@/server/search";
 import { categoryColorClass } from "@/domain/categories";
+import { useT } from "@/i18n/client";
+import shellNav from "@/i18n/messages/shell-nav";
+import labels from "@/i18n/messages/labels";
 
 const OpenSearch = createContext<() => void>(() => {});
 
@@ -56,6 +59,8 @@ export function SearchProvider({ children }: { children: ReactNode }) {
 export const useOpenSearch = () => useContext(OpenSearch);
 
 function SearchDialog({ onClose }: { onClose: () => void }) {
+  const tx = useT(shellNav);
+  const tl = useT(labels);
   const router = useRouter();
   const [q, setQ] = useState("");
   const [result, setResult] = useState<{ q: string; data: SearchResult }>({ q: "", data: EMPTY });
@@ -90,8 +95,8 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
     <CommandDialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title="Cerca"
-      description="Cerca progetti, clienti e domini per codice, titolo, nome, telefono o dominio"
+      title={tx("search.title")}
+      description={tx("search.description")}
       className="top-4 sm:top-1/4"
     >
       {/* results come from the server already ranked: no client-side filtering */}
@@ -99,7 +104,7 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
         <CommandInput
           value={q}
           onValueChange={setQ}
-          placeholder="Codice, titolo, nome, telefono…"
+          placeholder={tx("search.placeholder")}
           autoCapitalize="off"
           autoCorrect="off"
           enterKeyHint="go"
@@ -107,16 +112,16 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
         />
         <CommandList className="max-h-[min(60dvh,26rem)]">
           {term.length < 2 ? (
-            <p className="px-3 py-6 text-center text-sm text-muted-foreground">Scrivi almeno 2 caratteri.</p>
+            <p className="px-3 py-6 text-center text-sm text-muted-foreground">{tx("search.minChars")}</p>
           ) : loading ? (
             <p className="flex items-center justify-center gap-2 px-3 py-6 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" aria-hidden /> Ricerca…
+              <Loader2 className="size-4 animate-spin" aria-hidden /> {tx("search.loading")}
             </p>
           ) : (
-            <CommandEmpty>Nessun risultato per «{term}».</CommandEmpty>
+            <CommandEmpty>{tx("search.noResults", { term })}</CommandEmpty>
           )}
           {data.jobs.length > 0 && (
-            <CommandGroup heading="Progetti">
+            <CommandGroup heading={tx("search.jobs")}>
               {data.jobs.map((j) => (
                 <CommandItem key={j.id} value={`job-${j.id}`} onSelect={() => go(projectHref(j.id))} className="min-h-11 gap-3">
                   <span className={cn("size-2 shrink-0 rounded-full", categoryColorClass(j.categories[0]?.color).dot)} aria-hidden />
@@ -126,13 +131,13 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
                     </span>
                     <span className="block truncate text-xs text-muted-foreground">{j.customer}</span>
                   </span>
-                  <StatusBadge status={j.status} className="hidden h-5 px-2 sm:inline-flex" />
+                  <StatusBadge status={j.status} className="hidden h-5 px-2 sm:inline-flex" labelText={tl(`status.${j.status}`)} />
                 </CommandItem>
               ))}
             </CommandGroup>
           )}
           {data.customers.length > 0 && (
-            <CommandGroup heading="Clienti">
+            <CommandGroup heading={tx("search.customers")}>
               {data.customers.map((c) => (
                 <CommandItem key={c.id} value={`customer-${c.id}`} onSelect={() => go(`/clienti/${c.id}`)} className="min-h-11 gap-3">
                   <User className="size-4 text-muted-foreground" aria-hidden />
@@ -142,7 +147,7 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
             </CommandGroup>
           )}
           {data.tickets && data.tickets.length > 0 && (
-            <CommandGroup heading="Richieste">
+            <CommandGroup heading={tx("search.tickets")}>
               {data.tickets.map((t) => (
                 <CommandItem key={t.id} value={`ticket-${t.id}`} onSelect={() => go(`/assistenza/${t.code}`)} className="min-h-11 gap-3">
                   <LifeBuoy className="size-4 text-muted-foreground" aria-hidden />
@@ -157,7 +162,7 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
             </CommandGroup>
           )}
           {data.domains && data.domains.length > 0 && (
-            <CommandGroup heading="Domini">
+            <CommandGroup heading={tx("search.domains")}>
               {data.domains.map((d) => (
                 <CommandItem key={d.id} value={`domain-${d.id}`} onSelect={() => go(`/domini/${d.id}`)} className="min-h-11 gap-3">
                   <Globe className="size-4 text-muted-foreground" aria-hidden />
@@ -177,6 +182,7 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
 
 /** Desktop header search field (opens the dialog). */
 export function SearchBarButton() {
+  const tx = useT(shellNav);
   const open = useOpenSearch();
   return (
     <button
@@ -185,7 +191,7 @@ export function SearchBarButton() {
       className="flex h-9 w-full max-w-sm items-center gap-2 rounded-md border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted"
     >
       <Search className="size-4" aria-hidden />
-      <span className="flex-1 text-left">Cerca progetti, clienti…</span>
+      <span className="flex-1 text-left">{tx("search.barPlaceholder")}</span>
       <kbd className="rounded border bg-background px-1.5 font-mono text-[11px]">Ctrl K</kbd>
     </button>
   );
@@ -193,11 +199,12 @@ export function SearchBarButton() {
 
 /** Mobile top bar icon. */
 export function SearchIconButton() {
+  const tx = useT(shellNav);
   const open = useOpenSearch();
   return (
     <button
       type="button"
-      aria-label="Cerca"
+      aria-label={tx("search.title")}
       onClick={open}
       className="flex size-11 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
     >

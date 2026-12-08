@@ -1,6 +1,9 @@
 import { LifeBuoy } from "lucide-react";
 import Link from "next/link";
 import { slaShort, slaTone } from "@/components/tickets/staff/format";
+import { getT } from "@/i18n/server";
+import common from "@/i18n/messages/common";
+import shellToday from "@/i18n/messages/shell-today";
 import type { Db } from "@/db/client";
 import { cn } from "@/lib/utils";
 import type { SessionUser } from "@/lib/session";
@@ -10,14 +13,16 @@ import { todayTickets, type TicketListRow } from "@/server/tickets/staff";
 const link =
   "inline-flex min-h-11 items-center gap-1.5 rounded-md outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring md:min-h-7";
 
-function Group({ title, rows, total, href }: { title: string; rows: TicketListRow[]; total: number; href: string }) {
+async function Group({ title, rows, total, href }: { title: string; rows: TicketListRow[]; total: number; href: string }) {
   if (rows.length === 0) return null;
+  const t = await getT(shellToday);
+  const tc = await getT(common);
   return (
     <div className="mt-2 border-t pt-1">
       <p className="flex items-center justify-between text-xs text-muted-foreground">
         <span>{title}</span>
         <Link href={href} className={cn(link, "text-xs")}>
-          {total > rows.length ? `Vedi tutte (${total})` : "Apri"}
+          {total > rows.length ? t("tickets.seeAll", { total }) : tc("open")}
         </Link>
       </p>
       <ul className="divide-y">
@@ -41,8 +46,9 @@ function Group({ title, rows, total, href }: { title: string; rows: TicketListRo
 }
 
 /** «Assistenza» on Oggi: my requests waiting for an answer, the ones near or past their deadline, the new unassigned ones. Absent without access. */
-export function TicketsCard({ db, user }: { db: Db; user: SessionUser }) {
+export async function TicketsCard({ db, user }: { db: Db; user: SessionUser }) {
   if (!canUseTickets(db, user)) return null;
+  const t = await getT(shellToday);
   const { mine, atRisk, unassigned, counts } = todayTickets(db, user);
   const nothing = counts.mine + counts.atRisk + counts.unassigned === 0;
   return (
@@ -50,19 +56,19 @@ export function TicketsCard({ db, user }: { db: Db; user: SessionUser }) {
       <div className="flex flex-wrap items-center justify-between gap-x-4">
         <h2 id="oggi-assistenza" className="flex items-center gap-2 font-semibold">
           <LifeBuoy aria-hidden className="size-4 text-brand" />
-          Assistenza
+          {t("tickets.title")}
         </h2>
         <Link href="/assistenza" className={`${link} text-muted-foreground`}>
-          Apri l&apos;assistenza
+          {t("tickets.open")}
         </Link>
       </div>
       {nothing ? (
-        <p className="text-muted-foreground">Nessuna richiesta che aspetta te.</p>
+        <p className="text-muted-foreground">{t("tickets.nothing")}</p>
       ) : (
         <>
-          <Group title="Aspettano la tua risposta" rows={mine} total={counts.mine} href="/assistenza?vista=miei" />
-          <Group title="Scadenza vicina o superata" rows={atRisk} total={counts.atRisk} href="/assistenza?sla=rischio" />
-          <Group title="Nuove, senza responsabile" rows={unassigned} total={counts.unassigned} href="/assistenza?vista=non_assegnati" />
+          <Group title={t("tickets.mine")} rows={mine} total={counts.mine} href="/assistenza?vista=miei" />
+          <Group title={t("tickets.atRisk")} rows={atRisk} total={counts.atRisk} href="/assistenza?sla=rischio" />
+          <Group title={t("tickets.unassigned")} rows={unassigned} total={counts.unassigned} href="/assistenza?vista=non_assegnati" />
         </>
       )}
     </section>

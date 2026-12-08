@@ -1,3 +1,7 @@
+import { tFor } from "@/i18n/translate";
+import type { Locale } from "@/i18n/locales";
+import filesUpload from "@/i18n/messages/files-upload";
+
 /** Is a drag carrying files (and not, say, a selected piece of text)? */
 export function dragHasFiles(dt: DataTransfer | null | undefined): boolean {
   return Array.from(dt?.types ?? []).includes("Files");
@@ -24,9 +28,10 @@ export function extractDroppedFiles(dt: DataTransfer): { files: File[]; folders:
   return { files, folders };
 }
 
-export function foldersSkippedMessage(folders: number): { title: string; description: string } {
+export function foldersSkippedMessage(folders: number, locale: Locale = "it"): { title: string; description: string } {
+  const t = tFor(filesUpload, locale);
   return {
-    title: folders === 1 ? "Una cartella non è stata caricata" : `${folders} cartelle non sono state caricate`,
-    description: "Crea la cartella e carica dentro i file, uno alla volta o tutti insieme.",
+    title: folders === 1 ? t("folders.one") : t.plural("folders.many", folders),
+    description: t("folders.description"),
   };
 }

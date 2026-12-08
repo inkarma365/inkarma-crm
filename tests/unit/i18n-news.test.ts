@@ -2,20 +2,15 @@ import { describe, expect, it } from "vitest";
 import { NEWS, newsFor, type NewsRelease } from "@/domain/news";
 import { NEWS_HR, localizedNews } from "@/i18n/news-hr";
 
-// W3 removes the `n <= 11` limit: releases 1–11 are published and frozen, later releases are
-// translated when they are added to NEWS (every release must then have its NEWS_HR entry).
-const FROZEN_MAX_N = 11;
-const frozen = NEWS.filter((r) => r.n <= FROZEN_MAX_N);
-
 describe("NEWS_HR (Croatian Novosti)", () => {
-  it.each(frozen.map((r) => [r.n]))("release %i has a translation with the same items", (n) => {
+  it.each(NEWS.map((r) => [r.n]))("release %i has a translation with the same items", (n) => {
     const release = NEWS.find((r) => r.n === n)!;
     const hr = NEWS_HR[n];
     expect(hr).toBeDefined();
     expect(hr.items).toHaveLength(release.items.length);
   });
 
-  it.each(frozen.map((r) => [r.n]))("release %i has no empty strings", (n) => {
+  it.each(NEWS.map((r) => [r.n]))("release %i has no empty strings", (n) => {
     const hr = NEWS_HR[n];
     expect(hr.title.trim()).not.toBe("");
     for (const item of hr.items) {
@@ -88,8 +83,7 @@ describe("localizedNews (Croatian Novosti by original item index)", () => {
 
   it("on the real NEWS, each visible Croatian item is the translation at its original index", () => {
     for (const role of ["user", "admin"] as const) {
-      // Only the frozen releases: a newer one added by another branch has no translation yet.
-      for (const release of localizedNews(role, "hr").filter((r) => r.n <= FROZEN_MAX_N)) {
+      for (const release of localizedNews(role, "hr")) {
         const source = NEWS.find((r) => r.n === release.n)!;
         const expected = source.items
           .map((item, index) => ({ item, index }))

@@ -7,6 +7,8 @@ import { previewEmailAction, sendTestEmailAction, type EmailPreviewResult } from
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useT } from "@/i18n/client";
+import shared from "@/i18n/messages/settings-shared";
 
 type Draft = { subject?: string; body?: string };
 
@@ -26,6 +28,7 @@ export function EmailPreviewDialog({
   draft?: Draft;
   size?: "default" | "sm";
 }) {
+  const t = useT(shared);
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<EmailPreviewResult | null>(null);
   const [loading, startLoad] = useTransition();
@@ -46,7 +49,7 @@ export function EmailPreviewDialog({
   function onTest() {
     startSend(async () => {
       const r = await sendTestEmailAction(kind, draftRef.current);
-      if (r.ok) toast.success(`Prova inviata a ${r.to}`);
+      if (r.ok) toast.success(t("preview.sent", { to: r.to }));
       else toast.error(r.error);
     });
   }
@@ -65,19 +68,19 @@ export function EmailPreviewDialog({
         }}
       >
         <Eye aria-hidden />
-        Anteprima
+        {t("preview.open")}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[92svh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>Anteprima — {label}</DialogTitle>
-            <DialogDescription>Con dati di esempio. Il testo non salvato che stai modificando è già incluso.</DialogDescription>
+            <DialogTitle>{t("preview.title", { label })}</DialogTitle>
+            <DialogDescription>{t("preview.description")}</DialogDescription>
           </DialogHeader>
 
           <div className="min-h-0 space-y-3 overflow-y-auto">
             {loading || !result ? (
               <p className="py-10 text-center text-sm text-muted-foreground" role="status">
-                Preparazione dell&apos;anteprima…
+                {t("preview.preparing")}
               </p>
             ) : !result.ok ? (
               <p className="py-6 text-sm text-destructive" role="alert">
@@ -86,17 +89,17 @@ export function EmailPreviewDialog({
             ) : (
               <>
                 <p className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
-                  <span className="text-muted-foreground">Oggetto: </span>
+                  <span className="text-muted-foreground">{t("preview.subject")}</span>
                   <span className="font-medium break-words">{result.subject}</span>
                 </p>
                 <Tabs defaultValue="email">
                   <TabsList>
-                    <TabsTrigger value="email">Email</TabsTrigger>
-                    <TabsTrigger value="text">Testo</TabsTrigger>
+                    <TabsTrigger value="email">{t("preview.tabEmail")}</TabsTrigger>
+                    <TabsTrigger value="text">{t("preview.tabText")}</TabsTrigger>
                   </TabsList>
                   <TabsContent value="email">
                     <iframe
-                      title={`Anteprima dell'email «${label}»`}
+                      title={t("preview.iframeTitle", { label })}
                       sandbox=""
                       srcDoc={result.html}
                       className="h-[55svh] w-full rounded-lg border bg-white"
@@ -113,10 +116,10 @@ export function EmailPreviewDialog({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-muted-foreground">La prova arriva al tuo indirizzo, con «[Prova]» davanti all&apos;oggetto.</p>
+            <p className="text-xs text-muted-foreground">{t("preview.testNote")}</p>
             <Button type="button" className="min-h-11 md:min-h-8" disabled={sending || !result?.ok} onClick={onTest}>
               <Send aria-hidden />
-              {sending ? "Invio della prova…" : "Invia una prova a me"}
+              {sending ? t("preview.sending") : t("preview.send")}
             </Button>
           </div>
         </DialogContent>

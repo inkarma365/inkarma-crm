@@ -19,6 +19,7 @@ import {
   createUserAction,
   resetPasswordAction,
   setUserActiveAction,
+  setUserLocaleAction,
 } from "@/app/(app)/impostazioni/actions";
 import {
   AlertDialog,
@@ -53,16 +54,23 @@ import {
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { generatePassword, newUserSchema, passwordSchema, ROLE_LABELS, type Role } from "@/domain/users";
+import { generatePassword, newUserSchema, passwordSchema, type Role } from "@/domain/users";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { initials } from "@/lib/format";
+import { useT } from "@/i18n/client";
+import { LOCALES, LOCALE_NAMES, type Locale } from "@/i18n/locales";
+import profileLanguage from "@/i18n/messages/profile-language";
+import settingsUsers from "@/i18n/messages/settings-users";
+import labels from "@/i18n/messages/labels";
+import { useLocale } from "@/i18n/client";
+import { localizeZodIssue } from "@/i18n/zod";
 import { cn } from "@/lib/utils";
 import { SettingsCard } from "./section";
 import { UnsavedGuard } from "@/components/shell/unsaved-guard";
 import { TempPasswordField } from "./temp-password-field";
 
 /** What the client gets per user: no ban reason, sessions or timestamps. */
-export type TeamRow = { id: string; name: string; email: string; role: Role; active: boolean; isSelf: boolean };
+export type TeamRow = { id: string; name: string; email: string; role: Role; active: boolean; locale: Locale; isSelf: boolean };
 
 type Pending =
   | { kind: "role"; user: TeamRow; role: Role }
@@ -71,6 +79,9 @@ type Pending =
 
 /** Settings → Utenti: team list, add, role, deactivate/reactivate, reset password. */
 export function UsersPanel({ users }: { users: TeamRow[] }) {
+  const t = useT(settingsUsers);
+  const tl = useT(labels);
+  const tLang = useT(profileLanguage);
   const hydrated = useHydrated();
   const [adding, setAdding] = useState(false);
   const [resetFor, setResetFor] = useState<TeamRow | null>(null);
@@ -90,11 +101,22 @@ export function UsersPanel({ users }: { users: TeamRow[] }) {
       setConfirm(null);
       toast.success(
         c.kind === "role"
-          ? `${c.user.name} ora è ${ROLE_LABELS[c.role]}`
+          ? t("roleToast", { name: c.user.name, role: tl(`role.${c.role}`) })
           : c.active
-            ? `${c.user.name} è di nuovo attivo`
-            : `${c.user.name} è stato disattivato`,
+            ? t("activeToast", { name: c.user.name })
+            : t("inactiveToast", { name: c.user.name }),
       );
+    });
+  }
+
+  function changeLocale(u: TeamRow, locale: Locale) {
+    start(async () => {
+      const r = await setUserLocaleAction(u.id, locale);
+      if (!r.ok) {
+        toast.error(r.error);
+        return;
+      }
+      toast.success(tLang("changedFor", { name: u.name, language: LOCALE_NAMES[locale] }));
     });
   }
 
@@ -102,12 +124,12 @@ export function UsersPanel({ users }: { users: TeamRow[] }) {
   return (
     <SettingsCard
       id="utenti"
-      title="Utenti"
-      description={`${active} ${active === 1 ? "utente attivo" : "utenti attivi"}. Gli utenti disattivati non possono accedere, non ricevono progetti né notifiche.`}
+      title={t("users")}
+      description={t(active === 1 ? "descriptionOne" : "descriptionMany", { count: active })}
       action={
         <Button className="h-11 md:h-8" onClick={() => setAdding(true)} disabled={!hydrated} data-hydrated={hydrated}>
           <UserPlus aria-hidden />
-          Aggiungi utente
+          {t("add")}
         </Button>
       }
     >
@@ -120,16 +142,18 @@ export function UsersPanel({ users }: { users: TeamRow[] }) {
             <div className="min-w-0 flex-1">
               <p className="flex items-center gap-2 font-medium">
                 <span className="truncate">{u.name}</span>
-                {u.isSelf && <Badge variant="secondary">Tu</Badge>}
+                {u.isSelf && <Badge variant="secondary">{t("self")}</Badge>}
               </p>
               <p className="truncate text-sm text-muted-foreground">{u.email}</p>
               <div className="mt-1.5 flex flex-wrap gap-1.5 sm:hidden">
                 <RoleBadge role={u.role} />
+                <LocaleBadge locale={u.locale} />
                 <StatusBadge active={u.active} />
               </div>
             </div>
             <div className="hidden shrink-0 items-center gap-1.5 sm:flex">
               <RoleBadge role={u.role} />
+              <LocaleBadge locale={u.locale} />
               <StatusBadge active={u.active} />
             </div>
             <UserMenu
@@ -138,6 +162,7 @@ export function UsersPanel({ users }: { users: TeamRow[] }) {
               onRole={(role) => setConfirm({ kind: "role", user: u, role })}
               onActive={(a) => setConfirm({ kind: "active", user: u, active: a })}
               onReset={() => setResetFor(u)}
+              onLocale={(locale) => changeLocale(u, locale)}
             />
           </li>
         ))}
@@ -151,7 +176,7 @@ export function UsersPanel({ users }: { users: TeamRow[] }) {
           {confirm && <ConfirmText c={confirm} />}
           <AlertDialogFooter>
             <AlertDialogCancel className="h-11 md:h-8" disabled={busy}>
-              Annulla
+              {t("cancel")}
             </AlertDialogCancel>
             <AlertDialogAction
               className="h-11 md:h-8"
@@ -165,11 +190,11 @@ export function UsersPanel({ users }: { users: TeamRow[] }) {
               {busy && <Loader2 className="animate-spin" aria-hidden />}
               {confirm?.kind === "role"
                 ? confirm.role === "admin"
-                  ? "Rendi amministratore"
-                  : "Rendi operatore"
+                  ? t("makeAdmin")
+                  : t("makeUser")
                 : confirm?.active
-                  ? "Riattiva"
-                  : "Disattiva"}
+                  ? t("reactivate")
+                  : t("deactivate")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -179,31 +204,38 @@ export function UsersPanel({ users }: { users: TeamRow[] }) {
 }
 
 function RoleBadge({ role }: { role: Role }) {
-  return <Badge variant={role === "admin" ? "default" : "outline"}>{ROLE_LABELS[role]}</Badge>;
+  const tl = useT(labels);
+  return <Badge variant={role === "admin" ? "default" : "outline"}>{tl(`role.${role}`)}</Badge>;
+}
+
+function LocaleBadge({ locale }: { locale: Locale }) {
+  return <Badge variant="outline">{LOCALE_NAMES[locale]}</Badge>;
 }
 
 function StatusBadge({ active }: { active: boolean }) {
+  const t = useT(settingsUsers);
   return active ? (
     <Badge variant="outline" className="border-emerald-600/30 text-emerald-700 dark:text-emerald-400">
-      Attivo
+      {t("active")}
     </Badge>
   ) : (
-    <Badge variant="secondary">Disattivato</Badge>
+    <Badge variant="secondary">{t("inactive")}</Badge>
   );
 }
 
 function ConfirmText({ c }: { c: NonNullable<Pending> }) {
+  const t = useT(settingsUsers);
   const name = c.user.name;
   const [title, text] =
     c.kind === "role"
       ? c.role === "admin"
-        ? [`Rendere ${name} amministratore?`, "Potrà gestire utenti, regole, condizioni e messaggi."]
-        : [`Rendere ${name} operatore?`, "Non potrà più aprire le impostazioni."]
+        ? [t("confirmAdmin", { name }), t("roleAdminHint")]
+        : [t("confirmUser", { name }), t("roleUserHint")]
       : c.active
-        ? [`Riattivare ${name}?`, "Potrà accedere di nuovo con la sua password e ricevere progetti e notifiche."]
+        ? [t("confirmActive", { name }), t("reactivateHint")]
         : [
-            `Disattivare ${name}?`,
-            "Non potrà più accedere e le sue sessioni aperte vengono chiuse subito. Non riceverà nuovi progetti né notifiche. I progetti e lo storico restano. Puoi riattivarlo quando vuoi.",
+            t("confirmInactive", { name }),
+            t("deactivateHint"),
           ];
   return (
     <AlertDialogHeader>
@@ -219,17 +251,21 @@ function UserMenu({
   onRole,
   onActive,
   onReset,
+  onLocale,
 }: {
   user: TeamRow;
   disabled: boolean;
   onRole: (r: Role) => void;
   onActive: (a: boolean) => void;
   onReset: () => void;
+  onLocale: (l: Locale) => void;
 }) {
+  const tLang = useT(profileLanguage);
+  const t = useT(settingsUsers);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="size-11 shrink-0 md:size-8" aria-label={`Azioni per ${user.name}`} disabled={disabled}>
+        <Button variant="ghost" className="size-11 shrink-0 md:size-8" aria-label={t("actions", { name: user.name })} disabled={disabled}>
           <MoreHorizontal aria-hidden />
         </Button>
       </DropdownMenuTrigger>
@@ -237,12 +273,12 @@ function UserMenu({
         {user.isSelf ? (
           <>
             <DropdownMenuLabel className="font-normal text-muted-foreground">
-              Non puoi cambiare ruolo né disattivare il tuo account. La tua password si cambia dal profilo.
+              {t("selfHint")}
             </DropdownMenuLabel>
             <DropdownMenuItem asChild className="min-h-11 md:min-h-8">
               <Link href="/profilo">
                 <KeyRound aria-hidden />
-                Apri il profilo
+                {t("openProfile")}
               </Link>
             </DropdownMenuItem>
           </>
@@ -251,28 +287,33 @@ function UserMenu({
             {user.role === "admin" ? (
               <DropdownMenuItem className="min-h-11 md:min-h-8" onSelect={() => onRole("user")}>
                 <ShieldOff aria-hidden />
-                Rendi operatore
+                {t("makeUser")}
               </DropdownMenuItem>
             ) : (
               <DropdownMenuItem className="min-h-11 md:min-h-8" onSelect={() => onRole("admin")}>
                 <ShieldCheck aria-hidden />
-                Rendi amministratore
+                {t("makeAdmin")}
               </DropdownMenuItem>
             )}
             <DropdownMenuItem className="min-h-11 md:min-h-8" onSelect={onReset}>
               <KeyRound aria-hidden />
-              Reimposta password
+              {t("resetPassword")}
             </DropdownMenuItem>
+            {LOCALES.filter((l) => l !== user.locale).map((l) => (
+              <DropdownMenuItem key={l} className="min-h-11 md:min-h-8" onSelect={() => onLocale(l)}>
+                {tLang("changeFor")}: {LOCALE_NAMES[l]}
+              </DropdownMenuItem>
+            ))}
             <DropdownMenuSeparator />
             {user.active ? (
               <DropdownMenuItem variant="destructive" className="min-h-11 md:min-h-8" onSelect={() => onActive(false)}>
                 <UserRoundX aria-hidden />
-                Disattiva
+                {t("deactivate")}
               </DropdownMenuItem>
             ) : (
               <DropdownMenuItem className="min-h-11 md:min-h-8" onSelect={() => onActive(true)}>
                 <UserRoundCheck aria-hidden />
-                Riattiva
+                {t("reactivate")}
               </DropdownMenuItem>
             )}
           </>
@@ -282,7 +323,7 @@ function UserMenu({
   );
 }
 
-type NewUserErrors = Partial<Record<"name" | "email" | "password" | "role", string>>;
+type NewUserErrors = Partial<Record<"name" | "email" | "password" | "role" | "locale", string>>;
 
 /** Credentials to hand over in person: kept only in the dialog's state, never sent back by the server. */
 type Handover = { name: string; email: string; password: string };
@@ -293,6 +334,7 @@ function holdOpen(e: Event) {
 }
 
 function NewUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const t = useT(settingsUsers);
   const [created, setCreated] = useState<Handover | null>(null);
   function change(o: boolean) {
     if (!o) setCreated(null); // the password leaves memory with the dialog
@@ -309,17 +351,17 @@ function NewUserDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
         {created ? (
           <>
             <DialogHeader>
-              <DialogTitle>Utente creato</DialogTitle>
-              <DialogDescription>Comunica di persona a {created.name} email e password temporanea.</DialogDescription>
+              <DialogTitle>{t("created")}</DialogTitle>
+              <DialogDescription>{t("createdHint", { name: created.name })}</DialogDescription>
             </DialogHeader>
             <HandoverStep handover={created} showEmail onDone={() => change(false)} />
           </>
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>Nuovo utente</DialogTitle>
+              <DialogTitle>{t("newUser")}</DialogTitle>
               <DialogDescription>
-                Comunica di persona email e password temporanea: potrà cambiarla dal suo profilo.
+                {t("handoverIntro")}
               </DialogDescription>
             </DialogHeader>
             {/* remounted at each opening: fresh fields and a new generated password */}
@@ -341,23 +383,24 @@ function HandoverStep({
   showEmail?: boolean;
   onDone: () => void;
 }) {
+  const t = useT(settingsUsers);
   return (
     <div>
       {/* Back / reload / any navigation would lose the password for good: ask first */}
       <UnsavedGuard
         dirty
-        title="Password non ancora consegnata?"
-        description="La password temporanea non verrà più mostrata. Se esci ora dovrai reimpostarla."
+        title={t("handoverTitle")}
+        description={t("handoverWarning")}
       />
       <FieldGroup>
         {showEmail && (
           <Field>
-            <FieldLabel htmlFor="handover-email">Email</FieldLabel>
+            <FieldLabel htmlFor="handover-email">{t("email")}</FieldLabel>
             <Input id="handover-email" className="h-11 md:h-9" readOnly value={handover.email} />
           </Field>
         )}
         <Field>
-          <FieldLabel htmlFor="handover-password">Password temporanea</FieldLabel>
+          <FieldLabel htmlFor="handover-password">{t("tempPassword")}</FieldLabel>
           <TempPasswordField id="handover-password" value={handover.password} readOnly />
         </Field>
       </FieldGroup>
@@ -367,13 +410,12 @@ function HandoverStep({
       >
         <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
         <span>
-          Copiala o annotala adesso: la password non verrà più mostrata. {handover.name} potrà cambiarla dal suo
-          profilo.
+          {t("handoverNote", { name: handover.name })}
         </span>
       </p>
       <DialogFooter className="mt-6">
         <Button type="button" className="h-11 md:h-8" onClick={onDone} autoFocus>
-          Fatto
+          {t("done")}
         </Button>
       </DialogFooter>
     </div>
@@ -381,19 +423,24 @@ function HandoverStep({
 }
 
 function NewUserForm({ onCreated }: { onCreated: (h: Handover) => void }) {
+  const t = useT(settingsUsers);
+  const localeUi = useLocale();
+  const tl = useT(labels);
+  const tLang = useT(profileLanguage);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState(() => generatePassword());
   const [role, setRole] = useState<Role>("user");
+  const [locale, setLocale] = useState<Locale>("it");
   const [errors, setErrors] = useState<NewUserErrors>({});
   const [pending, start] = useTransition();
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    const v = newUserSchema.safeParse({ name, email, password, role });
+    const v = newUserSchema.safeParse({ name, email, password, role, locale });
     if (!v.success) {
       const next: NewUserErrors = {};
-      for (const i of v.error.issues) next[i.path[0] as keyof NewUserErrors] ??= i.message;
+      for (const i of v.error.issues) next[i.path[0] as keyof NewUserErrors] ??= localizeZodIssue(i, localeUi);
       setErrors(next);
       document.getElementById(`new-user-${Object.keys(next)[0]}`)?.focus();
       return;
@@ -402,8 +449,7 @@ function NewUserForm({ onCreated }: { onCreated: (h: Handover) => void }) {
       const r = await createUserAction(v.data);
       if (!r.ok) {
         const key = r.path as keyof NewUserErrors | undefined;
-        if (key && ["name", "email", "password", "role"].includes(key)) setErrors({ [key]: r.error });
-        else if (r.error.includes("email")) setErrors({ email: r.error });
+        if (key && ["name", "email", "password", "role", "locale"].includes(key)) setErrors({ [key]: r.error });
         else toast.error(r.error);
         return;
       }
@@ -416,7 +462,7 @@ function NewUserForm({ onCreated }: { onCreated: (h: Handover) => void }) {
     <form onSubmit={submit} noValidate>
       <FieldGroup>
         <Field data-invalid={!!errors.name}>
-          <FieldLabel htmlFor="new-user-name">Nome</FieldLabel>
+          <FieldLabel htmlFor="new-user-name">{t("name")}</FieldLabel>
           <Input
             id="new-user-name"
             className="h-11 md:h-9"
@@ -431,7 +477,7 @@ function NewUserForm({ onCreated }: { onCreated: (h: Handover) => void }) {
           {errors.name && <FieldError>{errors.name}</FieldError>}
         </Field>
         <Field data-invalid={!!errors.email}>
-          <FieldLabel htmlFor="new-user-email">Email</FieldLabel>
+          <FieldLabel htmlFor="new-user-email">{t("email")}</FieldLabel>
           <Input
             id="new-user-email"
             className="h-11 md:h-9"
@@ -448,7 +494,7 @@ function NewUserForm({ onCreated }: { onCreated: (h: Handover) => void }) {
           {errors.email && <FieldError>{errors.email}</FieldError>}
         </Field>
         <Field data-invalid={!!errors.password}>
-          <FieldLabel htmlFor="new-user-password">Password temporanea</FieldLabel>
+          <FieldLabel htmlFor="new-user-password">{t("tempPassword")}</FieldLabel>
           <TempPasswordField
             id="new-user-password"
             value={password}
@@ -458,10 +504,10 @@ function NewUserForm({ onCreated }: { onCreated: (h: Handover) => void }) {
               setErrors((x) => ({ ...x, password: undefined }));
             }}
           />
-          {errors.password ? <FieldError>{errors.password}</FieldError> : <FieldDescription>Almeno 8 caratteri. Dopo la creazione la rivedrai per copiarla.</FieldDescription>}
+          {errors.password ? <FieldError>{errors.password}</FieldError> : <FieldDescription>{t("passwordHint")}</FieldDescription>}
         </Field>
         <Field>
-          <FieldLabel id="new-user-role-label">Ruolo</FieldLabel>
+          <FieldLabel id="new-user-role-label">{t("role")}</FieldLabel>
           <ToggleGroup
             type="single"
             variant="outline"
@@ -471,26 +517,42 @@ function NewUserForm({ onCreated }: { onCreated: (h: Handover) => void }) {
             className="w-full"
           >
             <ToggleGroupItem value="user" className="h-11 flex-1 md:h-9">
-              {ROLE_LABELS.user}
+              {tl("role.user")}
             </ToggleGroupItem>
             <ToggleGroupItem value="admin" className="h-11 flex-1 md:h-9">
-              {ROLE_LABELS.admin}
+              {tl("role.admin")}
             </ToggleGroupItem>
           </ToggleGroup>
           <FieldDescription>
-            {role === "admin" ? "Può gestire utenti e impostazioni." : "Lavora sui progetti; non vede le impostazioni."}
+            {role === "admin" ? t("adminHint") : t("userHint")}
           </FieldDescription>
+        </Field>
+        <Field data-invalid={!!errors.locale}>
+          <FieldLabel htmlFor="new-user-locale">{tLang("userLabel")}</FieldLabel>
+          <select
+            id="new-user-locale"
+            className="h-11 w-full rounded-md border bg-background px-3 text-sm md:h-9"
+            value={locale}
+            onChange={(e) => setLocale(e.target.value as Locale)}
+          >
+            {LOCALES.map((value) => (
+              <option key={value} value={value}>
+                {LOCALE_NAMES[value]}
+              </option>
+            ))}
+          </select>
+          {errors.locale ? <FieldError>{errors.locale}</FieldError> : <FieldDescription>{tLang("userHint")}</FieldDescription>}
         </Field>
       </FieldGroup>
       <DialogFooter className="mt-6">
         <DialogClose asChild>
           <Button type="button" variant="outline" className="h-11 md:h-8" disabled={pending}>
-            Annulla
+            {t("cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className="h-11 md:h-8" disabled={pending}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          Crea utente
+          {t("create")}
         </Button>
       </DialogFooter>
     </form>
@@ -498,6 +560,7 @@ function NewUserForm({ onCreated }: { onCreated: (h: Handover) => void }) {
 }
 
 function ResetPasswordDialog({ user, onClose }: { user: TeamRow | null; onClose: () => void }) {
+  const t = useT(settingsUsers);
   const [done, setDone] = useState<Handover | null>(null);
   function close() {
     setDone(null); // the password leaves memory with the dialog
@@ -514,9 +577,9 @@ function ResetPasswordDialog({ user, onClose }: { user: TeamRow | null; onClose:
         {done ? (
           <>
             <DialogHeader>
-              <DialogTitle>Password reimpostata</DialogTitle>
+              <DialogTitle>{t("resetDone")}</DialogTitle>
               <DialogDescription>
-                Le sessioni aperte di {done.name} sono state chiuse. Comunicagli di persona la nuova password.
+                {t("resetDoneHint", { name: done.name })}
               </DialogDescription>
             </DialogHeader>
             <HandoverStep handover={done} onDone={close} />
@@ -524,9 +587,9 @@ function ResetPasswordDialog({ user, onClose }: { user: TeamRow | null; onClose:
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>Reimposta password</DialogTitle>
+              <DialogTitle>{t("resetPassword")}</DialogTitle>
               <DialogDescription>
-                {user?.name} dovrà usare la nuova password temporanea: le sue sessioni aperte vengono chiuse.
+                {t("resetHint", { name: user?.name ?? "" })}
               </DialogDescription>
             </DialogHeader>
             {user && <ResetPasswordForm user={user} onReset={setDone} />}
@@ -538,6 +601,8 @@ function ResetPasswordDialog({ user, onClose }: { user: TeamRow | null; onClose:
 }
 
 function ResetPasswordForm({ user, onReset }: { user: TeamRow; onReset: (h: Handover) => void }) {
+  const t = useT(settingsUsers);
+  const localeUi = useLocale();
   const [password, setPassword] = useState(() => generatePassword());
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -545,7 +610,7 @@ function ResetPasswordForm({ user, onReset }: { user: TeamRow; onReset: (h: Hand
     e.preventDefault();
     const v = passwordSchema.safeParse(password);
     if (!v.success) {
-      setError(v.error.issues[0].message);
+      setError(localizeZodIssue(v.error.issues[0], localeUi));
       return;
     }
     start(async () => {
@@ -560,7 +625,7 @@ function ResetPasswordForm({ user, onReset }: { user: TeamRow; onReset: (h: Hand
   return (
     <form onSubmit={submit} noValidate>
       <Field data-invalid={!!error}>
-        <FieldLabel htmlFor="reset-password">Nuova password temporanea</FieldLabel>
+        <FieldLabel htmlFor="reset-password">{t("newPassword")}</FieldLabel>
         <TempPasswordField
           id="reset-password"
           value={password}
@@ -575,12 +640,12 @@ function ResetPasswordForm({ user, onReset }: { user: TeamRow; onReset: (h: Hand
       <DialogFooter className="mt-6">
         <DialogClose asChild>
           <Button type="button" variant="outline" className="h-11 md:h-8" disabled={pending}>
-            Annulla
+            {t("cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className="h-11 md:h-8" disabled={pending}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          Reimposta
+          {t("reset")}
         </Button>
       </DialogFooter>
     </form>

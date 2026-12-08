@@ -19,6 +19,10 @@ import {
   SUBJECT_MAX,
 } from "@/domain/settings-validation";
 import { renderTemplate } from "@/domain/templates";
+import { useLocale, useT } from "@/i18n/client";
+import messages from "@/i18n/messages/settings-monitoring";
+import shared from "@/i18n/messages/settings-shared";
+import { localizeZodIssue } from "@/i18n/zod";
 import { EmailPreviewDialog } from "./email-preview-dialog";
 import { insertPlaceholder, PlaceholderChips, PlaceholderHelp, PlaceholderWarning } from "./placeholders";
 import { SaveBar } from "./save-bar";
@@ -49,6 +53,9 @@ export function RenewalsEditor({
   example: Record<string, string>;
   adminEmail: string;
 }) {
+  const t = useT(messages);
+  const ts = useT(shared);
+  const locale = useLocale();
   const [saved, setSaved] = useState(() => toDraft(initial));
   const [draft, setDraft] = useState(saved);
   const [saving, save] = useTransition();
@@ -75,14 +82,14 @@ export function RenewalsEditor({
       sendHour: integerInput(renewals.sendHour),
     });
     if (!email.success) {
-      toast.error(email.error.issues[0]?.message ?? "Controlla le impostazioni delle email");
+      toast.error(email.error.issues[0] ? localizeZodIssue(email.error.issues[0], locale) : t("renewals.checkEmail"));
       return;
     }
     const alerts = monitoringSettingsSchema.safeParse({
       ...monitoring, downAfterFailures: integerInput(monitoring.downAfterFailures),
     });
     if (!alerts.success) {
-      toast.error(alerts.error.issues[0]?.message ?? "Controlla le impostazioni degli avvisi");
+      toast.error(alerts.error.issues[0] ? localizeZodIssue(alerts.error.issues[0], locale) : t("renewals.checkAlerts"));
       return;
     }
     const values = { renewals: email.data, monitoring: alerts.data };
@@ -95,74 +102,75 @@ export function RenewalsEditor({
       const next = toDraft(values);
       setSaved(next);
       setDraft(next);
-      toast.success("Impostazioni salvate");
+      toast.success(t("common.saved"));
     });
   }
 
   function onTest() {
     test(async () => {
       const result = await sendRenewalsExampleAction({ subject: renewals.subject, body: renewals.body });
-      if (result.ok) toast.success(`Email di prova inviata a ${adminEmail}`);
+      if (result.ok) toast.success(t("renewals.testSent", { email: adminEmail }));
       else toast.error(result.error);
     });
   }
 
   return (
     <div className="space-y-6">
-      <SettingsCard id="renewals-email" title="Email di rinnovo ai clienti">
+      <SettingsCard id="renewals-email" title={t("renewals.emailTitle")}>
         <fieldset className="min-w-0 space-y-5" disabled={saving}>
           <FieldLabel htmlFor="renewals-enabled" className="min-h-11">
             <Switch id="renewals-enabled" checked={renewals.enabled} onCheckedChange={(v) => setRenewal("enabled", v)} />
-            Invia promemoria automatici
+            {t("renewals.enabled")}
           </FieldLabel>
           <div className="grid gap-4 sm:grid-cols-3">
             <Field>
-              <FieldLabel htmlFor="renewals-days">Giorni di preavviso</FieldLabel>
+              <FieldLabel htmlFor="renewals-days">{t("renewals.leadDays")}</FieldLabel>
               <Input id="renewals-days" className="h-11 md:h-9" value={renewals.leadDays}
                 onChange={(e) => setRenewal("leadDays", e.target.value)} />
-              <FieldDescription>Da uno a tre valori separati da virgola, es. 30, 7.</FieldDescription>
+              <FieldDescription>{t("renewals.leadDaysHint")}</FieldDescription>
             </Field>
             <Field>
-              <FieldLabel htmlFor="renewals-short-days">Servizi mensili e bimestrali</FieldLabel>
+              <FieldLabel htmlFor="renewals-short-days">{t("renewals.shortDays")}</FieldLabel>
               <Input id="renewals-short-days" inputMode="numeric" className="h-11 md:h-9" value={renewals.shortPeriodLeadDays}
                 onChange={(e) => setRenewal("shortPeriodLeadDays", e.target.value)} />
-              <FieldDescription>Giorni di preavviso, da 1 a 30.</FieldDescription>
+              <FieldDescription>{t("renewals.shortDaysHint")}</FieldDescription>
             </Field>
             <Field>
-              <FieldLabel htmlFor="renewals-hour">Ora di invio</FieldLabel>
+              <FieldLabel htmlFor="renewals-hour">{t("renewals.hour")}</FieldLabel>
               <Input id="renewals-hour" inputMode="numeric" className="h-11 md:h-9" value={renewals.sendHour}
                 onChange={(e) => setRenewal("sendHour", e.target.value)} />
-              <FieldDescription>Da 0 a 23, ora italiana.</FieldDescription>
+              <FieldDescription>{t("renewals.hourHint")}</FieldDescription>
             </Field>
           </div>
           <FieldLabel htmlFor="renewals-copy" className="min-h-11">
             <Switch id="renewals-copy" checked={renewals.bccCompany} onCheckedChange={(v) => setRenewal("bccCompany", v)} />
-            Invia una copia nascosta all&apos;email aziendale
+            {t("renewals.bcc")}
           </FieldLabel>
           <Field>
-            <FieldLabel htmlFor="renewals-subject">Oggetto</FieldLabel>
+            <FieldLabel htmlFor="renewals-subject">{t("renewals.subject")}</FieldLabel>
             <Input id="renewals-subject" ref={subjectRef} className="h-11 md:h-9" maxLength={SUBJECT_MAX}
               value={renewals.subject} onFocus={() => setFocused("subject")}
               onChange={(e) => setRenewal("subject", e.target.value)} />
             <PlaceholderWarning text={renewals.subject} allowed={RENEWAL_KEYS} />
           </Field>
           <Field>
-            <FieldLabel htmlFor="renewals-body">Testo dell&apos;email</FieldLabel>
+            <FieldLabel htmlFor="renewals-body">{t("renewals.body")}</FieldLabel>
             <Textarea id="renewals-body" ref={bodyRef} className="min-h-48 leading-relaxed" maxLength={BODY_MAX}
               value={renewals.body} onFocus={() => setFocused("body")}
               onChange={(e) => setRenewal("body", e.target.value)} />
             <PlaceholderWarning text={renewals.body} allowed={RENEWAL_KEYS} />
           </Field>
-          <PlaceholderChips vars={RENEWAL_VARS} target={focused === "subject" ? "Oggetto" : "Testo dell'email"}
+          <PlaceholderChips vars={RENEWAL_VARS} target={focused === "subject" ? t("renewals.subject") : t("renewals.body")}
             onInsert={(key) => {
               const ref = focused === "subject" ? subjectRef : bodyRef;
               insertPlaceholder(ref.current, renewals[focused], key, (text) => setRenewal(focused, text));
             }} />
           <PlaceholderHelp vars={RENEWAL_VARS} />
+          {locale === "hr" && <p className="text-sm text-muted-foreground">{t("renewals.customerLanguage")}</p>}
         </fieldset>
 
         <section aria-labelledby="renewals-preview" className="mt-6 space-y-3">
-          <h3 id="renewals-preview" className="text-sm font-semibold">Anteprima con dati di esempio</h3>
+          <h3 id="renewals-preview" className="text-sm font-semibold">{t("renewals.previewTitle")}</h3>
           <div className="overflow-hidden rounded-xl border bg-card text-sm">
             <p className="border-b bg-muted/40 px-4 py-2.5 font-medium break-words">
               {renderTemplate(renewals.subject, example)}
@@ -170,19 +178,19 @@ export function RenewalsEditor({
             <p className="px-4 py-3 leading-relaxed break-words whitespace-pre-wrap">{renderTemplate(renewals.body, example)}</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <EmailPreviewDialog kind="renewal" label="Promemoria di rinnovo" draft={{ subject: renewals.subject, body: renewals.body }} />
+            <EmailPreviewDialog kind="renewal" label={t("renewals.previewLabel")} draft={{ subject: renewals.subject, body: renewals.body }} />
             <Button type="button" variant="outline" className="min-h-11 md:min-h-8" disabled={saving || testing} onClick={onTest}>
-              {testing ? "Invio della prova…" : "Invia una prova a me"}
+              {testing ? ts("preview.sending") : ts("preview.send")}
             </Button>
           </div>
         </section>
       </SettingsCard>
 
-      <SettingsCard id="renewals-monitoring" title="Avvisi sui siti">
+      <SettingsCard id="renewals-monitoring" title={t("renewals.monitoringTitle")}>
         <fieldset className="min-w-0 space-y-4" disabled={saving}>
           <fieldset>
-            <legend className="text-sm font-medium">Chi riceve gli avvisi</legend>
-            <FieldDescription>Se non selezioni nessuno, gli avvisi arrivano a tutti gli amministratori.</FieldDescription>
+            <legend className="text-sm font-medium">{t("common.whoGetsAlerts")}</legend>
+            <FieldDescription>{t("common.whoGetsAlertsHint")}</FieldDescription>
             <ul className="mt-2 grid gap-x-4 sm:grid-cols-2">
               {users.map((user) => {
                 const id = `renewals-alert-${user.id}`;
@@ -197,7 +205,7 @@ export function RenewalsEditor({
                           : monitoring.alertUserIds.filter((value) => value !== user.id),
                       )} />
                       <span className="min-w-0 wrap-break-word">
-                        {user.name}{user.active ? "" : " (disattivato)"}
+                        {user.name}{user.active ? "" : t("common.deactivated")}
                         <span className="block text-xs text-muted-foreground">{user.email}</span>
                       </span>
                     </FieldLabel>
@@ -207,15 +215,15 @@ export function RenewalsEditor({
             </ul>
           </fieldset>
           <Field className="sm:max-w-56">
-            <FieldLabel htmlFor="renewals-failures">Controlli falliti di seguito</FieldLabel>
+            <FieldLabel htmlFor="renewals-failures">{t("common.failuresInARow")}</FieldLabel>
             <Input id="renewals-failures" inputMode="numeric" className="h-11 md:h-9" value={monitoring.downAfterFailures}
               onChange={(e) => setMonitoring("downAfterFailures", e.target.value)} />
-            <FieldDescription>Da 1 a 12 prima dell&apos;avviso.</FieldDescription>
+            <FieldDescription>{t("renewals.failuresHint")}</FieldDescription>
           </Field>
           <FieldLabel htmlFor="renewals-recovery" className="min-h-11">
             <Switch id="renewals-recovery" checked={monitoring.alertOnRecovery}
               onCheckedChange={(v) => setMonitoring("alertOnRecovery", v)} />
-            Avvisa quando il sito torna online
+            {t("renewals.recovery")}
           </FieldLabel>
         </fieldset>
       </SettingsCard>

@@ -4,8 +4,8 @@ import { useRouter } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
 import { toast } from "sonner";
 import type { ActionState } from "./logic";
-
-const OFFLINE = "Operazione non riuscita. Controlla la connessione e riprova.";
+import accounts from "@/i18n/messages/mailset-accounts";
+import { useT } from "@/i18n/client";
 
 /**
  * Runs a server action: `pending` while it runs, the error as a toast (and in `error`), then the
@@ -13,6 +13,7 @@ const OFFLINE = "Operazione non riuscita. Controlla la connessione e riprova.";
  */
 export function useAction() {
   const router = useRouter();
+  const t = useT(accounts);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -27,7 +28,7 @@ export function useAction() {
         try {
           result = await action();
         } catch {
-          result = { ok: false, error: OFFLINE };
+          result = { ok: false, error: t("actions.offline") };
         }
         if (!result.ok) {
           setError(result.error);
@@ -40,7 +41,7 @@ export function useAction() {
         if (options.refresh !== false) router.refresh();
       });
     },
-    [router],
+    [router, t],
   );
 
   return { pending, error, setError, run };

@@ -15,7 +15,9 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { formatWhen } from "@/lib/format";
+import { useFormat, useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import messages from "@/i18n/messages/settings-messages";
 import { SettingsCard } from "./section";
 
 export type LogoInfo = { width: number; height: number; originalName: string; updatedAt: string; url: string };
@@ -33,6 +35,9 @@ function Sample({ title, children, className }: { title: string; children: React
 }
 
 export function LogoForm({ initial, companyName, conditionsText }: { initial: LogoInfo | null; companyName: string; conditionsText: string }) {
+  const t = useT(messages);
+  const tc = useT(common);
+  const { when } = useFormat();
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [logo, setLogo] = useState(initial);
@@ -49,15 +54,15 @@ export function LogoForm({ initial, companyName, conditionsText }: { initial: Lo
       const res = await fetch("/api/settings/logo", { method: "POST", body });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; logo?: LogoInfo };
       if (!res.ok || !data.logo) {
-        setError(data.error ?? "Caricamento non riuscito: riprova");
+        setError(data.error ?? t("logo.uploadFailed"));
         return;
       }
       // the URL is relative: the page lives on the same host
       setLogo({ ...data.logo, url: new URL(data.logo.url).pathname });
-      toast.success("Logo aggiornato");
+      toast.success(t("logo.updatedToast"));
       router.refresh();
     } catch {
-      setError("Caricamento non riuscito: riprova");
+      setError(t("logo.uploadFailed"));
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
@@ -71,10 +76,10 @@ export function LogoForm({ initial, companyName, conditionsText }: { initial: Lo
       if (!res.ok) throw new Error();
       setLogo(null);
       setError(null);
-      toast.success("Logo rimosso");
+      toast.success(t("logo.removedToast"));
       router.refresh();
     } catch {
-      toast.error("Operazione non riuscita. Riprova tra poco.");
+      toast.error(tc("error"));
     } finally {
       setBusy(false);
       setConfirmRemove(false);
@@ -88,45 +93,45 @@ export function LogoForm({ initial, companyName, conditionsText }: { initial: Lo
   return (
     <SettingsCard
       id="logo-title"
-      title="Logo"
-      description="Usa un PNG con sfondo trasparente, largo almeno 600 px. Compare su preventivi, schede progetto, email e pagine per i clienti. Favicon e icone dell'app non cambiano."
+      title={t("logo.title")}
+      description={t("logo.description")}
     >
       <div className="grid gap-5">
         {logo ? (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Sample title="Su fondo bianco">
+              <Sample title={t("logo.onWhite")}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- public logo, user upload */}
-                <img src={logo.url} alt={`Logo ${companyName}`} className="max-h-24 w-auto max-w-full object-contain" />
+                <img src={logo.url} alt={t("logo.alt", { company: companyName })} className="max-h-24 w-auto max-w-full object-contain" />
               </Sample>
-              <Sample title="Intestazione email">
+              <Sample title={t("logo.emailHeader")}>
                 {/* eslint-disable-next-line @next/next/no-img-element -- public logo, user upload */}
                 <img src={logo.url} alt="" height={emailH} width={Math.round(emailH * ratio)} style={{ height: emailH, width: "auto", maxWidth: "100%" }} />
               </Sample>
-              <Sample title="Intestazione PDF" className="sm:col-span-2">
+              <Sample title={t("logo.pdfHeader")} className="sm:col-span-2">
                 {/* eslint-disable-next-line @next/next/no-img-element -- public logo, user upload */}
                 <img src={logo.url} alt="" style={{ width: logo.width * pdfScale, height: logo.height * pdfScale }} />
               </Sample>
             </div>
             <dl className="grid gap-1 text-sm">
               <div className="flex flex-wrap gap-x-2">
-                <dt className="text-muted-foreground">File</dt>
+                <dt className="text-muted-foreground">{t("logo.file")}</dt>
                 <dd className="min-w-0 break-all font-medium">{logo.originalName}</dd>
               </div>
               <div className="flex flex-wrap gap-x-2">
-                <dt className="text-muted-foreground">Dimensioni</dt>
+                <dt className="text-muted-foreground">{t("logo.size")}</dt>
                 <dd>
                   {logo.width} × {logo.height} px
                 </dd>
               </div>
               <div className="flex flex-wrap gap-x-2">
-                <dt className="text-muted-foreground">Aggiornato</dt>
-                <dd>{formatWhen(logo.updatedAt)}</dd>
+                <dt className="text-muted-foreground">{t("logo.updated")}</dt>
+                <dd>{when(logo.updatedAt)}</dd>
               </div>
             </dl>
           </>
         ) : (
-          <p className="text-sm text-muted-foreground">Nessun logo caricato: i documenti mostrano il nome dell&apos;azienda in testo.</p>
+          <p className="text-sm text-muted-foreground">{t("logo.none")}</p>
         )}
 
         {error && (
@@ -142,7 +147,7 @@ export function LogoForm({ initial, companyName, conditionsText }: { initial: Lo
             accept="image/png,image/jpeg"
             className="sr-only"
             tabIndex={-1}
-            aria-label="File del logo"
+            aria-label={t("logo.fileAria")}
             data-testid="logo-file"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -151,19 +156,19 @@ export function LogoForm({ initial, companyName, conditionsText }: { initial: Lo
           />
           <Button type="button" className="h-11 md:h-9" disabled={busy} onClick={() => input.current?.click()}>
             <ImagePlus aria-hidden />
-            Carica nuovo logo
+            {t("logo.uploadNew")}
           </Button>
           {logo && (
             <Button type="button" variant="outline" className="h-11 text-destructive md:h-9" disabled={busy} onClick={() => setConfirmRemove(true)}>
               <Trash2 aria-hidden />
-              Rimuovi logo
+              {t("logo.remove")}
             </Button>
           )}
           {/* the preview route takes a POST: the current conditions text, like the conditions editor */}
           <form method="post" action="/impostazioni/condizioni/anteprima" target="_blank">
             <input type="hidden" name="text" value={conditionsText} />
             <Button type="submit" variant="outline" className="h-11 md:h-9">
-              Anteprima PDF
+              {t("logo.previewPdf")}
             </Button>
           </form>
         </div>
@@ -172,11 +177,11 @@ export function LogoForm({ initial, companyName, conditionsText }: { initial: Lo
       <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Rimuovere il logo?</AlertDialogTitle>
-            <AlertDialogDescription>I documenti torneranno a mostrare il nome in testo.</AlertDialogDescription>
+            <AlertDialogTitle>{t("logo.removeTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("logo.removeText")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Annulla</AlertDialogCancel>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={(e) => {
                 e.preventDefault();
@@ -184,7 +189,7 @@ export function LogoForm({ initial, companyName, conditionsText }: { initial: Lo
               }}
               disabled={busy}
             >
-              Rimuovi
+              {t("logo.removeConfirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -1,3 +1,5 @@
+import { getLocale, getT } from "@/i18n/server";
+import accounts from "@/i18n/messages/mailset-accounts";
 import { eq } from "drizzle-orm";
 import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
@@ -22,12 +24,12 @@ import { getSettings } from "@/server/settings";
 import { listTeam } from "@/server/users";
 
 const TABS = [
-  ["generale", "Generale"],
-  ["server", "Server"],
-  ["assistente", "Assistente"],
-  ["notifiche", "Notifiche"],
-  ["cartelle", "Cartelle"],
-  ["pericolo", "Zona pericolosa"],
+  ["generale", "general"],
+  ["server", "server"],
+  ["assistente", "assistant"],
+  ["notifiche", "notifications"],
+  ["cartelle", "folders"],
+  ["pericolo", "danger"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -114,6 +116,8 @@ export default async function CasellaPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ scheda?: string | string[] }>;
 }) {
+  const t = await getT(accounts);
+  const locale = await getLocale();
   const admin = await requireAdmin();
   const [{ id }, { scheda }] = await Promise.all([params, searchParams]);
   const db = getDb();
@@ -121,7 +125,7 @@ export default async function CasellaPage({
   if (!listAccounts(db, admin).some((a) => a.id === id)) redirect("/posta/impostazioni/caselle");
   const account = getAccount(db, admin, id);
   const tab: Tab = TABS.find(([key]) => key === scheda)?.[0] ?? "generale";
-  const sync = syncSummary(account.syncState, account.enabled, new Date());
+  const sync = syncSummary(account.syncState, account.enabled, new Date(), locale);
   const props = { db, admin, account };
 
   return (
@@ -130,7 +134,7 @@ export default async function CasellaPage({
         <Button asChild variant="ghost" className="h-11 -ml-2 md:h-8">
           <Link href="/posta/impostazioni/caselle">
             <ChevronLeft aria-hidden />
-            Tutte le caselle
+            {t("page.allAccounts")}
           </Link>
         </Button>
         <div className="flex flex-wrap items-center gap-3">
@@ -142,12 +146,12 @@ export default async function CasellaPage({
           </div>
           <SyncNowButton accountId={account.id} />
           <Button asChild variant="outline" className="h-11 md:h-8">
-            <Link href={`/posta/casella/${account.id}`}>Apri la posta</Link>
+            <Link href={`/posta/casella/${account.id}`}>{t("page.openMail")}</Link>
           </Button>
         </div>
       </div>
 
-      <nav aria-label="Schede della casella" className="-mx-1 flex flex-wrap gap-1 border-b pb-2">
+      <nav aria-label={t("page.tabsAria")} className="-mx-1 flex flex-wrap gap-1 border-b pb-2">
         {TABS.map(([key, label]) => (
           <Link
             key={key}
@@ -158,7 +162,7 @@ export default async function CasellaPage({
               key === tab ? "bg-muted font-semibold" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
             )}
           >
-            {label}
+            {t(`tabs.${label}`)}
           </Link>
         ))}
       </nav>

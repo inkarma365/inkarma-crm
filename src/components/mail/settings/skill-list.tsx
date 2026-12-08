@@ -13,11 +13,15 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Switch } from "@/components/ui/switch";
-import { SKILL_MODE_LABELS, type SkillMode } from "@/domain/mail/types";
+import type { SkillMode } from "@/domain/mail/types";
+import { useLocale, useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import labels from "@/i18n/messages/labels";
+import { groupedCount } from "./logic";
+import messages from "@/i18n/messages/mailset-skill-library";
 import type { SkillImportPreview } from "@/server/ai/skill-import";
 import { FormError, FormField } from "./fields";
 import type { StampInfo } from "./kb-list";
-import { formatInt } from "./logic";
 import { useAction } from "./use-action";
 
 export type SkillListItem = {
@@ -31,12 +35,13 @@ export type SkillListItem = {
 };
 
 function EnabledSwitch({ skill }: { skill: SkillListItem }) {
+  const t = useT(messages);
   const [on, setOn] = useState(skill.enabled);
   const { pending, run } = useAction();
   return (
     <label className="flex min-h-11 items-center gap-2 text-sm">
       <Switch
-        aria-label={`Skill ${skill.name} attiva`}
+        aria-label={t("list.switchLabel", { name: skill.name })}
         checked={on}
         disabled={pending}
         onCheckedChange={(next) => {
@@ -48,24 +53,26 @@ function EnabledSwitch({ skill }: { skill: SkillListItem }) {
           });
         }}
       />
-      <span aria-hidden>{on ? "Attiva" : "Spenta"}</span>
+      <span aria-hidden>{on ? t("list.on") : t("list.off")}</span>
     </label>
   );
 }
 
 function Preview({ preview, replaces }: { preview: SkillImportPreview; replaces: number | null }) {
+  const t = useT(messages);
+  const locale = useLocale();
   return (
     <div className="space-y-3 text-sm">
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
-        <dt className="text-muted-foreground">Nome</dt>
+        <dt className="text-muted-foreground">{t("upload.name")}</dt>
         <dd className="font-mono break-all">{preview.name}</dd>
-        <dt className="text-muted-foreground">Titolo</dt>
+        <dt className="text-muted-foreground">{t("upload.title")}</dt>
         <dd className="break-words">{preview.title || "—"}</dd>
-        <dt className="text-muted-foreground">Quando usarla</dt>
+        <dt className="text-muted-foreground">{t("upload.when")}</dt>
         <dd className="break-words">{preview.description}</dd>
-        <dt className="text-muted-foreground">Istruzioni</dt>
-        <dd>{formatInt(preview.body.length)} caratteri</dd>
-        <dt className="text-muted-foreground">File</dt>
+        <dt className="text-muted-foreground">{t("upload.instructions")}</dt>
+        <dd>{groupedCount(t.plural("upload.characters", preview.body.length), preview.body.length, locale)}</dd>
+        <dt className="text-muted-foreground">{t("upload.files")}</dt>
         <dd>
           <ul className="font-mono text-xs break-all">
             <li>SKILL.md</li>
@@ -81,15 +88,15 @@ function Preview({ preview, replaces }: { preview: SkillImportPreview; replaces:
         </p>
       ))}
       {replaces !== null && (
-        <p>
-          Esiste già una skill con questo nome: salvando diventa la versione {replaces + 1}. Le caselle assegnate restano.
-        </p>
+        <p>{t("upload.replaces", { version: replaces + 1 })}</p>
       )}
     </div>
   );
 }
 
 function UploadSkill() {
+  const t = useT(messages);
+  const tc = useT(common);
   const [open, setOpen] = useState(false);
   const [found, setFound] = useState<{ preview: SkillImportPreview; replaces: number | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -104,7 +111,7 @@ function UploadSkill() {
     startReading(async () => {
       const form = new FormData();
       form.set("file", file);
-      const r = await previewSkillAction(form).catch(() => ({ ok: false as const, error: "Non riesco a leggere il file. Riprova." }));
+      const r = await previewSkillAction(form).catch(() => ({ ok: false as const, error: t("upload.readFailed") }));
       if (r.ok) setFound(r);
       else setError(r.error);
     });
@@ -123,15 +130,15 @@ function UploadSkill() {
         }}
       >
         <Upload aria-hidden />
-        Carica skill
+        {t("upload.action")}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Carica skill</DialogTitle>
-            <DialogDescription>Un file SKILL.md, o un .zip che lo contiene (massimo 2 MB). Controlla cosa c&apos;è dentro prima di salvare.</DialogDescription>
+            <DialogTitle>{t("upload.action")}</DialogTitle>
+            <DialogDescription>{t("upload.description")}</DialogDescription>
           </DialogHeader>
-          <FormField label="File della skill">
+          <FormField label={t("upload.file")}>
             {(id) => (
               <input
                 ref={input}
@@ -144,13 +151,13 @@ function UploadSkill() {
             )}
           </FormField>
           <div aria-live="polite">
-            {reading && <p className="text-sm text-muted-foreground">Leggo il file…</p>}
+            {reading && <p className="text-sm text-muted-foreground">{t("upload.reading")}</p>}
             {found && <Preview preview={found.preview} replaces={found.replaces} />}
           </div>
           <FormError error={error} />
           <DialogFooter>
             <Button type="button" variant="ghost" className="h-11 md:h-8" onClick={() => setOpen(false)}>
-              Annulla
+              {tc("cancel")}
             </Button>
             <Button
               type="button"
@@ -159,13 +166,13 @@ function UploadSkill() {
               onClick={() =>
                 found &&
                 run(() => saveSkillImportAction(found.preview), {
-                  success: "Skill salvata",
+                  success: t("upload.saved"),
                   then: () => setOpen(false),
                 })
               }
             >
               {pending && <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />}
-              Salva
+              {tc("save")}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -175,28 +182,30 @@ function UploadSkill() {
 }
 
 export function SkillList({ skills }: { skills: SkillListItem[] }) {
+  const t = useT(messages);
+  const tl = useT(labels);
   return (
     <section aria-labelledby="skill-titolo" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="skill-titolo" className="text-lg font-semibold tracking-tight">
-          Skill
+          {t("list.title")}
         </h2>
         <div className="flex flex-wrap gap-2">
           <UploadSkill />
           <Button asChild className="h-11 md:h-8">
             <Link href="/posta/impostazioni/skill/nuova">
               <PenLine aria-hidden />
-              Scrivi skill
+              {t("list.write")}
             </Link>
           </Button>
         </div>
       </div>
-      <p className="text-sm text-muted-foreground">Una skill è un&apos;istruzione riutilizzabile: come fare un preventivo, come rispondere a un sollecito.</p>
+      <p className="text-sm text-muted-foreground">{t("list.description")}</p>
       {skills.length === 0 ? (
         <Empty className="border">
           <EmptyHeader>
-            <EmptyTitle>Nessuna skill</EmptyTitle>
-            <EmptyDescription>Caricane una o scrivila qui.</EmptyDescription>
+            <EmptyTitle>{t("list.emptyTitle")}</EmptyTitle>
+            <EmptyDescription>{t("list.emptyDescription")}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
@@ -212,12 +221,12 @@ export function SkillList({ skills }: { skills: SkillListItem[] }) {
                 <p className="line-clamp-2 text-sm text-muted-foreground">{s.description}</p>
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                   <span className="font-mono">{s.name}</span>
-                  <span>versione {s.version}</span>
-                  {s.accounts.length === 0 && <span>Nessuna casella</span>}
+                  <span>{t("list.version", { version: s.version })}</span>
+                  {s.accounts.length === 0 && <span>{t("list.noMailbox")}</span>}
                   {s.accounts.map((a) => (
                     <span key={a.id} className="flex items-center gap-1">
                       <Stamp color={a.color} monogram={a.monogram} name={a.name} size="xs" />
-                      {SKILL_MODE_LABELS[a.mode]}
+                      {tl(`mail.skillMode.${a.mode}`)}
                     </span>
                   ))}
                 </div>

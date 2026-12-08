@@ -34,11 +34,12 @@ it("resolves user, cookie, header and customer page in order", async () => {
   let language = "it";
   let path = "/login";
   vi.doMock("next/headers", () => ({ cookies: async () => ({ get: () => cookie ? { value: cookie } : undefined }), headers: async () => ({ get: (name: string) => name === "x-crm-path" ? path : language }) }));
+  let sessionUser: { locale: string } | null = { locale: "it" };
+  vi.doMock("@/lib/session", () => ({ getSessionUser: async () => sessionUser }));
   vi.resetModules();
   const server = await import("@/i18n/server");
-  server.setUserLocaleResolver(async () => "it");
   expect(await server.getLocale()).toBe("it");
-  server.setUserLocaleResolver(async () => null);
+  sessionUser = null;
   expect(await server.getLocale()).toBe("hr");
   cookie = undefined; language = "hr";
   expect(await server.getLocale()).toBe("hr");

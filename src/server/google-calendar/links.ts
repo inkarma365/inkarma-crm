@@ -2,7 +2,8 @@ import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { googleCalendarLink, googleEventLink } from "@/db/schema";
 import { decryptSecret, encryptSecret } from "@/domain/crypto";
-import { UserError } from "@/server/errors";
+import notifyErrors from "@/i18n/messages/notify-errors";
+import { userError } from "@/server/errors";
 import { getSecretsKey } from "@/server/secrets";
 import type { GoogleCalendarClient } from "./api";
 
@@ -79,8 +80,6 @@ export function saveGoogleCalendarLink(
   });
 }
 
-const REMINDER_INVALID = "Promemoria non valido";
-
 /** Saves the reminder choices; every event link is marked "to re-send" so Google gets the new reminders. */
 export function updateGoogleReminders(
   db: Db,
@@ -88,7 +87,7 @@ export function updateGoogleReminders(
   raw: { timedReminderMin: number | null; allDayReminderMin: number | null },
 ): void {
   if (!TIMED_REMINDER_CHOICES.includes(raw.timedReminderMin) || !ALL_DAY_REMINDER_CHOICES.includes(raw.allDayReminderMin)) {
-    throw new UserError(REMINDER_INVALID);
+    throw userError(notifyErrors, "google.reminderInvalid");
   }
   db.transaction((tx) => {
     const t = tx as unknown as Db;
@@ -98,7 +97,7 @@ export function updateGoogleReminders(
       .where(eq(googleCalendarLink.userId, userId))
       .returning({ userId: googleCalendarLink.userId })
       .get();
-    if (!r) throw new UserError("Google Calendar non collegato");
+    if (!r) throw userError(notifyErrors, "google.notLinked");
     t.update(googleEventLink).set({ hash: null }).where(eq(googleEventLink.userId, userId)).run();
   });
 }

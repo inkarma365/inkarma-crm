@@ -1,0 +1,37 @@
+import { defineMessages } from "../define";
+
+export default defineMessages(
+  "mailset-triage-rows",
+  {
+    summary: "Riassunto",
+    category: "Categoria",
+    priority: "Importanza",
+    reason: "Perché",
+    needsReply: "Serve risposta",
+    spam: "Spam",
+    phishing: "Phishing",
+    action: "Cosa fare",
+    keyPoints: "Punti chiave",
+    deadline: "Scadenza",
+    confidence: "Sicurezza del giudizio",
+    language: "Lingua",
+    yes: "Sì",
+    no: "No",
+  },
+  {
+    summary: "Sažetak",
+    category: "Kategorija",
+    priority: "Važnost",
+    reason: "Zašto",
+    needsReply: "Potreban odgovor",
+    spam: "Spam",
+    phishing: "Phishing",
+    action: "Što napraviti",
+    keyPoints: "Ključne točke",
+    deadline: "Rok",
+    confidence: "Pouzdanost procjene",
+    language: "Jezik",
+    yes: "Da",
+    no: "Ne",
+  },
+);

@@ -17,14 +17,17 @@ import type { Address, DraftStatus } from "@/domain/mail/types";
 import { ticketCode, ticketPortalUrl, ticketSubject } from "@/domain/tickets/code";
 import { canTransition, isActive, transitionPatch } from "@/domain/tickets/status";
 import { slaDueDates } from "@/domain/tickets/sla";
-import { UserError } from "@/server/errors";
+import type { Locale } from "@/i18n/locales";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import errors from "@/i18n/messages/ticketsrv-errors";
+import { tFor } from "@/i18n/translate";
+import { userError } from "@/server/errors";
 import { publicBaseUrl } from "@/server/deps";
 import type { MailUser } from "@/server/mail/access";
 import {
   approveDraft,
   cancelSend,
   createDraft,
-  DRAFT_NOT_FOUND,
   getDraft,
   retrySend,
   type DraftRow,
@@ -37,7 +40,6 @@ import {
   findTicket,
   recordEvent,
   setStatus,
-  TICKET_NOT_FOUND,
   ticketConfig,
   type TicketRow,
 } from "./core";
@@ -51,8 +53,6 @@ const OPEN_STATUSES = ["generazione", "bozza", "da_approvare", "errore", "progra
 const APPROVED_STATUSES = ["programmata", "in_invio", "inviata"] as const satisfies readonly DraftStatus[];
 
 const AFTER_STATUS = { attesa: "in_attesa_cliente", lavorazione: "in_lavorazione", risolto: "risolto" } as const;
-
-const NO_MAILBOX = "L'assistenza non è ancora configurata";
 
 // ── Footer ───────────────────────────────────────────────────────────────────────────────────
 
@@ -72,20 +72,20 @@ export function stripReplyFooter(body: string): string {
 
 function mustFind(db: Db, idOrCode: string): TicketRow {
   const t = findTicket(db, idOrCode);
-  if (!t) throw new UserError(TICKET_NOT_FOUND);
+  if (!t) throw userError(errors, "notFound");
   return t;
 }
 
 function supportAccountId(db: Db): string {
   const { account } = ticketConfig(db);
-  if (!account) throw new UserError(NO_MAILBOX);
+  if (!account) throw userError(errors, "notConfigured");
   return account.id;
 }
 
 function canReplyTo(t: TicketRow): void {
-  if (t.status === "da_confermare") throw new UserError("La richiesta non è ancora stata confermata dal cliente");
-  if (t.status === "spam") throw new UserError("La richiesta è segnata come spam: togli prima lo spam");
-  if (t.mergedIntoId) throw new UserError("La richiesta è stata unita a un'altra: rispondi su quella");
+  if (t.status === "da_confermare") throw userError(errors, "unconfirmed");
+  if (t.status === "spam") throw userError(errors, "isSpam");
+  if (t.mergedIntoId) throw userError(errors, "isMerged");
 }
 
 /** The open reply draft of a ticket (newest), if any. */
@@ -108,7 +108,7 @@ export function assertTicketDraft(db: Db, user: MailUser, ticketId: string, draf
   assertTicketStaff(db, user);
   const t = mustFind(db, ticketId);
   const row = db.select().from(mailDraft).where(eq(mailDraft.id, draftId)).get();
-  if (!row || row.ticketId !== t.id || row.accountId !== getSettings(db).tickets.accountId) throw new UserError(DRAFT_NOT_FOUND);
+  if (!row || row.ticketId !== t.id || row.accountId !== getSettings(db).tickets.accountId) throw userError(mailErrors, "drafts.notFound");
   return row;
 }
 
@@ -194,6 +194,7 @@ function createReplyDraft(
 type ReplyMeta = { from: string; to: string };
 const metaKey = (draftId: string) => `ticket_reply:${draftId}`;
 
+// i18n: customer-facing (the author shown in the portal)
 function authorNameOf(db: Db, userId: string | null): string {
   if (!userId) return "Assistenza";
   return db.select({ name: userTable.name }).from(userTable).where(eq(userTable.id, userId)).get()?.name ?? "Assistenza";
@@ -233,8 +234,8 @@ export function sendTicketReply(
   const row = assertTicketDraft(db, user, input.ticketId, input.draftId);
   const t0 = mustFind(db, input.ticketId);
   canReplyTo(t0);
-  if (!(input.after in AFTER_STATUS)) throw new UserError("Stato dopo l'invio non valido");
-  if (!stripReplyFooter(row.body)) throw new UserError("Scrivi il testo della risposta");
+  if (!(input.after in AFTER_STATUS)) throw userError(errors, "invalidAfter");
+  if (!stripReplyFooter(row.body)) throw userError(errors, "replyEmpty");
   const actor = { kind: "staff" as const, userId: user.id };
 
   return db.transaction((tx) => {
@@ -305,17 +306,18 @@ export type TicketReplyState = "programmata" | "in_invio" | "inviata" | "errore"
  * Annulla, «In invio», «Inviata», «Invio non riuscito» with Riprova, or nothing (`visible` false) when the
  * draft went back to the composer or was thrown away. A message whose draft is gone counts as sent.
  */
-export function ticketReplyStatus(draftStatus: DraftStatus | null): { state: TicketReplyState; label: string; visible: boolean } {
+export function ticketReplyStatus(draftStatus: DraftStatus | null, locale: Locale = "it"): { state: TicketReplyState; label: string; visible: boolean } {
+  const t = tFor(errors, locale);
   switch (draftStatus) {
     case "programmata":
-      return { state: "programmata", label: "Invio programmato", visible: true };
+      return { state: "programmata", label: t("reply.scheduled"), visible: true };
     case "in_invio":
-      return { state: "in_invio", label: "Invio in corso", visible: true };
+      return { state: "in_invio", label: t("reply.sending"), visible: true };
     case "errore":
-      return { state: "errore", label: "Invio non riuscito", visible: true };
+      return { state: "errore", label: t("reply.failed"), visible: true };
     case "inviata":
     case null:
-      return { state: "inviata", label: "Inviata", visible: true };
+      return { state: "inviata", label: t("reply.sent"), visible: true };
     default:
       return { state: "nascosta", label: "", visible: false };
   }

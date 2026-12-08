@@ -13,26 +13,25 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { SIGN_LINK_CLOSED } from "@/domain/documents";
+import { useFormat, useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import jobsSignature from "@/i18n/messages/jobs-signature";
+import type { Translator } from "@/i18n/translate";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { formatDate, formatWhen } from "@/lib/format";
 import type { JobSignatureView, JobSignLink } from "@/server/job-page";
 import { PaperSignatureDialog, ScreenSignatureDialog, SignLinkDialog } from "./signature-dialog";
 
 type Action = "schermo" | "link" | "carta";
-
-const ACTION_LABEL: Record<Action, string> = {
-  schermo: "Firma su schermo",
-  link: "Invia link per firmare",
-  carta: "Firmata su carta",
-};
+type SignT = Translator<typeof jobsSignature.it>;
+const ACTION_KEY: Record<Action, "screen" | "link" | "paper"> = { schermo: "screen", link: "link", carta: "paper" };
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** "Firmata su schermo da Mario Rossi" (the e2e and the operators read exactly this). */
-export function signatureHeadline(s: Pick<JobSignatureView, "mode" | "name">): string {
-  if (s.mode === "carta") return "Firmata su carta";
-  return `Firmata ${s.mode === "link" ? "online" : "su schermo"}${s.name ? ` da ${s.name}` : ""}`;
+export function signatureHeadline(s: Pick<JobSignatureView, "mode" | "name">, t: SignT): string {
+  const who = s.name ? t("card.headline.by", { name: s.name }) : "";
+  if (s.mode === "carta") return t("card.headline.paper");
+  return `${s.mode === "link" ? t("card.headline.online") : t("card.headline.screen")}${who}`;
 }
 
 /**
@@ -67,6 +66,9 @@ export function SignatureCard({
   updatedAt?: number;
 }) {
   const hydrated = useHydrated();
+  const t = useT(jobsSignature);
+  const tc = useT(common);
+  const format = useFormat();
   const closedReasonId = useId();
   const signed = !!signature;
   const [open, setOpen] = useState<Action | null>(autoOpen && !signed ? "schermo" : null);
@@ -95,13 +97,13 @@ export function SignatureCard({
   });
 
   return (
-    <section aria-label="Firma scheda progetto" className="space-y-4" data-hydrated={hydrated}>
-      {signature ? <Signed s={signature} /> : <p className="text-sm text-muted-foreground">Scheda progetto non ancora firmata.</p>}
+    <section aria-label={t("card.aria")} className="space-y-4" data-hydrated={hydrated}>
+      {signature ? <Signed s={signature} /> : <p className="text-sm text-muted-foreground">{t("card.notSigned")}</p>}
 
       {signLink && <PendingLink link={signLink} />}
 
       <div className="grid gap-2">
-        {signed && <p className="text-xs font-medium text-muted-foreground">Sostituisci la firma</p>}
+        {signed && <p className="text-xs font-medium text-muted-foreground">{t("card.replace")}</p>}
         {(["schermo", "link", "carta"] as const).map((a) => {
           const Icon = a === "schermo" ? PenLine : a === "link" ? Link2 : FileSignature;
           const blocked = a === "link" && closed;
@@ -116,11 +118,11 @@ export function SignatureCard({
                 onClick={() => start(a)}
               >
                 <Icon aria-hidden />
-                {ACTION_LABEL[a]}
+                {t(`card.action.${ACTION_KEY[a]}`)}
               </Button>
               {blocked && (
                 <p id={closedReasonId} className="text-xs text-muted-foreground">
-                  {SIGN_LINK_CLOSED}
+                  {t("card.closedReason")}
                 </p>
               )}
             </div>
@@ -135,15 +137,15 @@ export function SignatureCard({
       <AlertDialog open={ask !== null} onOpenChange={(o) => !o && setAsk(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Sostituire la firma?</AlertDialogTitle>
+            <AlertDialogTitle>{t("replace.title")}</AlertDialogTitle>
             <AlertDialogDescription>
-              La scheda progetto risulta già {signature ? lowerFirst(signatureHeadline(signature)) : "firmata"}
-              {signature ? ` il ${formatWhen(signature.signedAt)}` : ""}. Continuando, la firma attuale verrà sostituita: resta
-              archiviata nella cronologia del progetto.
+              {signature
+                ? t("replace.descriptionAt", { state: lowerFirst(signatureHeadline(signature, t)), when: format.when(signature.signedAt) })
+                : t("replace.descriptionPlain")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="h-11 md:h-9">Annulla</AlertDialogCancel>
+            <AlertDialogCancel className="h-11 md:h-9">{tc("cancel")}</AlertDialogCancel>
             <Button
               type="button"
               className="h-11 md:h-9"
@@ -154,7 +156,7 @@ export function SignatureCard({
                 setOpen(a);
               }}
             >
-              Sostituisci la firma
+              {t("replace.confirm")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -164,14 +166,20 @@ export function SignatureCard({
 }
 
 function Signed({ s }: { s: JobSignatureView }) {
-  const details = [`il ${formatWhen(s.signedAt)}`, s.ip && `IP ${s.ip}`, s.recordedBy && `registrata da ${s.recordedBy}`].filter(Boolean);
+  const t = useT(jobsSignature);
+  const format = useFormat();
+  const details = [
+    t("card.signed.at", { when: format.when(s.signedAt) }),
+    s.ip && t("card.signed.ip", { ip: s.ip }),
+    s.recordedBy && t("card.signed.recordedBy", { name: s.recordedBy }),
+  ].filter(Boolean);
   return (
     <div className="space-y-3">
       <div className="flex gap-2.5">
         <CircleCheck className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
         <div className="min-w-0 text-sm">
           <p className="font-medium break-words" data-testid="signature-status">
-            {signatureHeadline(s)}
+            {signatureHeadline(s, t)}
           </p>
           <p className="text-muted-foreground">{details.join(" · ")}</p>
         </div>
@@ -180,7 +188,7 @@ function Signed({ s }: { s: JobSignatureView }) {
         // eslint-disable-next-line @next/next/no-img-element -- private attachment behind the session (no optimizer)
         <img
           src={`/api/files/${s.imageId}`}
-          alt={`Firma di ${s.name ?? "cliente"}`}
+          alt={t("card.signed.imageAlt", { name: s.name ?? t("card.signed.customer") })}
           className="h-20 w-full rounded-md border bg-white object-contain p-1"
         />
       )}
@@ -188,7 +196,7 @@ function Signed({ s }: { s: JobSignatureView }) {
         <Button asChild variant="outline" className="h-11 w-full md:h-9">
           <a href={`/api/files/${s.scan.id}`} target="_blank" rel="noopener">
             <FileText aria-hidden />
-            Vedi scansione
+            {t("card.signed.scan")}
           </a>
         </Button>
       )}
@@ -197,19 +205,21 @@ function Signed({ s }: { s: JobSignatureView }) {
 }
 
 function PendingLink({ link }: { link: JobSignLink }) {
+  const t = useT(jobsSignature);
+  const format = useFormat();
   async function copy() {
     try {
       await navigator.clipboard.writeText(link.url);
-      toast.success("Link copiato");
+      toast.success(t("card.link.copied"));
     } catch {
-      toast.error("Copia non riuscita: apri «Invia link per firmare» per un nuovo link");
+      toast.error(t("card.link.copyFailed"));
     }
   }
   if (link.expired) {
     return (
       <p className="flex gap-2 text-sm text-muted-foreground">
         <Clock className="mt-0.5 size-4 shrink-0" aria-hidden />
-        {link.closed ? "Link per la firma non più valido: il progetto è chiuso." : `Link per la firma scaduto il ${formatDate(link.expiresAt)}.`}
+        {link.closed ? t("card.link.closed") : t("card.link.expired", { date: format.date(link.expiresAt) })}
       </p>
     );
   }
@@ -217,11 +227,11 @@ function PendingLink({ link }: { link: JobSignLink }) {
     <div className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm">
       <p className="flex gap-2">
         <Link2 className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-        <span>Link per la firma attivo, valido fino al {formatDate(link.expiresAt)}.</span>
+        <span>{t("card.link.active", { date: format.date(link.expiresAt) })}</span>
       </p>
       <Button type="button" variant="outline" className="h-11 w-full md:h-9" onClick={copy}>
         <Copy aria-hidden />
-        Copia link
+        {t("card.link.copy")}
       </Button>
     </div>
   );

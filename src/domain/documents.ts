@@ -1,3 +1,6 @@
+import { vmsg } from "../i18n/zod.ts";
+import domainMsg from "../i18n/messages/server-domain.ts";
+
 /** Pure helpers shared by the project sheet PDF (route `/api/jobs/<id>/receipt`), its emails and the project page. */
 
 export const RECEIPT_COPIES = ["entrambe", "cliente", "laboratorio"] as const;
@@ -15,13 +18,14 @@ export function parseCopies(v: string | null | undefined): ReceiptCopies {
 }
 
 /** Printed above the signatures on the project sheet and shown on the remote signing page. */
+// i18n: customer-facing (printed on the sheet and the remote signing page)
 export const DECLARATION = "Dichiaro di aver letto e accettato le condizioni e l'informativa privacy";
 
 /** Why "Invia link per firmare" is refused / disabled on a closed project (chiuso / annullato). */
-export const SIGN_LINK_CLOSED = "Progetto chiuso: la firma online non è più disponibile";
+export const SIGN_LINK_CLOSED = vmsg(domainMsg, "documents.signLinkClosed");
 
 /** Why "Invia scheda via email" is disabled / refused. */
-export const NO_EMAIL = "Il cliente non ha un'email";
+export const NO_EMAIL = vmsg(domainMsg, "documents.noEmail");
 
 export const receiptFilename = (code: string) => `${code}-scheda-progetto.pdf`;
 

@@ -1,6 +1,8 @@
 import { createReadStream, statSync } from "node:fs";
 import { Readable } from "node:stream";
 import { getDb } from "@/db/client";
+import { getT } from "@/i18n/server";
+import customersDocuments from "@/i18n/messages/customers-documents";
 import { getSessionUser } from "@/lib/session";
 import { DOCUMENT_FORMATS, readCustomerDocument } from "@/server/customer-documents";
 
@@ -14,15 +16,16 @@ const encodeName = (s: string) => encodeURIComponent(s).replace(/['()*]/g, (c) =
  * download; the mime is the verified one stored at upload. Never cached: the row can be edited or deleted.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await getSessionUser())) return json(401, "Non autenticato");
+  const t = await getT(customersDocuments);
+  if (!(await getSessionUser())) return json(401, t("api.unauthorized"));
   const { id } = await params;
   const found = readCustomerDocument(getDb(), id);
-  if (!found) return json(404, "File non trovato");
+  if (!found) return json(404, t("api.notFound"));
   let size: number;
   try {
     size = statSync(/*turbopackIgnore: true*/ found.absPath).size;
   } catch {
-    return json(404, "File non trovato");
+    return json(404, t("api.notFound"));
   }
   const { document } = found;
   const forceDownload = new URL(req.url).searchParams.get("download") === "1";

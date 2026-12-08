@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db/client";
 import { parseEuro } from "@/domain/money";
+import { getLocale, getT } from "@/i18n/server";
+import customersDocuments from "@/i18n/messages/customers-documents";
 import { requireUser } from "@/lib/session";
 import { deleteCustomerDocument, updateCustomerDocument } from "@/server/customer-documents";
 import { userMessage } from "@/server/errors";
@@ -22,13 +24,14 @@ function refresh(id: string) {
 /** Edit the metadata of a document (the file never changes). `amount` is the euro text typed by the operator. */
 export async function updateDocumentAction(id: string, raw: unknown): Promise<DocumentActionResult> {
   await requireUser();
-  if (!isId(id) || typeof raw !== "object" || raw === null) return { ok: false, error: "Richiesta non valida" };
+  const t = await getT(customersDocuments);
+  if (!isId(id) || typeof raw !== "object" || raw === null) return { ok: false, error: t("errors.invalidRequest") };
   const r = raw as Record<string, unknown>;
   const amount = str(r.amount)?.trim();
   let amountCents: number | null = null;
   if (amount) {
     amountCents = parseEuro(amount);
-    if (amountCents === null) return { ok: false, error: "Importo non valido" };
+    if (amountCents === null) return { ok: false, error: t("errors.invalidAmount") };
   }
   try {
     updateCustomerDocument(getDb(), id, {
@@ -42,20 +45,21 @@ export async function updateDocumentAction(id: string, raw: unknown): Promise<Do
     refresh(id);
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "updateDocument") };
+    return { ok: false, error: userMessage(e, "updateDocument", await getLocale()) };
   }
 }
 
 /** Delete the row and the file; the confirmation is asked by the UI. */
 export async function deleteDocumentAction(id: string): Promise<DocumentActionResult> {
   await requireUser();
-  if (!isId(id)) return { ok: false, error: "Richiesta non valida" };
+  const t = await getT(customersDocuments);
+  if (!isId(id)) return { ok: false, error: t("errors.invalidRequest") };
   try {
     const row = getDb().select({ customerId: customerDocument.customerId }).from(customerDocument).where(eq(customerDocument.id, id)).get();
     deleteCustomerDocument(getDb(), id);
     if (row) revalidatePath(`/clienti/${row.customerId}`);
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "deleteDocument") };
+    return { ok: false, error: userMessage(e, "deleteDocument", await getLocale()) };
   }
 }

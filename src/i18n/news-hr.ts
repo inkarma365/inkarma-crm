@@ -5,8 +5,7 @@
  * repeated here: it stays in `NEWS`, and the filter is applied to the items by index.
  *
  * Italian stays the source: when a release is added to `NEWS`, add its translation here.
- * W3 removes the `n <= 11` limit used by tests/unit/i18n-news.test.ts (the limit is there because
- * releases 1–11 were already published and are frozen).
+ * tests/unit/i18n-news.test.ts fails when a release has no translation.
  */
 
 import { NEWS, newsFor, type NewsRelease, type NewsRole } from "@/domain/news";
@@ -16,6 +15,27 @@ export type NewsTranslation = { title: string; items: { title: string; text: str
 
 /** Croatian text of each release, by release number `n`; items in the same order as `NEWS`. */
 export const NEWS_HR: Readonly<Record<number, NewsTranslation>> = {
+  13: {
+    title: "CRM sada govori i hrvatski",
+    items: [
+      {
+        title: "Svatko na svom jeziku",
+        text: "Svaki račun ima svoj jezik: talijanski ili hrvatski. Izbornici, stranice, upozorenja, obavijesti i sažeci asistenta stižu na jeziku koji odabereš, a ostalim kolegama se ništa ne mijenja.",
+      },
+      {
+        title: "Gdje se mijenja",
+        text: "Otvori svoj „Profil“, odjeljak „Jezik“: odaberi i pritisni „Spremi jezik“. Promjena vrijedi odmah, na svim tvojim uređajima.",
+      },
+      {
+        title: "Klijentima se piše na talijanskom",
+        text: "E-mailovi, ponude, dokumenti za potpis i stranice za klijente ostaju na talijanskom, i kada ih šalje netko tko koristi hrvatski. Tekstovi koje ste sami upisali također ostaju kakvi jesu: naslovi, bilješke, brief i poruke.",
+      },
+      {
+        title: "Jezik novih računa",
+        text: "Postavke › Korisnici: odaberi jezik kada otvaraš račun. Kasnije ga možeš promijeniti u izborniku uz ime. U Postavke › Kategorije možeš i kategorijama i uslugama dati hrvatski naziv.",
+      },
+    ],
+  },
   12: {
     title: "Podrška: klijenti otvaraju zahtjeve na posebnoj stranici, a ti ih vodiš na jednom mjestu",
     items: [

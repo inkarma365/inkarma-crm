@@ -13,7 +13,10 @@ import { NativeSelect } from "@/components/mail/settings/fields";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
-import { SUBSCRIPTION_STATUS_LABELS, SUBSCRIPTION_STATUSES, type SubscriptionStatus } from "@/domain/mail/types";
+import { SUBSCRIPTION_STATUSES, type SubscriptionStatus } from "@/domain/mail/types";
+import { useLocale, useT } from "@/i18n/client";
+import labels from "@/i18n/messages/labels";
+import messages from "@/i18n/messages/mailset-subs";
 import { ConfirmPlan, type Pending } from "./confirm-plan";
 import {
   cleanupMessage,
@@ -29,10 +32,12 @@ import {
 } from "./logic";
 import { SubscriptionTableRow, type RowAccount, type RowHandlers, type RowNote } from "./subscription-row";
 
-const OFFLINE = "Operazione non riuscita. Controlla la connessione e riprova.";
-const HEADERS = ["Mittente", "Email 30 g / 90 g", "Lette", "Ultima", "Metodo", "Stato"];
+const HEADERS = ["sender", "counts", "read", "last", "method", "status"] as const;
 
 export function SubscriptionsView({ rows, accounts, now }: { rows: SubscriptionRow[]; accounts: RowAccount[]; now: number }) {
+  const t = useT(messages);
+  const tl = useT(labels);
+  const locale = useLocale();
   const router = useRouter();
   const [filters, setFilters] = useState(NO_FILTERS);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -65,7 +70,7 @@ export function SubscriptionsView({ rows, accounts, now }: { rows: SubscriptionR
       let failed = 0;
       for (const row of targets) {
         const id = rowId(row);
-        const result = await action(row).catch(() => ({ ok: false as const, error: OFFLINE }));
+        const result = await action(row).catch(() => ({ ok: false as const, error: t("view.offline") }));
         const note = result.ok ? noteOf(result as T) : { text: result.error, error: true };
         if (!result.ok || note?.error) failed++;
         setNotes((n) => {
@@ -75,10 +80,14 @@ export function SubscriptionsView({ rows, accounts, now }: { rows: SubscriptionR
           return next;
         });
         setBusy((s) => toggle(s, id, false));
-        setAnnouncement(`${row.name}: ${note?.text ?? "fatto"}`);
+        setAnnouncement(`${row.name}: ${note?.text ?? t("view.done")}`);
       }
       if (targets.length > 1) {
-        setAnnouncement(failed ? `Finito: ${failed} di ${targets.length} non riusciti` : `Finito: ${targets.length} mittenti`);
+        setAnnouncement(
+          failed
+            ? t("view.finishedFailed", { failed, total: targets.length })
+            : t.plural("view.finished", targets.length),
+        );
       }
       setSelected((s) => new Set([...s].filter((id) => !ids.includes(id))));
       router.refresh();
@@ -98,13 +107,13 @@ export function SubscriptionsView({ rows, accounts, now }: { rows: SubscriptionR
       (result) => {
         // the row already says what happened; the note adds the clean-up
         if (result.failed) return { text: result.message, error: true };
-        if (result.cleanup && cleanup) return { text: cleanupMessage(cleanup, result.cleanup), error: result.cleanup.failed > 0 };
+        if (result.cleanup && cleanup) return { text: cleanupMessage(cleanup, result.cleanup, locale), error: result.cleanup.failed > 0 };
         return null;
       },
     );
   }
 
-  const ask = (targets: SubscriptionRow[], cleanup?: Cleanup) => setPending({ plan: unsubscribePlan(targets), cleanup });
+  const ask = (targets: SubscriptionRow[], cleanup?: Cleanup) => setPending({ plan: unsubscribePlan(targets, locale), cleanup });
 
   const block = (targets: SubscriptionRow[]) =>
     perRow(targets, (r) => blockSenderAction({ accountId: r.accountId, key: r.key }), () => null);
@@ -114,7 +123,7 @@ export function SubscriptionsView({ rows, accounts, now }: { rows: SubscriptionR
   const handlers: RowHandlers = {
     unsubscribe(row, cleanup) {
       // a single one-click with nothing to move goes straight away
-      if (!cleanup && row.method === "one_click") runUnsubscribe({ plan: unsubscribePlan([row]) });
+      if (!cleanup && row.method === "one_click") runUnsubscribe({ plan: unsubscribePlan([row], locale) });
       else ask([row], cleanup);
     },
     openedSite(row) {
@@ -145,18 +154,18 @@ export function SubscriptionsView({ rows, accounts, now }: { rows: SubscriptionR
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-2xl text-lg font-medium text-balance">{headline(summary)}</p>
+        <p className="max-w-2xl text-lg font-medium text-balance">{headline(summary, locale)}</p>
         {summary.suggested > 0 && (
           <Button type="button" className="h-11 md:h-9" onClick={review}>
-            Rivedi le {summary.suggested}
+            {t("view.review", { number: summary.suggested })}
           </Button>
         )}
       </div>
 
-      <div role="group" aria-label="Filtri" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+      <div role="group" aria-label={t("view.filters")} className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {accounts.length > 1 && (
-          <NativeSelect aria-label="Filtra per casella" className="w-auto max-w-full" value={filters.accountId} onChange={(e) => changeFilters({ accountId: e.target.value })}>
-            <option value="">Tutte le caselle</option>
+          <NativeSelect aria-label={t("view.filterAccount")} className="w-auto max-w-full" value={filters.accountId} onChange={(e) => changeFilters({ accountId: e.target.value })}>
+            <option value="">{t("view.allAccounts")}</option>
             {accounts.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.name}
@@ -164,17 +173,17 @@ export function SubscriptionsView({ rows, accounts, now }: { rows: SubscriptionR
             ))}
           </NativeSelect>
         )}
-        <NativeSelect aria-label="Filtra per stato" className="w-auto max-w-full" value={filters.status} onChange={(e) => changeFilters({ status: e.target.value as SubscriptionStatus | "" })}>
-          <option value="">Tutti gli stati</option>
+        <NativeSelect aria-label={t("view.filterStatus")} className="w-auto max-w-full" value={filters.status} onChange={(e) => changeFilters({ status: e.target.value as SubscriptionStatus | "" })}>
+          <option value="">{t("view.allStatuses")}</option>
           {SUBSCRIPTION_STATUSES.map((s) => (
             <option key={s} value={s}>
-              {SUBSCRIPTION_STATUS_LABELS[s]}
+              {tl(`mail.subscription.${s}`)}
             </option>
           ))}
         </NativeSelect>
         <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm md:min-h-9">
           <Checkbox checked={filters.suggestedOnly} onCheckedChange={(v) => changeFilters({ suggestedOnly: v === true })} />
-          Solo suggeriti
+          {t("view.suggestedOnly")}
         </label>
       </div>
 
@@ -183,25 +192,25 @@ export function SubscriptionsView({ rows, accounts, now }: { rows: SubscriptionR
       </p>
 
       {chosen.length > 0 && (
-        <div role="group" aria-label="Azioni sui selezionati" className="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-xl border bg-background/95 p-2 pl-4 shadow-lg backdrop-blur">
-          <p className="mr-auto text-sm font-medium">{chosen.length === 1 ? "1 selezionato" : `${chosen.length} selezionati`}</p>
+        <div role="group" aria-label={t("view.bulk")} className="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-xl border bg-background/95 p-2 pl-4 shadow-lg backdrop-blur">
+          <p className="mr-auto text-sm font-medium">{t.plural("view.selected", chosen.length)}</p>
           <Button type="button" className="h-11 md:h-8" disabled={busy.size > 0} onClick={() => ask(chosen)}>
-            Disiscrivi
+            {t("view.unsubscribe")}
           </Button>
           <Button type="button" variant="outline" className="h-11 md:h-8" disabled={busy.size > 0} onClick={() => ask(chosen, "archive")}>
-            e archivia tutte
+            {t("view.andArchive")}
           </Button>
           <Button type="button" variant="outline" className="h-11 md:h-8" disabled={busy.size > 0} onClick={() => ask(chosen, "trash")}>
-            e elimina tutte
+            {t("view.andTrash")}
           </Button>
           <Button type="button" variant="outline" className="h-11 md:h-8" disabled={busy.size > 0} onClick={() => block(chosen)}>
-            Blocca
+            {t("view.block")}
           </Button>
           <Button type="button" variant="outline" className="h-11 md:h-8" disabled={busy.size > 0} onClick={() => keep(chosen)}>
-            Tieni
+            {t("view.keep")}
           </Button>
           <Button type="button" variant="ghost" className="h-11 md:h-8" onClick={() => setSelected(new Set())}>
-            Annulla selezione
+            {t("view.clear")}
           </Button>
         </div>
       )}
@@ -209,37 +218,35 @@ export function SubscriptionsView({ rows, accounts, now }: { rows: SubscriptionR
       {shown.length === 0 ? (
         <Empty className="border">
           <EmptyHeader>
-            <EmptyTitle>{rows.length === 0 ? "Nessuna iscrizione trovata" : "Nessun mittente con questi filtri"}</EmptyTitle>
+            <EmptyTitle>{rows.length === 0 ? t("view.emptyTitle") : t("view.noMatchTitle")}</EmptyTitle>
             <EmptyDescription>
-              {rows.length === 0
-                ? "Le newsletter e le liste compaiono qui dopo la sincronizzazione."
-                : "Cambia i filtri per vedere gli altri."}
+              {rows.length === 0 ? t("view.emptyDescription") : t("view.noMatchDescription")}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
         <div className="@container">
           <div className="rounded-xl border bg-card">
-            <table role="table" aria-label="Iscrizioni" className="block w-full @4xl:table">
+            <table role="table" aria-label={t("view.table")} className="block w-full @4xl:table">
               <thead role="rowgroup" className="block border-b @4xl:table-header-group">
                 <tr role="row" className="flex items-center gap-3 p-3 @4xl:table-row @4xl:p-0">
                   <th role="columnheader" scope="col" className="block text-left @4xl:table-cell @4xl:px-2 @4xl:py-2">
                     <Checkbox
                       checked={allSelected ? true : chosen.length > 0 ? "indeterminate" : false}
                       onCheckedChange={(v) => setSelected(v === true ? new Set(shown.map(rowId)) : new Set())}
-                      aria-label="Seleziona tutti"
+                      aria-label={t("view.selectAll")}
                     />
                   </th>
                   <th aria-hidden className="text-sm font-medium text-muted-foreground @4xl:hidden">
-                    Seleziona tutti
+                    {t("view.selectAll")}
                   </th>
                   {HEADERS.map((h) => (
                     <th key={h} role="columnheader" scope="col" className="text-left text-xs font-medium text-muted-foreground @max-4xl:sr-only @4xl:table-cell @4xl:px-2 @4xl:py-2">
-                      {h}
+                      {t(`column.${h}`)}
                     </th>
                   ))}
                   <th role="columnheader" scope="col" className="@max-4xl:sr-only @4xl:table-cell">
-                    <span className="sr-only">Azioni</span>
+                    <span className="sr-only">{t("view.actions")}</span>
                   </th>
                 </tr>
               </thead>

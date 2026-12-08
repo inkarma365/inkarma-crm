@@ -2,7 +2,11 @@
  * The URL is the state of the mail client: view / mailbox / folder in the path, `?m=` the open
  * email, `?q=` the search, `?ordine=importanza` the sort. Pure: no React, no window.
  */
-import { MAIL_VIEWS, SPECIAL_USE_LABELS, mailViewHref, type Category, type MailView, type SpecialUse } from "@/domain/mail/types";
+import { mailViewHref, type Category, type MailView, type SpecialUse } from "@/domain/mail/types";
+import type { Locale } from "@/i18n/locales";
+import labels from "@/i18n/messages/labels";
+import mailClient from "@/i18n/messages/mail-client";
+import { tFor } from "@/i18n/translate";
 
 export type MailScope =
   | { kind: "view"; view: MailView }
@@ -90,39 +94,39 @@ export function setSearchCategory(q: string, category: Category | null): string 
   return (category ? [...rest, `categoria:${category}`] : rest).join(" ");
 }
 
-export const SEARCH_OPERATORS: { token: string; help: string }[] = [
-  { token: "da:", help: "mittente" },
-  { token: "a:", help: "destinatario" },
-  { token: "oggetto:", help: "parole nell'oggetto" },
-  { token: "ha:allegati", help: "con allegati" },
-  { token: "è:nonletta", help: "non lette" },
-  { token: "è:stella", help: "con stella" },
-  { token: "categoria:", help: "cliente, supporto, newsletter…" },
-  { token: "prima:", help: "data, es. 2026-11-01" },
-  { token: "dopo:", help: "data, es. 2026-11-01" },
+/** `help` is a key of `search.operators` in the `mail-client` catalog; the tokens are the syntax the server reads. */
+export const SEARCH_OPERATORS: { token: string; help: "from" | "to" | "subject" | "attachments" | "unread" | "starred" | "category" | "before" | "after" }[] = [
+  { token: "da:", help: "from" },
+  { token: "a:", help: "to" },
+  { token: "oggetto:", help: "subject" },
+  { token: "ha:allegati", help: "attachments" },
+  { token: "è:nonletta", help: "unread" },
+  { token: "è:stella", help: "starred" },
+  { token: "categoria:", help: "category" },
+  { token: "prima:", help: "before" },
+  { token: "dopo:", help: "after" },
 ];
 
 // ── Titles and empty states ────────────────────────────────────────────────────────────────────
 
 type TitleAccount = { id: string; name: string; folders: { id: string; name: string; specialUse: SpecialUse }[] };
 
-export const viewLabel = (view: MailView): string => MAIL_VIEWS.find((v) => v.slug === view)?.label ?? "Posta";
+export const viewLabel = (view: MailView, locale: Locale = "it"): string => tFor(mailClient, locale)(`views.${view}`);
 
-export const folderLabel = (folder: { name: string; specialUse: SpecialUse }): string =>
-  folder.specialUse === "altro" ? folder.name : SPECIAL_USE_LABELS[folder.specialUse];
+export const folderLabel = (folder: { name: string; specialUse: SpecialUse }, locale: Locale = "it"): string =>
+  folder.specialUse === "altro" ? folder.name : tFor(labels, locale)(`mail.specialUse.${folder.specialUse}`);
 
-export function scopeTitle(scope: MailScope, accounts: TitleAccount[]): string {
-  if (scope.kind === "view") return viewLabel(scope.view);
+export function scopeTitle(scope: MailScope, accounts: TitleAccount[], locale: Locale = "it"): string {
+  if (scope.kind === "view") return viewLabel(scope.view, locale);
   const account = accounts.find((a) => a.id === scope.accountId);
-  if (!account) return "Casella";
+  if (!account) return tFor(mailClient, locale)("format.mailbox");
   const folder = account.folders.find((f) => f.id === scope.folderId);
-  return folder ? `${account.name} · ${folderLabel(folder)}` : account.name;
+  return folder ? `${account.name} · ${folderLabel(folder, locale)}` : account.name;
 }
 
-export function emptyListText(scope: MailScope, q: string): string {
-  if (q.trim()) return `Nessuna email per "${q.trim()}" — prova senza filtri`;
-  if (scope.kind === "view" && scope.view === "arrivo") {
-    return "Nessuna email da leggere. Le bozze da approvare sono in Da approvare.";
-  }
-  return scope.kind === "view" ? "Nessuna email in questa vista." : "Nessuna email in questa cartella.";
+export function emptyListText(scope: MailScope, q: string, locale: Locale = "it"): string {
+  const t = tFor(mailClient, locale);
+  if (q.trim()) return t("empty.search", { query: q.trim() });
+  if (scope.kind === "view" && scope.view === "arrivo") return t("empty.inbox");
+  return scope.kind === "view" ? t("empty.view") : t("empty.folder");
 }

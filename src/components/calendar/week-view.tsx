@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { dayLabel, eventDayKeys, eventTimeLabel, hourBounds, timedLayout } from "@/domain/calendar";
 import { minutesOfRomeDay, romeDateKey } from "@/domain/rome-time";
+import { useLocale, useT } from "@/i18n/client";
+import calendarGrid from "@/i18n/messages/calendar-grid";
 import { cn } from "@/lib/utils";
 import type { CalendarEvent } from "@/server/events";
 import { EventChip, EventDetails } from "./event-item";
@@ -42,6 +44,8 @@ export function WeekView({
   onCreate: (date: string, time?: string) => void;
   onOpen: (e: CalendarEvent) => void;
 }) {
+  const t = useT(calendarGrid);
+  const locale = useLocale();
   const now = useNowMinutes();
   const layouts = days.map((k) => timedLayout(events, k));
   const { from, to } = hourBounds(layouts.flat());
@@ -56,6 +60,7 @@ export function WeekView({
         <div aria-hidden />
         {days.map((k) => {
           const isToday = k === today;
+          const dayText = dayLabel(k, "EEEE d MMMM", locale);
           return (
             // the weekday sits outside the button (its visible text is the day number, which its
             // full name contains: WCAG 2.5.3); the button's ::after still covers the whole cell
@@ -64,14 +69,14 @@ export function WeekView({
               className="relative flex min-h-12 flex-col items-center justify-center gap-0.5 border-l py-1 text-xs transition-colors has-[button:hover]:bg-accent/60 has-[button:focus-visible]:ring-2 has-[button:focus-visible]:ring-ring has-[button:focus-visible]:ring-inset md:flex-row md:gap-1.5"
             >
               <span className="text-muted-foreground" aria-hidden>
-                <span className="md:hidden">{dayLabel(k, "EEEEE")}</span>
-                <span className="hidden md:inline">{dayLabel(k, "EEE")}</span>
+                <span className="md:hidden">{dayLabel(k, "EEEEE", locale)}</span>
+                <span className="hidden md:inline">{dayLabel(k, "EEE", locale)}</span>
               </span>
               <button
                 type="button"
                 onClick={() => onCreate(k)}
                 aria-current={isToday ? "date" : undefined}
-                aria-label={`${dayLabel(k)}${isToday ? ", oggi" : ""}: nuovo appuntamento`}
+                aria-label={t("day.new", { label: isToday ? t("day.today", { day: dayText }) : dayText })}
                 className={cn(
                   "flex size-7 items-center justify-center rounded-full text-sm tabular-nums outline-none after:absolute after:inset-0",
                   isToday && "bg-brand font-semibold text-brand-foreground",
@@ -87,10 +92,10 @@ export function WeekView({
       {hasAllDay && (
         <div className="grid grid-cols-[2rem_repeat(7,minmax(0,1fr))] border-b md:grid-cols-[3.5rem_repeat(7,minmax(0,1fr))]">
           <div className="flex items-start justify-end pt-1.5 pr-1 text-[10px] leading-tight text-muted-foreground md:pr-2 md:text-xs">
-            <span className="hidden md:inline">Giorno</span>
+            <span className="hidden md:inline">{t("week.allDay")}</span>
           </div>
           {allDay.map((list, i) => (
-            <ul key={days[i]} className="min-w-0 space-y-0.5 border-l p-0.5 md:p-1" aria-label={`Tutto il giorno, ${dayLabel(days[i])}`}>
+            <ul key={days[i]} className="min-w-0 space-y-0.5 border-l p-0.5 md:p-1" aria-label={t("week.allDayOn", { day: dayLabel(days[i], "EEEE d MMMM", locale) })}>
               {list.map((e) => (
                 <li key={e.id}>
                   <EventChip event={e} onOpen={onOpen} />
@@ -122,7 +127,7 @@ export function WeekView({
           <div
             key={k}
             role="group"
-            aria-label={dayLabel(k)}
+            aria-label={dayLabel(k, "EEEE d MMMM", locale)}
             className="relative cursor-pointer border-l"
             style={{ height: hours.length * HOUR_PX }}
             onClick={(e) => {
@@ -171,7 +176,7 @@ export function WeekView({
                   <span className="sr-only">, </span>
                   {/* the time: on screen in tall blocks from md up, otherwise for screen readers only */}
                   <span className={cn(height >= 34 ? "sr-only md:not-sr-only md:block md:truncate" : "sr-only", "text-muted-foreground tabular-nums")}>
-                    {eventTimeLabel(b.item)}
+                    {eventTimeLabel(b.item, locale)}
                   </span>
                   <EventDetails event={b.item} time={false} />
                 </button>

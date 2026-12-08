@@ -15,6 +15,10 @@ import {
 } from "@/app/(app)/impostazioni/assistenza/actions";
 import { SaveBar } from "@/components/settings/save-bar";
 import { SettingsCard } from "@/components/settings/section";
+import { useLocale, useT } from "@/i18n/client";
+import { localizeZodIssue } from "@/i18n/zod";
+import labels from "@/i18n/messages/labels";
+import ticketsSettings from "@/i18n/messages/tickets-settings";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -26,9 +30,7 @@ import { ticketSettingsSchema } from "@/domain/settings-validation";
 import { CANNED_VARS } from "@/domain/tickets/text";
 import {
   TICKET_CATEGORIES,
-  TICKET_CATEGORY_LABELS,
   TICKET_LIMITS,
-  TICKET_PRIORITY_LABELS,
   type TicketBlockKind,
   type TicketPriority,
   type TicketSettings,
@@ -40,15 +42,15 @@ export type BlockData = { id: string; kind: TicketBlockKind; value: string; note
 
 const NONE = "__nessuno";
 // 0 = Sunday, shown from Monday
-const DAYS: { value: number; label: string }[] = [
-  { value: 1, label: "Lunedì" },
-  { value: 2, label: "Martedì" },
-  { value: 3, label: "Mercoledì" },
-  { value: 4, label: "Giovedì" },
-  { value: 5, label: "Venerdì" },
-  { value: 6, label: "Sabato" },
-  { value: 0, label: "Domenica" },
-];
+const DAYS = [
+  { value: 1, label: "mon" },
+  { value: 2, label: "tue" },
+  { value: 3, label: "wed" },
+  { value: 4, label: "thu" },
+  { value: 5, label: "fri" },
+  { value: 6, label: "sat" },
+  { value: 0, label: "sun" },
+] as const;
 
 type Draft = {
   s: TicketSettings;
@@ -84,6 +86,8 @@ export function AssistanceSettings({
   canned: CannedData[];
   blocks: BlockData[];
 }) {
+  const t = useT(ticketsSettings);
+  const locale = useLocale();
   const router = useRouter();
   const [saved, setSaved] = useState(() => toDraft(initial));
   const [draft, setDraft] = useState(saved);
@@ -101,15 +105,15 @@ export function AssistanceSettings({
       reopenDays: int(draft.reopenDays),
     };
     const parsed = ticketSettingsSchema.safeParse(values);
-    if (!parsed.success) return void toast.error(parsed.error.issues[0]?.message ?? "Controlla le impostazioni");
-    if (parsed.data.enabled && !parsed.data.accountId) return void toast.error("Scegli la casella di supporto prima di attivare l'assistenza");
+    if (!parsed.success) return void toast.error(parsed.error.issues[0] ? localizeZodIssue(parsed.error.issues[0], locale) : t("toast.invalid"));
+    if (parsed.data.enabled && !parsed.data.accountId) return void toast.error(t("toast.needAccount"));
     save(async () => {
       const r = await saveTicketSettingsAction(parsed.data as TicketSettings);
       if (!r.ok) return void toast.error(r.error);
       const next = toDraft(parsed.data as TicketSettings);
       setSaved(next);
       setDraft(next);
-      toast.success("Impostazioni salvate");
+      toast.success(t("toast.saved"));
       router.refresh();
     });
   }
@@ -128,77 +132,77 @@ export function AssistanceSettings({
         </ul>
       )}
 
-      <SettingsCard id="as-generale" title="Assistenza" description="Le richieste dei clienti, dal modulo sul sito e per email.">
+      <SettingsCard id="as-generale" title={t("general.title")} description={t("general.description")}>
         <fieldset className="min-w-0 space-y-5" disabled={saving}>
           <FieldLabel htmlFor="as-enabled" className="min-h-11">
             <Switch id="as-enabled" checked={s.enabled} onCheckedChange={(v) => set("enabled", v)} />
-            Assistenza attiva
+            {t("general.enabled")}
           </FieldLabel>
           <Field className="sm:max-w-md">
-            <FieldLabel htmlFor="as-account">Casella di supporto</FieldLabel>
+            <FieldLabel htmlFor="as-account">{t("general.account")}</FieldLabel>
             <Select value={s.accountId ?? NONE} onValueChange={(v) => set("accountId", v === NONE ? null : v)}>
               <SelectTrigger id="as-account" className="h-11 w-full md:h-9"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value={NONE}>Nessuna</SelectItem>
+                <SelectItem value={NONE}>{t("general.accountNone")}</SelectItem>
                 {mailboxes.map((m) => (
                   <SelectItem key={m.id} value={m.id}>{m.label}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            <FieldDescription>Da qui partono le risposte. Chi ha accesso alla casella lavora sulle richieste.</FieldDescription>
-            {mailbox && !mailbox.aiEnabled && <FieldDescription>L&apos;assistente (AI) è spento su questa casella: lo smistamento e le bozze non partono.</FieldDescription>}
+            <FieldDescription>{t("general.accountHint")}</FieldDescription>
+            {mailbox && !mailbox.aiEnabled && <FieldDescription>{t("general.aiOff")}</FieldDescription>}
           </Field>
           <FieldLabel htmlFor="as-intake" className="min-h-11">
             <Switch id="as-intake" checked={s.emailIntake} onCheckedChange={(v) => set("emailIntake", v)} />
-            Le email nuove della casella diventano richieste
+            {t("general.intake")}
           </FieldLabel>
           <FieldLabel htmlFor="as-ack" className="min-h-11">
             <Switch id="as-ack" checked={s.emailAck} onCheckedChange={(v) => set("emailAck", v)} />
-            Ricevuta automatica a chi scrive per email
+            {t("general.ack")}
           </FieldLabel>
           <FieldLabel htmlFor="as-triage" className="min-h-11">
             <Switch id="as-triage" checked={s.aiTriage} onCheckedChange={(v) => set("aiTriage", v)} />
-            Smistamento con l&apos;assistente (categoria, priorità, riassunto)
+            {t("general.triage")}
           </FieldLabel>
           <FieldLabel htmlFor="as-draft" className="min-h-11">
             <Switch id="as-draft" checked={s.aiAutoDraft} onCheckedChange={(v) => set("aiAutoDraft", v)} />
-            Bozza di risposta pronta (non parte mai da sola)
+            {t("general.autoDraft")}
           </FieldLabel>
           <FieldLabel htmlFor="as-csat" className="min-h-11">
             <Switch id="as-csat" checked={s.csat} onCheckedChange={(v) => set("csat", v)} />
-            Chiedi un voto quando la richiesta è risolta
+            {t("general.csat")}
           </FieldLabel>
         </fieldset>
       </SettingsCard>
 
-      <SettingsCard id="as-modulo" title="Modulo pubblico" action={<Button asChild variant="outline" size="sm"><Link href="/tickets" target="_blank">Apri il modulo pubblico</Link></Button>}>
+      <SettingsCard id="as-modulo" title={t("form.title")} action={<Button asChild variant="outline" size="sm"><Link href="/tickets" target="_blank">{t("form.open")}</Link></Button>}>
         <fieldset className="min-w-0 space-y-4" disabled={saving}>
           <Field className="sm:max-w-xs">
-            <FieldLabel htmlFor="as-antibot">Protezione dallo spam</FieldLabel>
+            <FieldLabel htmlFor="as-antibot">{t("form.antiBot")}</FieldLabel>
             <Select value={s.antiBot} onValueChange={(v) => set("antiBot", v as TicketSettings["antiBot"])}>
               <SelectTrigger id="as-antibot" className="h-11 w-full md:h-9"><SelectValue /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="normale">Normale</SelectItem>
-                <SelectItem value="alta">Alta (più lenta per chi scrive)</SelectItem>
+                <SelectItem value="normale">{t("form.antiBotNormal")}</SelectItem>
+                <SelectItem value="alta">{t("form.antiBotHigh")}</SelectItem>
               </SelectContent>
             </Select>
           </Field>
           <Field>
-            <FieldLabel htmlFor="as-privacy">Indirizzo dell&apos;informativa privacy</FieldLabel>
+            <FieldLabel htmlFor="as-privacy">{t("form.privacy")}</FieldLabel>
             <Input id="as-privacy" className="h-11 md:h-9" value={s.privacyUrl} placeholder="https://www.example.com/privacy" onChange={(e) => set("privacyUrl", e.target.value)} />
-            <FieldDescription>Se lo lasci vuoto si usa il sito aziendale, quando c&apos;è.</FieldDescription>
+            <FieldDescription>{t("form.privacyHint")}</FieldDescription>
           </Field>
           <Field>
-            <FieldLabel htmlFor="as-intro">Testo sopra il modulo</FieldLabel>
+            <FieldLabel htmlFor="as-intro">{t("form.intro")}</FieldLabel>
             <Textarea id="as-intro" value={s.intro} maxLength={TICKET_LIMITS.intro} onChange={(e) => set("intro", e.target.value)} rows={3} />
           </Field>
         </fieldset>
       </SettingsCard>
 
-      <SettingsCard id="as-orari" title="Orari e scadenze" description="Le ore delle scadenze contano solo l'orario lavorativo (le urgenze possono contare tutte le ore).">
+      <SettingsCard id="as-orari" title={t("hours.title")} description={t("hours.description")}>
         <fieldset className="min-w-0 space-y-5" disabled={saving}>
           <fieldset>
-            <legend className="text-sm font-medium">Giorni lavorativi</legend>
+            <legend className="text-sm font-medium">{t("hours.days")}</legend>
             <ul className="mt-1 flex flex-wrap gap-x-4">
               {DAYS.map((d) => {
                 const id = `as-day-${d.value}`;
@@ -212,7 +216,7 @@ export function AssistanceSettings({
                           set("businessHours", { ...s.businessHours, days: c === true ? [...s.businessHours.days, d.value].sort() : s.businessHours.days.filter((x) => x !== d.value) })
                         }
                       />
-                      {d.label}
+                      {t(`hours.day.${d.label}`)}
                     </FieldLabel>
                   </li>
                 );
@@ -221,38 +225,38 @@ export function AssistanceSettings({
           </fieldset>
           <div className="grid gap-4 sm:grid-cols-2 sm:max-w-md">
             <Field>
-              <FieldLabel htmlFor="as-start">Dalle</FieldLabel>
+              <FieldLabel htmlFor="as-start">{t("hours.from")}</FieldLabel>
               <Input id="as-start" type="time" className="h-11 md:h-9" value={s.businessHours.start} onChange={(e) => set("businessHours", { ...s.businessHours, start: e.target.value })} />
             </Field>
             <Field>
-              <FieldLabel htmlFor="as-end">Alle</FieldLabel>
+              <FieldLabel htmlFor="as-end">{t("hours.to")}</FieldLabel>
               <Input id="as-end" type="time" className="h-11 md:h-9" value={s.businessHours.end} onChange={(e) => set("businessHours", { ...s.businessHours, end: e.target.value })} />
             </Field>
           </div>
           <FieldLabel htmlFor="as-holidays" className="min-h-11">
             <Switch id="as-holidays" checked={s.businessHours.holidays} onCheckedChange={(v) => set("businessHours", { ...s.businessHours, holidays: v })} />
-            Escludi i giorni festivi
+            {t("hours.holidays")}
           </FieldLabel>
 
           <div className="overflow-x-auto">
             <table className="w-full min-w-96 text-sm">
-              <caption className="mb-1 text-left text-sm font-medium">Ore per rispondere e per risolvere</caption>
+              <caption className="mb-1 text-left text-sm font-medium">{t("hours.table")}</caption>
               <thead>
                 <tr className="text-left text-xs text-muted-foreground">
-                  <th scope="col" className="py-1 pr-3 font-normal">Priorità</th>
-                  <th scope="col" className="py-1 pr-3 font-normal">Prima risposta (ore)</th>
-                  <th scope="col" className="py-1 font-normal">Risoluzione (ore)</th>
+                  <th scope="col" className="py-1 pr-3 font-normal">{t("hours.priority")}</th>
+                  <th scope="col" className="py-1 pr-3 font-normal">{t("hours.firstResponse")}</th>
+                  <th scope="col" className="py-1 font-normal">{t("hours.resolution")}</th>
                 </tr>
               </thead>
               <tbody>
                 {([0, 1, 2, 3] as TicketPriority[]).map((p) => (
                   <tr key={p}>
-                    <th scope="row" className="py-1 pr-3 text-left font-normal">{TICKET_PRIORITY_LABELS[p]}</th>
+                    <th scope="row" className="py-1 pr-3 text-left font-normal">{labels[locale].tickets.priority[p]}</th>
                     <td className="py-1 pr-3">
-                      <Input aria-label={`Prima risposta, priorità ${TICKET_PRIORITY_LABELS[p]}`} inputMode="numeric" className="h-11 w-24 md:h-9" value={draft.first[p]} onChange={(e) => hours(draft.first, "first", p, e.target.value)} />
+                      <Input aria-label={t("hours.firstAria", { priority: labels[locale].tickets.priority[p] })} inputMode="numeric" className="h-11 w-24 md:h-9" value={draft.first[p]} onChange={(e) => hours(draft.first, "first", p, e.target.value)} />
                     </td>
                     <td className="py-1">
-                      <Input aria-label={`Risoluzione, priorità ${TICKET_PRIORITY_LABELS[p]}`} inputMode="numeric" className="h-11 w-24 md:h-9" value={draft.resolution[p]} onChange={(e) => hours(draft.resolution, "resolution", p, e.target.value)} />
+                      <Input aria-label={t("hours.resolutionAria", { priority: labels[locale].tickets.priority[p] })} inputMode="numeric" className="h-11 w-24 md:h-9" value={draft.resolution[p]} onChange={(e) => hours(draft.resolution, "resolution", p, e.target.value)} />
                     </td>
                   </tr>
                 ))}
@@ -261,36 +265,36 @@ export function AssistanceSettings({
           </div>
           <FieldLabel htmlFor="as-247" className="min-h-11">
             <Switch id="as-247" checked={s.sla.urgent24x7} onCheckedChange={(v) => set("sla", { ...s.sla, urgent24x7: v })} />
-            Le urgenze contano tutte le ore, non solo quelle lavorative
+            {t("hours.urgent")}
           </FieldLabel>
         </fieldset>
       </SettingsCard>
 
-      <SettingsCard id="as-chiusure" title="Chiusure automatiche">
+      <SettingsCard id="as-chiusure" title={t("closures.title")}>
         <fieldset className="grid min-w-0 gap-4 sm:grid-cols-3" disabled={saving}>
           <Field>
-            <FieldLabel htmlFor="as-ar">Risolvi se il cliente tace per (giorni)</FieldLabel>
+            <FieldLabel htmlFor="as-ar">{t("closures.autoResolve")}</FieldLabel>
             <Input id="as-ar" inputMode="numeric" className="h-11 md:h-9" value={draft.autoResolveDays} onChange={(e) => setDraft((d) => ({ ...d, autoResolveDays: e.target.value }))} />
-            <FieldDescription>0 = mai. Fino a 60.</FieldDescription>
+            <FieldDescription>{t("closures.autoResolveHint")}</FieldDescription>
           </Field>
           <Field>
-            <FieldLabel htmlFor="as-ac">Chiudi dopo la risoluzione (giorni)</FieldLabel>
+            <FieldLabel htmlFor="as-ac">{t("closures.autoClose")}</FieldLabel>
             <Input id="as-ac" inputMode="numeric" className="h-11 md:h-9" value={draft.autoCloseDays} onChange={(e) => setDraft((d) => ({ ...d, autoCloseDays: e.target.value }))} />
-            <FieldDescription>Da 1 a 60.</FieldDescription>
+            <FieldDescription>{t("closures.autoCloseHint")}</FieldDescription>
           </Field>
           <Field>
-            <FieldLabel htmlFor="as-ro">Nuova richiesta se risponde dopo (giorni)</FieldLabel>
+            <FieldLabel htmlFor="as-ro">{t("closures.reopen")}</FieldLabel>
             <Input id="as-ro" inputMode="numeric" className="h-11 md:h-9" value={draft.reopenDays} onChange={(e) => setDraft((d) => ({ ...d, reopenDays: e.target.value }))} />
-            <FieldDescription>Una risposta a una richiesta chiusa da più giorni ne apre una nuova. Da 1 a 365.</FieldDescription>
+            <FieldDescription>{t("closures.reopenHint")}</FieldDescription>
           </Field>
         </fieldset>
       </SettingsCard>
 
-      <SettingsCard id="as-assegnazione" title="Assegnazione automatica" description="Chi prende in carico le nuove richieste di ogni categoria.">
+      <SettingsCard id="as-assegnazione" title={t("assignment.title")} description={t("assignment.description")}>
         <fieldset className="grid min-w-0 gap-3 sm:grid-cols-2" disabled={saving}>
           {TICKET_CATEGORIES.map((c) => (
             <Field key={c}>
-              <FieldLabel htmlFor={`as-cat-${c}`}>{TICKET_CATEGORY_LABELS[c]}</FieldLabel>
+              <FieldLabel htmlFor={`as-cat-${c}`}>{labels[locale].tickets.category[c]}</FieldLabel>
               <Select
                 value={s.assignment[c] ?? NONE}
                 onValueChange={(v) => {
@@ -302,7 +306,7 @@ export function AssistanceSettings({
               >
                 <SelectTrigger id={`as-cat-${c}`} className="h-11 w-full md:h-9"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NONE}>Nessuno (da assegnare)</SelectItem>
+                  <SelectItem value={NONE}>{t("assignment.none")}</SelectItem>
                   {users.map((u) => (
                     <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>
                   ))}
@@ -324,6 +328,7 @@ export function AssistanceSettings({
 // ── Canned responses ─────────────────────────────────────────────────────────────────────────
 
 function CannedManager({ items }: { items: CannedData[] }) {
+  const t = useT(ticketsSettings);
   const router = useRouter();
   const [editing, setEditing] = useState<{ id?: string; title: string; body: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -349,11 +354,11 @@ function CannedManager({ items }: { items: CannedData[] }) {
   return (
     <SettingsCard
       id="as-pronte"
-      title="Risposte pronte"
-      description="Testi da inserire nelle risposte. Variabili: {{nome}}, {{codice}}, {{oggetto}}, {{link}}, {{operatore}}."
-      action={<Button variant="outline" size="sm" onClick={() => { setError(null); setEditing({ title: "", body: "" }); }}>Nuova risposta</Button>}
+      title={t("canned.title")}
+      description={t("canned.description")}
+      action={<Button variant="outline" size="sm" onClick={() => { setError(null); setEditing({ title: "", body: "" }); }}>{t("canned.new")}</Button>}
     >
-      {items.length === 0 && !editing && <p className="text-sm text-muted-foreground">Nessuna risposta pronta.</p>}
+      {items.length === 0 && !editing && <p className="text-sm text-muted-foreground">{t("canned.empty")}</p>}
       <ul className="divide-y">
         {items.map((c, i) => (
           <li key={c.id} className="flex items-center gap-2 py-2">
@@ -361,10 +366,10 @@ function CannedManager({ items }: { items: CannedData[] }) {
               <p className="truncate text-sm font-medium">{c.title}</p>
               <p className="truncate text-xs text-muted-foreground">{c.body}</p>
             </div>
-            <Button variant="ghost" size="icon" className="size-11 md:size-8" aria-label={`Sposta su: ${c.title}`} disabled={pending || i === 0} onClick={() => move(i, -1)}><ArrowUp aria-hidden /></Button>
-            <Button variant="ghost" size="icon" className="size-11 md:size-8" aria-label={`Sposta giù: ${c.title}`} disabled={pending || i === items.length - 1} onClick={() => move(i, 1)}><ArrowDown aria-hidden /></Button>
-            <Button variant="ghost" size="icon" className="size-11 md:size-8" aria-label={`Modifica: ${c.title}`} onClick={() => { setError(null); setEditing(c); }}><Pencil aria-hidden /></Button>
-            <Button variant="ghost" size="icon" className="size-11 md:size-8" aria-label={`Elimina: ${c.title}`} disabled={pending} onClick={() => run(() => deleteCannedAction(c.id), "Risposta eliminata")}><Trash2 aria-hidden /></Button>
+            <Button variant="ghost" size="icon" className="size-11 md:size-8" aria-label={t("canned.moveUp", { title: c.title })} disabled={pending || i === 0} onClick={() => move(i, -1)}><ArrowUp aria-hidden /></Button>
+            <Button variant="ghost" size="icon" className="size-11 md:size-8" aria-label={t("canned.moveDown", { title: c.title })} disabled={pending || i === items.length - 1} onClick={() => move(i, 1)}><ArrowDown aria-hidden /></Button>
+            <Button variant="ghost" size="icon" className="size-11 md:size-8" aria-label={t("canned.edit", { title: c.title })} onClick={() => { setError(null); setEditing(c); }}><Pencil aria-hidden /></Button>
+            <Button variant="ghost" size="icon" className="size-11 md:size-8" aria-label={t("canned.delete", { title: c.title })} disabled={pending} onClick={() => run(() => deleteCannedAction(c.id), t("canned.deleted"))}><Trash2 aria-hidden /></Button>
           </li>
         ))}
       </ul>
@@ -373,22 +378,22 @@ function CannedManager({ items }: { items: CannedData[] }) {
           className="mt-4 space-y-3 rounded-xl border p-3"
           onSubmit={(e) => {
             e.preventDefault();
-            run(() => saveCannedAction(editing), "Risposta salvata");
+            run(() => saveCannedAction(editing), t("canned.saved"));
           }}
         >
           <Field>
-            <FieldLabel htmlFor={titleId}>Titolo</FieldLabel>
+            <FieldLabel htmlFor={titleId}>{t("canned.titleLabel")}</FieldLabel>
             <Input id={titleId} className="h-11 md:h-9" value={editing.title} maxLength={TICKET_LIMITS.cannedTitle} onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
           </Field>
           <Field>
-            <FieldLabel htmlFor={bodyId}>Testo</FieldLabel>
+            <FieldLabel htmlFor={bodyId}>{t("canned.bodyLabel")}</FieldLabel>
             <Textarea id={bodyId} rows={6} value={editing.body} maxLength={TICKET_LIMITS.cannedBody} onChange={(e) => setEditing({ ...editing, body: e.target.value })} />
-            <FieldDescription>{CANNED_VARS.map((v) => `{{${v.key}}} ${v.label.toLowerCase()}`).join(" · ")}</FieldDescription>
+            <FieldDescription>{CANNED_VARS.map((v) => `{{${v.key}}} ${t(`canned.vars.${v.key}`)}`).join(" · ")}</FieldDescription>
           </Field>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <div className="flex gap-2">
-            <Button type="submit" disabled={pending}>Salva</Button>
-            <Button type="button" variant="ghost" onClick={() => setEditing(null)}>Annulla</Button>
+            <Button type="submit" disabled={pending}>{t("canned.save")}</Button>
+            <Button type="button" variant="ghost" onClick={() => setEditing(null)}>{t("canned.cancel")}</Button>
           </div>
         </form>
       )}
@@ -399,6 +404,7 @@ function CannedManager({ items }: { items: CannedData[] }) {
 // ── Blocked senders ──────────────────────────────────────────────────────────────────────────
 
 function BlockManager({ items }: { items: BlockData[] }) {
+  const t = useT(ticketsSettings);
   const router = useRouter();
   const [kind, setKind] = useState<TicketBlockKind>("email");
   const [value, setValue] = useState("");
@@ -409,20 +415,20 @@ function BlockManager({ items }: { items: BlockData[] }) {
   const noteId = useId();
 
   return (
-    <SettingsCard id="as-bloccati" title="Mittenti bloccati" description="Le loro email non diventano richieste e il modulo le rifiuta.">
+    <SettingsCard id="as-bloccati" title={t("blocks.title")} description={t("blocks.description")}>
       <ul className="divide-y">
-        {items.length === 0 && <li className="py-2 text-sm text-muted-foreground">Nessun mittente bloccato.</li>}
+        {items.length === 0 && <li className="py-2 text-sm text-muted-foreground">{t("blocks.empty")}</li>}
         {items.map((b) => (
           <li key={b.id} className="flex items-center gap-2 py-2">
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{b.value}</p>
-              <p className="truncate text-xs text-muted-foreground">{b.kind === "dominio" ? "Dominio" : "Indirizzo"}{b.note ? ` · ${b.note}` : ""}</p>
+              <p className="truncate text-xs text-muted-foreground">{b.note ? t("blocks.withNote", { kind: t(b.kind === "dominio" ? "blocks.kind.domain" : "blocks.kind.email"), note: b.note }) : t(b.kind === "dominio" ? "blocks.kind.domain" : "blocks.kind.email")}</p>
             </div>
             <Button
               variant="ghost"
               size="icon"
               className="size-11 md:size-8"
-              aria-label={`Sblocca ${b.value}`}
+              aria-label={t("blocks.unblock", { value: b.value })}
               disabled={pending}
               onClick={() =>
                 start(async () => {
@@ -452,24 +458,24 @@ function BlockManager({ items }: { items: BlockData[] }) {
         }}
       >
         <Field>
-          <FieldLabel htmlFor="as-block-kind">Tipo</FieldLabel>
+          <FieldLabel htmlFor="as-block-kind">{t("blocks.type")}</FieldLabel>
           <Select value={kind} onValueChange={(v) => setKind(v as TicketBlockKind)}>
             <SelectTrigger id="as-block-kind" className="h-11 w-full md:h-9"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="email">Indirizzo</SelectItem>
-              <SelectItem value="dominio">Dominio</SelectItem>
+              <SelectItem value="email">{t("blocks.kind.email")}</SelectItem>
+              <SelectItem value="dominio">{t("blocks.kind.domain")}</SelectItem>
             </SelectContent>
           </Select>
         </Field>
         <Field>
-          <FieldLabel htmlFor={valueId}>{kind === "email" ? "Indirizzo email" : "Dominio"}</FieldLabel>
+          <FieldLabel htmlFor={valueId}>{kind === "email" ? t("blocks.valueEmail") : t("blocks.valueDomain")}</FieldLabel>
           <Input id={valueId} className="h-11 md:h-9" value={value} placeholder={kind === "email" ? "spam@example.com" : "example.com"} onChange={(e) => setValue(e.target.value)} />
         </Field>
         <Field>
-          <FieldLabel htmlFor={noteId}>Nota (facoltativa)</FieldLabel>
+          <FieldLabel htmlFor={noteId}>{t("blocks.note")}</FieldLabel>
           <Input id={noteId} className="h-11 md:h-9" value={note} maxLength={TICKET_LIMITS.blockNote} onChange={(e) => setNote(e.target.value)} />
         </Field>
-        <Button type="submit" className="h-11 md:h-9" disabled={pending || !value.trim()}>Blocca</Button>
+        <Button type="submit" className="h-11 md:h-9" disabled={pending || !value.trim()}>{t("blocks.add")}</Button>
         {error && <p role="alert" className="text-sm text-destructive sm:col-span-4">{error}</p>}
       </form>
     </SettingsCard>

@@ -5,7 +5,8 @@
 import { eq } from "drizzle-orm";
 import { getDb, type Db } from "@/db/client";
 import { setting } from "@/db/schema";
-import { UserError } from "@/server/errors";
+import ai from "@/i18n/messages/mailsrv-ai";
+import { userError } from "@/server/errors";
 import { OPENROUTER_BASE_URL } from "./openrouter";
 
 export const MODELS_SETTING_KEY = "openrouter_models";
@@ -127,7 +128,7 @@ async function catalog(options: ModelsOptions): Promise<CatalogEntry[] | null> {
 /** Models that can be chosen: recommended first, aliases last. `needTools`: for mailboxes with on-demand skills. */
 export async function listModels(options: ModelsOptions & { needTools?: boolean } = {}): Promise<ModelInfo[]> {
   const entries = await catalog(options);
-  if (!entries) throw new UserError("Impossibile leggere l'elenco dei modelli di OpenRouter: riprova tra poco");
+  if (!entries) throw userError(ai, "models.listUnavailable");
   const group = (m: ModelInfo) => (m.isAlias ? 3 : m.recommended ? 0 : 1);
   return entries
     .filter((m) => !options.needTools || m.tools)
@@ -154,8 +155,8 @@ export async function assertModelAvailable(id: string, options: ModelsOptions & 
   const entries = await catalog(options);
   if (!entries) return;
   const found = entries.find((m) => m.id === id);
-  if (!found) throw new UserError(`Il modello ${id} non è disponibile: scegline un altro`);
+  if (!found) throw userError(ai, "models.unavailable", { model: id });
   if (options.needTools && !found.tools) {
-    throw new UserError(`Il modello ${id} non può caricare le skill «Quando serve»: scegline un altro`);
+    throw userError(ai, "models.noTools", { model: id });
   }
 }

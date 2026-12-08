@@ -2,7 +2,11 @@ import type { Db } from "@/db/client";
 import { NO_EMAIL, receiptFilename } from "@/domain/documents";
 import { renderReceipt } from "@/pdf/receipt";
 import { requirePublicBaseUrl, type Deps } from "@/server/deps";
-import { UserError } from "@/server/errors";
+import coreMessages from "@/i18n/messages/server-core";
+import domainMsg from "@/i18n/messages/server-domain";
+import fileMessages from "@/i18n/messages/server-files";
+import { ref } from "@/i18n/ref";
+import { UserError, userError } from "@/server/errors";
 import { SMTP_MISSING } from "@/server/mailer";
 import { brandWithLogo } from "@/server/email/brand";
 import { receiptEmail } from "@/server/email/content";
@@ -24,9 +28,9 @@ export async function sendReceiptEmail(
   deps: Deps,
 ): Promise<{ email: string }> {
   const ctx = jobMessageContext(db, input.jobId, deps.baseUrl);
-  if (!ctx) throw new UserError("Progetto non trovato");
+  if (!ctx) throw userError(coreMessages, "notFound.project");
   const email = ctx.customer.email?.trim();
-  if (!email) throw new UserError(NO_EMAIL);
+  if (!email) throw userError(domainMsg, "documents.noEmail");
   const { vars } = ctx;
   requirePublicBaseUrl(); // production without PUBLIC_BASE_URL: refuse to send a QR to localhost
 
@@ -40,7 +44,9 @@ export async function sendReceiptEmail(
     });
   } catch (e) {
     console.error("[sendReceiptEmail]", e);
-    throw new UserError(e instanceof Error && e.message === SMTP_MISSING ? SMTP_MISSING : RECEIPT_SEND_FAILED);
+    throw e instanceof Error && e.message === SMTP_MISSING
+      ? userError(fileMessages, "smtpMissing")
+      : new UserError(RECEIPT_SEND_FAILED, ref(coreMessages, "documents.receiptFailed"));
   }
   addNote(db, { jobId: input.jobId, authorId: input.byUserId, body: `Scheda progetto inviata via email a ${email}` }, deps.now());
   return { email };

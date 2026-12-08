@@ -4,15 +4,16 @@ import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import type { SettingsResult } from "@/app/(app)/impostazioni/actions";
 import { getDb } from "@/db/client";
+import { getLocale } from "@/i18n/server";
 import type { TicketBlockKind, TicketSettings } from "@/domain/tickets/types";
 import { requireAdmin } from "@/lib/session";
 import { userMessage } from "@/server/errors";
 import { updateSettings } from "@/server/settings";
 import { addBlock, createCanned, deleteCanned, removeBlock, reorderCanned, updateCanned } from "@/server/tickets/staff";
 
-function fail(e: unknown, context: string): { ok: false; error: string; path?: string } {
+async function fail(e: unknown, context: string): Promise<{ ok: false; error: string; path?: string }> {
   const path = e instanceof ZodError ? e.issues[0]?.path.join(".") : undefined;
-  return { ok: false, error: userMessage(e, context), ...(path ? { path } : {}) };
+  return { ok: false, error: userMessage(e, context, await getLocale()), ...(path ? { path } : {}) };
 }
 
 const done = (): { ok: true } => {

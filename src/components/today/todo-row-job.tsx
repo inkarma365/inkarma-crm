@@ -7,7 +7,11 @@ import { Button } from "@/components/ui/button";
 import { categoryColorClass } from "@/domain/categories";
 import { projectHref } from "@/domain/paths";
 import type { TodoJob } from "@/domain/priority";
-import { STATUS_LABELS } from "@/domain/status";
+import { useLocale, useT } from "@/i18n/client";
+import { STATUS_LABELS, type Status } from "@/domain/status";
+import labels from "@/i18n/messages/labels";
+import jobsList from "@/i18n/messages/jobs-list";
+import shellToday from "@/i18n/messages/shell-today";
 import { cn } from "@/lib/utils";
 import { DRAGGING, type RowProps } from "./row-drag";
 import { RowMenu } from "./row-menu";
@@ -17,6 +21,28 @@ const URGENCY_REASONS = new Set(["Urgente", "Alta"]);
 
 /** Why the row is where it is: overdue in red, today in amber, the rest muted. Urgency has its badge. */
 export function Reasons({ reasons, className }: { reasons: string[]; className?: string }) {
+  const locale = useLocale();
+  const t = useT(shellToday);
+  const tl = useT(labels);
+  function localize(reason: string): string {
+    if (locale === "it") return reason;
+    if (reason === "Scade oggi") return t("row.dueToday");
+    if (reason === "Scade domani") return t("row.dueTomorrow");
+    const match = /^(Scaduta|Ferma|Aperta) da (\d+) (?:giorno|gg)$/.exec(reason);
+    if (match) {
+      const key = match[1] === "Scaduta" ? "row.overdue" : match[1] === "Ferma" ? "row.stalled" : "row.openSince";
+      return t.plural(key, Number(match[2]));
+    }
+    for (const [status, label] of Object.entries(STATUS_LABELS)) {
+      if (reason === `${label} da oggi`) return t("row.waitingToday", { status: tl(`status.${status as Status}`) });
+      const prefix = `${label} da `;
+      if (reason.startsWith(prefix)) {
+        const count = Number.parseInt(reason.slice(prefix.length), 10);
+        if (Number.isFinite(count)) return t.plural("row.waitingSince", count, { status: tl(`status.${status as Status}`) });
+      }
+    }
+    return reason;
+  }
   const shown = reasons.filter((r) => !URGENCY_REASONS.has(r));
   if (shown.length === 0) return null;
   return (
@@ -35,7 +61,7 @@ export function Reasons({ reasons, className }: { reasons: string[]; className?:
                   : "bg-muted text-muted-foreground",
           )}
         >
-          {r}
+          {localize(r)}
         </span>
       ))}
     </span>
@@ -47,6 +73,9 @@ export function Reasons({ reasons, className }: { reasons: string[]; className?:
  * pins and moves it, the grip drags it. `waiting`: jobs waiting on the customer, with the WhatsApp reminder.
  */
 export function TodoRowJob({ item, pinned, move, drag, waiting = false }: RowProps<TodoJob> & { waiting?: boolean }) {
+  const t = useT(shellToday);
+  const tl = useT(labels);
+  const tj = useT(jobsList);
   return (
     <li
       ref={drag?.ref}
@@ -64,7 +93,7 @@ export function TodoRowJob({ item, pinned, move, drag, waiting = false }: RowPro
             >
               {item.code}
             </Link>
-            <UrgencyBadge urgency={item.urgency} hideStandard />
+            <UrgencyBadge urgency={item.urgency} hideStandard labelText={tj(`urgency.${item.urgency}`)} />
             <Reasons reasons={item.reasons} />
           </div>
           <p className="truncate text-sm">
@@ -85,11 +114,11 @@ export function TodoRowJob({ item, pinned, move, drag, waiting = false }: RowPro
             {!waiting && (
               <>
                 <StatusDot status={item.status} />
-                <span className="font-medium text-foreground/80">{STATUS_LABELS[item.status]}</span>
+                <span className="font-medium text-foreground/80">{tl(`status.${item.status}`)}</span>
                 {item.next && (
                   <>
                     <ArrowRight className="size-3" aria-hidden />
-                    <span>prossimo: {STATUS_LABELS[item.next]}</span>
+                    <span>{t("row.next", { status: tl(`status.${item.next}`) })}</span>
                   </>
                 )}
               </>
@@ -97,7 +126,7 @@ export function TodoRowJob({ item, pinned, move, drag, waiting = false }: RowPro
             {item.openTasks > 0 && (
               <span className={cn("inline-flex items-center gap-1", !waiting && "ml-1")}>
                 <ListChecks className="size-3.5" aria-hidden />
-                {item.openTasks === 1 ? "1 attività" : `${item.openTasks} attività`}
+                {t.plural("row.tasks", item.openTasks)}
               </span>
             )}
           </p>
@@ -108,11 +137,11 @@ export function TodoRowJob({ item, pinned, move, drag, waiting = false }: RowPro
                 <Button asChild variant="outline" size="sm" className="h-11 md:h-8">
                   <a href={item.whatsappUrl} target="_blank" rel="noopener noreferrer">
                     <MessageCircle aria-hidden />
-                    Sollecita su WhatsApp
+                    {t("row.remind")}
                   </a>
                 </Button>
               ) : (
-                <span className="text-xs text-muted-foreground">Nessun numero WhatsApp valido per il cliente.</span>
+                <span className="text-xs text-muted-foreground">{t("row.noWhatsapp")}</span>
               )}
             </div>
           )}

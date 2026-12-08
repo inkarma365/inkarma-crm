@@ -13,6 +13,52 @@ Regole:
 
 ## Non ancora pubblicato
 
+### Croato come seconda lingua
+
+Ogni account vede il CRM in italiano o in croato (Novità n. 13). Piano in [docs/i18n/PIANO.md](docs/i18n/PIANO.md),
+resoconti in `docs/i18n/reports/` (integrazione: `W3.md`). L'italiano mostrato prima non cambia.
+
+- **Migrazione** `20261208133200_i18n_locale` (`user.locale`, `project_category.label_hr`, `project_service.label_hr`).
+- **Testi**: cataloghi tipizzati it/hr in `src/i18n/messages/`; Novità in croato in `src/i18n/news-hr.ts` (ora ogni uscita
+  **deve** avere la traduzione, `tests/unit/i18n-news.test.ts`).
+- **API**: dove serve, un parametro finale `locale = "it"` (chi non lo passa ottiene l'italiano). Integrazione finale:
+  `submitIntake`/`submitCustomer`, `listCategories`/`listJobs`/`searchAll`/`listEvents` e `loadJobCatalogs` (nomi croati di
+  categorie e servizi nelle pagine del team), `localizeMessage` in `src/i18n/zod.ts` per la validazione lato client.
+- **AI**: quando qualcuno con accesso alla casella usa il croato, il modello restituisce anche riassunto, punti chiave e
+  motivo in croato (`triage.i18n.hr`, nessuna migrazione; più token in uscita).
+- **Restano in italiano**: tutto ciò che vede il cliente (email, pagine `/s`, firma, preventivo, PDF, `/health`), i testi
+  scritti dalle persone, le righe di cronologia e la diagnostica salvate nel database.
+- **Controllo dei testi scritti a mano**: `scripts/i18n-scan.ts` con baseline `docs/i18n/scan-baseline.json` (solo eccezioni,
+  motivate in `docs/i18n/reports/W3.md`); `tests/unit/i18n-scan.test.ts` fallisce se un file ne aggiunge.
+- **E2E**: utente `hrvat@test.local` nel setup e `tests/e2e/i18n.spec.ts`.
+- **Questioni aperte** (PIANO §7): clienti croati, registro formale «Vi», diagnostica tecnica in italiano.
+
+### Lingua per utente (italiano/croato): fondamenta
+
+Collegamento della lingua all'account; nessuna schermata è ancora tradotta (lo fanno i lavori per area), nessuna novità in
+`news.ts` finché un collega non può usare davvero il croato. Piano in [docs/i18n/PIANO.md](docs/i18n/PIANO.md).
+
+- **Migrazione** `20261208133200_i18n_locale`: `user.locale text NOT NULL DEFAULT 'it'`; `project_category.label_hr` e
+  `project_service.label_hr` (nullable, valorizzate per le righe predefinite; le righe create a mano restano `NULL` e mostrano `label`).
+- **Better Auth**: campo aggiuntivo `locale` (`input: false`: lo scrive solo il server). `SessionUser.locale` (fallback `it`);
+  `getSessionUser()` ora è `cache()`-ato per richiesta.
+- **Risoluzione della lingua** (`getLocale()` in `src/i18n/server.ts`, ora importa direttamente la sessione, niente più
+  `setUserLocaleResolver`): utente → cookie `crm_locale` → `Accept-Language` → `it`. Le pagine cliente (`isCustomerPath`)
+  restano italiane e non scrivono il cookie (`LocaleProvider persist={false}`).
+- **`src/proxy.ts`** imposta `x-crm-path` su **ogni** richiesta (anche pubbliche), sovrascrivendo il valore del client.
+- **Layout radice**: `<html lang>` e `LocaleProvider`; font Geist con `latin-ext` (č, ć, š, ž, đ).
+- **API per i worker**: `userError(ns, key, params)` (messaggio italiano + `ref`), `UserError`/`IntakeFieldError` con `ref?`,
+  `userMessage(e, ctx, locale = "it")`; `formatDate/Time/When/DateTime/Euro(x, locale = "it")` in `src/lib/format.ts`;
+  `vmsg` riesportato da `src/lib/zod-it.ts`; `NotifyPayload` accetta anche `text: (locale) => { title, body }` (una resa per
+  lingua dei destinatari; il formato vecchio resta italiano per tutti); `teamNotificationEmail(p, url, footerNote?, locale = "it")`
+  con il contorno in `src/i18n/messages/email-team.ts`. `tests/helpers/deps.ts`: `notified[i].title/body` sono sempre l'italiano.
+- **Utenti**: `newUserSchema.locale` (default `it`), select «Lingua» nel dialogo, badge e voce di menu per cambiarla
+  (`setUserLocaleAction`, solo admin), `scripts/create-user.ts --locale it|hr`. **Profilo**: scheda «Lingua»
+  (`updateLocaleAction`: aggiorna `user.locale`, scrive il cookie, `revalidatePath("/", "layout")`), testi in
+  `src/i18n/messages/profile-language.ts`.
+- **Trappola**: `getLocale()` fa leggere la sessione a ogni richiesta fuori dalle pagine cliente; è già deduplicata con `cache()`.
+
+
 ### Assistenza: ticket di supporto collegati alla casella di supporto (`/tickets`, `/assistenza`)
 
 Specifica in [docs/assistenza/DESIGN.md](docs/assistenza/DESIGN.md); resoconti dei sotto-agenti in `docs/assistenza/reports/`.

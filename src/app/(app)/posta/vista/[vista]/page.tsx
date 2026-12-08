@@ -3,12 +3,15 @@ import { notFound, redirect } from "next/navigation";
 import { MailScreen, type MailSearchParams } from "@/components/mail/client/mail-screen";
 import { viewLabel } from "@/components/mail/client/url-state";
 import { isMailView, mailViewHref } from "@/domain/mail/types";
+import mailDesk from "@/i18n/messages/mail-desk";
+import { getLocale, getT } from "@/i18n/server";
 
 type Props = { params: Promise<{ vista: string }>; searchParams: Promise<MailSearchParams> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { vista } = await params;
-  return { title: isMailView(vista) ? `${viewLabel(vista)} · Posta · inKarma CRM` : "Posta · inKarma CRM" };
+  const t = await getT(mailDesk);
+  return { title: isMailView(vista) ? t("meta.view", { view: viewLabel(vista, await getLocale()) }) : t("meta.mail") };
 }
 
 export default async function MailViewPage({ params, searchParams }: Props) {

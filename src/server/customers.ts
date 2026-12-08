@@ -4,7 +4,9 @@ import type { Db } from "@/db/client";
 import { customer, job } from "@/db/schema";
 import { customerAddressSchema, formatAddress, isAddressEmpty, type AddressParts } from "@/domain/address";
 import { nationalDigits, phoneDigits } from "@/domain/phone";
-import { UserError } from "@/server/errors";
+import { userError } from "@/server/errors";
+import msg from "@/i18n/messages/server-core";
+import { vmsg } from "@/i18n/zod";
 
 export type Customer = typeof customer.$inferSelect;
 
@@ -17,12 +19,12 @@ const opt = z
 export const customerInput = z
   .object({
     kind: z.enum(["privato", "azienda"]).default("privato"),
-    name: z.string().trim().min(1, "Il nome è obbligatorio"),
+    name: z.string().trim().min(1, vmsg(msg, "customers.nameRequired")),
     companyName: opt,
     taxCode: opt,
     phone: opt,
     email: z
-      .union([z.literal(""), z.string().trim().email("Email non valida")])
+      .union([z.literal(""), z.string().trim().email(vmsg(msg, "validation.emailInvalid"))])
       .optional()
       .transform((v) => (v ? v : undefined)),
     /** Free text: kept only on legacy customers without `addressParts` (see toRow). */
@@ -39,11 +41,11 @@ export const customerInput = z
     privacyAccepted: z.boolean().optional(),
   })
   .refine((v) => !!v.phone || !!v.email, {
-    message: "Inserisci almeno telefono o email",
+    message: vmsg(msg, "customers.contactRequired"),
     path: ["phone"],
   })
   .refine((v) => v.kind !== "azienda" || !!v.companyName, {
-    message: "Inserisci la ragione sociale",
+    message: vmsg(msg, "customers.companyRequired"),
     path: ["companyName"],
   });
 export type CustomerInput = z.input<typeof customerInput>;
@@ -110,7 +112,7 @@ export function createCustomer(db: Db, input: CustomerInput, now: Date = new Dat
 export function updateCustomer(db: Db, id: string, input: CustomerInput, now: Date = new Date()): Customer {
   const i = customerInput.parse(input);
   const prev = db.select().from(customer).where(eq(customer.id, id)).get();
-  if (!prev) throw new UserError("Cliente non trovato");
+  if (!prev) throw userError(msg, "notFound.customer");
   const row = db
     .update(customer)
     .set({
@@ -120,7 +122,7 @@ export function updateCustomer(db: Db, id: string, input: CustomerInput, now: Da
     .where(eq(customer.id, id))
     .returning()
     .get();
-  if (!row) throw new UserError("Cliente non trovato");
+  if (!row) throw userError(msg, "notFound.customer");
   return row;
 }
 

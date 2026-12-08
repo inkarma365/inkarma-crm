@@ -2,6 +2,8 @@
 
 /** The draggable edge of the list (wide screens). The width is remembered on this device. */
 import { useRef, useSyncExternalStore } from "react";
+import { useT } from "@/i18n/client";
+import mailClient from "@/i18n/messages/mail-client";
 
 export const LIST_WIDTH = { min: 320, max: 560, initial: 400 };
 const KEY = "mail:list-width";
@@ -45,12 +47,13 @@ const subscribe = (listener: () => void) => {
 export const useListWidth = (): number => useSyncExternalStore(subscribe, read, () => LIST_WIDTH.initial);
 
 export function ListResizer({ width }: { width: number }) {
+  const t = useT(mailClient);
   const drag = useRef<{ x: number; width: number } | null>(null);
   return (
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label="Larghezza dell'elenco"
+      aria-label={t("list.widthAria")}
       aria-valuenow={width}
       aria-valuemin={LIST_WIDTH.min}
       aria-valuemax={LIST_WIDTH.max}

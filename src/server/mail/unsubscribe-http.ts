@@ -8,12 +8,16 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import { request as httpsRequest, type RequestOptions } from "node:https";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { BlockList, isIP, type LookupFunction } from "node:net";
-import { UserError } from "@/server/errors";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { tFor } from "@/i18n/translate";
+import { userError } from "@/server/errors";
 
-export const UNSAFE_URL = "Indirizzo di disiscrizione non sicuro: non lo contatto";
-export const REDIRECTED = "Il sito ha risposto con un reindirizzamento: completa dal sito";
-export const UNREACHABLE = "Il sito non risponde: riprova più tardi o completa dal sito";
-export const UNKNOWN_HOST = "Sito di disiscrizione non trovato";
+// Italian reference texts of the thrown errors (which also carry a ref to the same catalog keys).
+const italian = tFor(mailErrors, "it");
+export const UNSAFE_URL = italian("unsubscribe.unsafeUrl");
+export const REDIRECTED = italian("unsubscribe.redirected");
+export const UNREACHABLE = italian("unsubscribe.unreachable");
+export const UNKNOWN_HOST = italian("unsubscribe.unknownHost");
 
 const BODY = "List-Unsubscribe=One-Click";
 const USER_AGENT = "unsubscribe-client/1.0";
@@ -119,10 +123,10 @@ export async function oneClickUnsubscribe(url: string, options: OneClickOptions 
   try {
     target = new URL(url);
   } catch {
-    throw new UserError(UNSAFE_URL);
+    throw userError(mailErrors, "unsubscribe.unsafeUrl");
   }
   if (target.protocol !== "https:" || target.username || target.password || (target.port && target.port !== "443")) {
-    throw new UserError(UNSAFE_URL);
+    throw userError(mailErrors, "unsubscribe.unsafeUrl");
   }
   const hostname = target.hostname.replace(/^\[|\]$/g, "");
 
@@ -131,7 +135,7 @@ export async function oneClickUnsubscribe(url: string, options: OneClickOptions 
   const expired = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       abort.abort();
-      reject(new UserError(UNREACHABLE));
+      reject(userError(mailErrors, "unsubscribe.unreachable"));
     }, options.timeoutMs ?? TIMEOUT_MS);
   });
   const run = async () => {
@@ -142,14 +146,14 @@ export async function oneClickUnsubscribe(url: string, options: OneClickOptions 
       try {
         addresses = await (options.resolve ?? resolveAll)(hostname);
       } catch {
-        throw new UserError(UNKNOWN_HOST);
+        throw userError(mailErrors, "unsubscribe.unknownHost");
       }
     }
-    if (addresses.length === 0) throw new UserError(UNKNOWN_HOST);
+    if (addresses.length === 0) throw userError(mailErrors, "unsubscribe.unknownHost");
     // one private address among public ones is already enough to refuse
-    if (!addresses.every((a) => isPublicAddress(a.address))) throw new UserError(UNSAFE_URL);
+    if (!addresses.every((a) => isPublicAddress(a.address))) throw userError(mailErrors, "unsubscribe.unsafeUrl");
     const chosen = addresses.find((a) => isIP(a.address) === 4) ?? addresses[0];
-    if (abort.signal.aborted) throw new UserError(UNREACHABLE);
+    if (abort.signal.aborted) throw userError(mailErrors, "unsubscribe.unreachable");
 
     let status: number;
     try {
@@ -168,11 +172,11 @@ export async function oneClickUnsubscribe(url: string, options: OneClickOptions 
         signal: abort.signal,
       }));
     } catch {
-      throw new UserError(UNREACHABLE);
+      throw userError(mailErrors, "unsubscribe.unreachable");
     }
-    if (status >= 300 && status < 400) throw new UserError(REDIRECTED);
+    if (status >= 300 && status < 400) throw userError(mailErrors, "unsubscribe.redirected");
     if (status < 200 || status >= 300) {
-      throw new UserError(`Il sito ha rifiutato la richiesta (errore ${status}): completa dal sito`);
+      throw userError(mailErrors, "unsubscribe.refused", { status });
     }
     return { status };
   };

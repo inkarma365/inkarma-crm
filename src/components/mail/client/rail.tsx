@@ -35,6 +35,8 @@ import { useState } from "react";
 import { Stamp } from "@/components/mail/primitives";
 import { Button } from "@/components/ui/button";
 import { MAIL_VIEWS, mailViewHref, type MailView, type SpecialUse } from "@/domain/mail/types";
+import { useLocale, useT } from "@/i18n/client";
+import mailClient from "@/i18n/messages/mail-client";
 import { cn } from "@/lib/utils";
 import type { AccountCount, MailCounts } from "@/server/mail/queries";
 import { folderTree } from "./format";
@@ -94,23 +96,24 @@ type Props = {
 };
 
 export function MailRail({ counts, scope, isAdmin, variant, onCompose, onNavigate, onExpand }: Props) {
+  const t = useT(mailClient);
   const v = look(variant);
   return (
-    <nav aria-label="Caselle e viste" className="flex h-full min-h-0 flex-col">
+    <nav aria-label={t("shell.railTitle")} className="flex h-full min-h-0 flex-col">
       <div className="space-y-1 p-2">
         {onExpand && (
-          <Button variant="ghost" size="sm" className={cn("w-full", v.only)} onClick={onExpand} title="Mostra caselle e cartelle">
+          <Button variant="ghost" size="sm" className={cn("w-full", v.only)} onClick={onExpand} title={t("rail.expand")}>
             <PanelLeftOpen aria-hidden />
-            <span className="sr-only">Mostra caselle e cartelle</span>
+            <span className="sr-only">{t("rail.expand")}</span>
           </Button>
         )}
-        <Button className={cn("h-11 w-full md:h-9", v.item)} onClick={onCompose} title="Scrivi (c)">
+        <Button className={cn("h-11 w-full md:h-9", v.item)} onClick={onCompose} title={t("rail.composeTitle")}>
           <PenLine aria-hidden />
-          <span className={v.label}>Scrivi</span>
+          <span className={v.label}>{t("list.compose")}</span>
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        <ul aria-label="Viste" className="space-y-0.5">
+        <ul aria-label={t("rail.views")} className="space-y-0.5">
           {MAIL_VIEWS.map((view) => {
             const Icon = VIEW_ICONS[view.slug];
             const active = scope.kind === "view" && scope.view === view.slug;
@@ -122,16 +125,20 @@ export function MailRail({ counts, scope, isAdmin, variant, onCompose, onNavigat
                   href={mailViewHref(view.slug)}
                   onClick={onNavigate}
                   aria-current={active ? "page" : undefined}
-                  title={view.label}
+                  title={t(`views.${view.slug}`)}
                   className={cn(ITEM, v.item, active && ACTIVE, assistant && "text-brand")}
                 >
                   <Icon aria-hidden className="size-4 shrink-0" />
-                  <span className={cn("truncate", v.label)}>{view.label}</span>
+                  <span className={cn("truncate", v.label)}>{t(`views.${view.slug}`)}</span>
                   {count > 0 && (
                     <span className={cn("tabular-nums", assistant ? "font-semibold text-brand" : "text-muted-foreground", v.count)}>
-                      {count}
+                      <span aria-hidden>{count}</span>
                       <span className="sr-only">
-                        {assistant || view.slug === "bozze" ? " bozze" : view.slug === "arrivo" || view.slug === "importanti" || view.slug === "newsletter" ? " non lette" : " conversazioni"}
+                        {assistant || view.slug === "bozze"
+                          ? t.plural("rail.srDrafts", count)
+                          : view.slug === "arrivo" || view.slug === "importanti" || view.slug === "newsletter"
+                            ? t.plural("rail.srUnread", count)
+                            : t.plural("rail.srConversations", count)}
                       </span>
                     </span>
                   )}
@@ -142,10 +149,10 @@ export function MailRail({ counts, scope, isAdmin, variant, onCompose, onNavigat
         </ul>
 
         <p className={cn("mt-4 mb-1 px-2.5 text-xs font-medium text-muted-foreground", v.label)} id={`caselle-${variant}`}>
-          Caselle
+          {t("rail.mailboxes")}
         </p>
         {counts.accounts.length === 0 ? (
-          <p className={cn("px-2.5 text-xs text-muted-foreground", v.full)}>Nessuna casella collegata.</p>
+          <p className={cn("px-2.5 text-xs text-muted-foreground", v.full)}>{t("list.noMailbox")}</p>
         ) : (
           <ul aria-labelledby={`caselle-${variant}`} className="space-y-0.5">
             {counts.accounts.map((account) => (
@@ -163,16 +170,16 @@ export function MailRail({ counts, scope, isAdmin, variant, onCompose, onNavigat
       </div>
       <ul className="space-y-0.5 border-t p-2">
         <li>
-          <Link href="/posta/iscrizioni" onClick={onNavigate} title="Iscrizioni" className={cn(ITEM, v.item)}>
+          <Link href="/posta/iscrizioni" onClick={onNavigate} title={t("rail.subscriptions")} className={cn(ITEM, v.item)}>
             <MailX aria-hidden className="size-4 shrink-0" />
-            <span className={v.label}>Iscrizioni</span>
+            <span className={v.label}>{t("rail.subscriptions")}</span>
           </Link>
         </li>
         {isAdmin && (
           <li>
-            <Link href="/posta/impostazioni" onClick={onNavigate} title="Impostazioni della posta" className={cn(ITEM, v.item)}>
+            <Link href="/posta/impostazioni" onClick={onNavigate} title={t("rail.settingsTitle")} className={cn(ITEM, v.item)}>
               <Settings aria-hidden className="size-4 shrink-0" />
-              <span className={v.label}>Impostazioni</span>
+              <span className={v.label}>{t("rail.settings")}</span>
             </Link>
           </li>
         )}
@@ -194,11 +201,13 @@ function AccountItem({
   variant: Variant;
   onNavigate?: () => void;
 }) {
+  const t = useT(mailClient);
+  const locale = useLocale();
   const v = look(variant);
   const current = scope.kind === "account" && scope.accountId === account.id;
   const [open, setOpen] = useState(current);
   const folders = folderTree(account.folders);
-  const problem = account.error ? `${account.error}${isAdmin ? " — Apri impostazioni" : ""}` : null;
+  const problem = account.error ? `${account.error}${isAdmin ? t("rail.problemSuffix") : ""}` : null;
   const listId = `cartelle-${variant}-${account.id}`;
 
   return (
@@ -215,8 +224,8 @@ function AccountItem({
           <span className={cn("truncate", v.label)}>{account.name}</span>
           {account.unread > 0 && (
             <span className={cn("text-muted-foreground tabular-nums", v.count)}>
-              {account.unread}
-              <span className="sr-only"> non lette</span>
+              <span aria-hidden>{account.unread}</span>
+              <span className="sr-only">{t.plural("rail.srUnread", account.unread)}</span>
             </span>
           )}
         </Link>
@@ -252,7 +261,7 @@ function AccountItem({
             type="button"
             aria-expanded={open}
             aria-controls={open ? listId : undefined}
-            aria-label={`Cartelle di ${account.name}`}
+            aria-label={t("rail.foldersOf", { name: account.name })}
             onClick={() => setOpen((o) => !o)}
             className={cn(
               "grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring md:size-7",
@@ -279,11 +288,11 @@ function AccountItem({
                   style={{ paddingLeft: `${2.25 + depth * 0.875}rem` }}
                 >
                   <Icon aria-hidden className="size-3.5 shrink-0" />
-                  <span className="truncate">{folderLabel(folder)}</span>
+                  <span className="truncate">{folderLabel(folder, locale)}</span>
                   {folder.unread > 0 && (
                     <span className="ml-auto text-xs tabular-nums">
-                      {folder.unread}
-                      <span className="sr-only"> non lette</span>
+                      <span aria-hidden>{folder.unread}</span>
+                      <span className="sr-only">{t.plural("rail.srUnread", folder.unread)}</span>
                     </span>
                   )}
                 </Link>

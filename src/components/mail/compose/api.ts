@@ -9,15 +9,18 @@ import {
   retrySendAction,
   saveDraftAction,
 } from "@/app/(app)/posta/compose-actions";
+import type { Locale } from "@/i18n/locales";
+import mailCompose from "@/i18n/messages/mail-compose";
+import { tFor } from "@/i18n/translate";
 import type { DraftApi } from "./session";
 import { streamDraft } from "./stream";
 
 const base = (id: string) => `/api/posta/bozze/${encodeURIComponent(id)}/allegati`;
 
-async function attachmentRequest(url: string, init: RequestInit): ReturnType<DraftApi["upload"]> {
+async function attachmentRequest(url: string, init: RequestInit, locale: Locale = "it"): ReturnType<DraftApi["upload"]> {
   const res = await fetch(url, init);
   const answer = await res.json().catch(() => null);
-  return answer ?? { ok: false, error: "Caricamento non riuscito: riprova" };
+  return answer ?? { ok: false, error: tFor(mailCompose, locale)("errors.uploadFailed") };
 }
 
 export const draftApi: DraftApi = {
@@ -27,12 +30,13 @@ export const draftApi: DraftApi = {
   cancel: cancelSendAction,
   retry: retrySendAction,
   discard: discardDraftAction,
-  upload: (id, file) => {
+  upload: (id, file, locale) => {
     const form = new FormData();
     form.append("file", file);
-    return attachmentRequest(base(id), { method: "POST", body: form });
+    return attachmentRequest(base(id), { method: "POST", body: form }, locale);
   },
-  removeAttachment: (id, attachmentId) => attachmentRequest(`${base(id)}/${encodeURIComponent(attachmentId)}`, { method: "DELETE" }),
+  removeAttachment: (id, attachmentId, locale) =>
+    attachmentRequest(`${base(id)}/${encodeURIComponent(attachmentId)}`, { method: "DELETE" }, locale),
   generate: streamDraft,
 };
 

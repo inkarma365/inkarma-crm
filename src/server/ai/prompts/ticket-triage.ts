@@ -24,6 +24,7 @@ const TAGS_MAX = 4;
 
 export type TicketTriagePromptInput = {
   model: string;
+  withHr?: boolean;
   companyName: string;
   mailbox: { name: string; email: string; purpose: string };
   /** The category the customer picked on the web form (a hint only); null for email tickets. */
@@ -70,6 +71,21 @@ export const TICKET_TRIAGE_SCHEMA: Record<string, unknown> = {
   },
 };
 
+const HR_PROPERTIES = {
+  summaryHr: { type: "string", description: "sažetak na hrvatskom, najviše 200 znakova" },
+  missingInfoHr: { type: "array", items: { type: "string" }, description: "pitanja na hrvatskom, istim redoslijedom kao missingInfo" },
+  reasonHr: { type: "string", description: "razlog prioriteta na hrvatskom, najviše 160 znakova" },
+};
+
+export function ticketTriageSchema(withHr = false): Record<string, unknown> {
+  if (!withHr) return TICKET_TRIAGE_SCHEMA;
+  return {
+    ...TICKET_TRIAGE_SCHEMA,
+    required: [...(TICKET_TRIAGE_SCHEMA.required as string[]), ...Object.keys(HR_PROPERTIES)],
+    properties: { ...(TICKET_TRIAGE_SCHEMA.properties as Record<string, unknown>), ...HR_PROPERTIES },
+  };
+}
+
 export function buildTicketTriageRequest(input: TicketTriagePromptInput): ChatRequest {
   const system = [
     `Smisti le richieste di assistenza dei clienti di ${oneLine(input.companyName)}. Per ogni richiesta decidi categoria, priorità, sentimento e se è spam. Rispondi solo con il JSON richiesto, scritto in italiano.`,
@@ -106,7 +122,7 @@ export function buildTicketTriageRequest(input: TicketTriagePromptInput): ChatRe
       { role: "system", content: system },
       { role: "user", content: user },
     ],
-    response_format: { type: "json_schema", json_schema: { name: TICKET_TRIAGE_SCHEMA_NAME, strict: true, schema: TICKET_TRIAGE_SCHEMA } },
+    response_format: { type: "json_schema", json_schema: { name: TICKET_TRIAGE_SCHEMA_NAME, strict: true, schema: ticketTriageSchema(input.withHr) } },
     max_tokens: 2000,
     timeoutMs: TICKET_TRIAGE_TIMEOUT_MS,
   };
@@ -147,6 +163,10 @@ const answer = z.object({
     .catch([])
     .transform((a) => [...new Set(a.map((t) => t.toLowerCase().replace(/[^\p{L}\p{N}_-]+/gu, " ").trim().slice(0, 30)).filter(Boolean))].slice(0, TAGS_MAX)),
   reason: text(REASON_MAX),
+  summaryHr: text(SUMMARY_MAX).optional(),
+  // a bad translation must not discard the whole triage
+  missingInfoHr: z.array(text(200)).optional().catch(undefined),
+  reasonHr: text(REASON_MAX).optional(),
 });
 
 /** The JSON object of a model answer, also inside a code fence or prose. */
@@ -162,7 +182,10 @@ function jsonOf(content: string): unknown {
 }
 
 /** null = unusable answer (the queue tries again). */
-export function parseTicketTriage(content: string): TicketTriage | null {
+export function parseTicketTriage(content: string, withHr = false): TicketTriage | null {
   const parsed = answer.safeParse(jsonOf(content));
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  const { summaryHr, missingInfoHr, reasonHr, ...triage } = parsed.data;
+  if (!withHr || !summaryHr) return triage;
+  return { ...triage, i18n: { hr: { summary: summaryHr, missingInfo: (missingInfoHr ?? []).filter(Boolean).slice(0, MISSING_MAX), reason: reasonHr ?? "" } } };
 }

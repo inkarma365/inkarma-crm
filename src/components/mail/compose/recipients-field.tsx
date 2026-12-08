@@ -4,6 +4,8 @@ import { X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { displayName, formatMailAddress } from "@/domain/mail/addresses";
 import type { Address } from "@/domain/mail/types";
+import { useT } from "@/i18n/client";
+import mailCompose from "@/i18n/messages/mail-compose";
 import { cn } from "@/lib/utils";
 import { commitRecipients } from "./recipients";
 
@@ -28,6 +30,7 @@ export function RecipientsField({
   disabled?: boolean;
   autoFocus?: boolean;
 }) {
+  const t = useT(mailCompose);
   const id = useId();
   const [text, setText] = useState("");
   const [invalid, setInvalid] = useState(false);
@@ -99,7 +102,7 @@ export function RecipientsField({
               {!disabled && (
                 <button
                   type="button"
-                  aria-label={`Rimuovi ${a.address} da ${label}`}
+                  aria-label={t("recipients.remove", { address: a.address, label })}
                   onClick={() => onChange(value.filter((x) => x.address !== a.address))}
                   className="grid size-6 place-items-center rounded-full outline-none hover:bg-background focus-visible:ring-2 focus-visible:ring-ring"
                 >
@@ -168,13 +171,13 @@ export function RecipientsField({
         </div>
         {invalid && (
           <p id={`${id}-error`} className="mt-1 text-xs text-destructive">
-            «{text}» non è un indirizzo email.
+            {t("recipients.invalid", { text })}
           </p>
         )}
         <ul
           id={`${id}-list`}
           role="listbox"
-          aria-label={`Suggerimenti per ${label}`}
+          aria-label={t("recipients.suggestions", { label })}
           className={cn(
             "absolute top-full left-0 z-20 mt-1 max-h-60 w-full max-w-md overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10",
             !shown.length && "hidden",
@@ -197,7 +200,7 @@ export function RecipientsField({
                 {s.name && <span className="font-medium">{s.name} </span>}
                 <span className="text-muted-foreground">{s.address}</span>
               </span>
-              {s.source === "cliente" && <span className="text-xs text-muted-foreground">Cliente</span>}
+              {s.source === "cliente" && <span className="text-xs text-muted-foreground">{t("recipients.customer")}</span>}
             </li>
           ))}
         </ul>

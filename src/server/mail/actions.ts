@@ -8,36 +8,40 @@ import { and, eq, inArray, ne } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { mailFeedback, mailFolder, mailMessage } from "@/db/schema";
 import { PRIORITIES, CATEGORIES, SPECIAL_USES, type Category, type Priority, type SpecialUse, type TriageSnapshot } from "@/domain/mail/types";
-import { UserError } from "@/server/errors";
-import type { MailUser } from "./access";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import type { Locale } from "@/i18n/locales";
+import { UserError, userError, userMessage } from "@/server/errors";
+import { userLocale, type MailUser } from "./access";
 import { publishMailEvent } from "./events";
 import { withImap, type MailDeps } from "./imap/pool";
 import { IMAP_FLAGS, type ImapPort } from "./imap/types";
 import { requireMessage, requireMessageOnServer } from "./message-access";
 import { relocate, updateFolderCounts } from "./sync";
 
+/** `failed[].error` is already in the language of the user who asked. */
 export type ActionResult = { ok: string[]; failed: { id: string; error: string }[] };
 
 const MAX_IDS = 500;
-const FAILED = "Operazione non riuscita. Riprova tra poco.";
-const NO_ARCHIVE = "La casella non ha una cartella Archivio";
-const NO_TRASH = "La casella non ha un Cestino";
-const NO_JUNK = "La casella non ha una cartella Spam";
-const NO_FOLDER = "Cartella non trovata";
-const ONLY_FROM_BIN = "Puoi eliminare per sempre solo dal Cestino o dallo Spam";
+const FAILED = userError(mailErrors, "actions.failed");
+const ONLY_FROM_BIN = userError(mailErrors, "actions.onlyFromBin");
 
 type Row = ReturnType<typeof requireMessage>;
 type Folder = typeof mailFolder.$inferSelect;
 type Tally = ActionResult;
 
-const messageOf = (e: unknown) => (e instanceof UserError ? e.message : FAILED);
+/** The failure of one message. */
+const failureOf = (e: unknown, locale: Locale): { error: string } => {
+  const failure = e instanceof UserError ? e : FAILED;
+  return { error: userMessage(failure, "mail:azioni", locale) };
+};
 
 /** Loads the messages the user may touch, grouped by mailbox; the rest goes into `failed`. */
 function collect(db: Db, user: MailUser, ids: string[], onServer: boolean) {
   const unique = [...new Set(ids)];
-  if (unique.length > MAX_IDS) throw new UserError(`Seleziona al massimo ${MAX_IDS} messaggi per volta`);
+  if (unique.length > MAX_IDS) throw userError(mailErrors, "actions.tooMany", { max: MAX_IDS });
   const tally: Tally = { ok: [], failed: [] };
   const accounts = new Map<string, Row[]>();
+  const locale = userLocale(db, user.id);
   for (const id of unique) {
     try {
       const row = onServer ? requireMessageOnServer(db, user, id) : requireMessage(db, user, id);
@@ -45,7 +49,7 @@ function collect(db: Db, user: MailUser, ids: string[], onServer: boolean) {
       if (list) list.push(row);
       else accounts.set(row.message.accountId, [row]);
     } catch (e) {
-      tally.failed.push({ id, error: messageOf(e) });
+      tally.failed.push({ id, ...failureOf(e, locale) });
     }
   }
   return { tally, accounts };
@@ -71,6 +75,7 @@ function publishChanges(db: Db, accountId: string, updated: string[], removed: s
  */
 async function perAccount(
   db: Db,
+  user: MailUser,
   accounts: Map<string, Row[]>,
   tally: Tally,
   deps: Partial<MailDeps>,
@@ -79,23 +84,24 @@ async function perAccount(
     rows: Row[],
     done: (ids: string[]) => void,
     accountId: string,
-    fail: (ids: string[], error: string) => void,
+    fail: (ids: string[], failure: UserError) => void,
   ) => Promise<void>,
 ): Promise<void> {
+  const locale = userLocale(db, user.id);
   for (const [accountId, rows] of accounts) {
     const pending = new Set(rows.map((r) => r.message.id));
     const done = (ids: string[]) => {
       for (const id of ids) if (pending.delete(id)) tally.ok.push(id);
     };
     try {
-      const fail = (ids: string[], error: string) => {
-        for (const id of ids) if (pending.delete(id)) tally.failed.push({ id, error });
+      const fail = (ids: string[], failure: UserError) => {
+        for (const id of ids) if (pending.delete(id)) tally.failed.push({ id, ...failureOf(failure, locale) });
       };
       await withImap(db, accountId, (port) => work(port, rows, done, accountId, fail), deps);
-      for (const id of pending) tally.failed.push({ id, error: FAILED });
+      for (const id of pending) tally.failed.push({ id, ...failureOf(FAILED, locale) });
     } catch (e) {
       if (!(e instanceof UserError)) console.error(`[mail:azioni] ${accountId}:`, e instanceof Error ? e.message : "errore");
-      for (const id of pending) tally.failed.push({ id, error: messageOf(e) });
+      for (const id of pending) tally.failed.push({ id, ...failureOf(e, locale) });
     }
   }
 }
@@ -112,7 +118,7 @@ async function setFlag(
 ): Promise<ActionResult> {
   const { tally, accounts } = collect(db, user, ids, true);
   const flag = column === "seen" ? IMAP_FLAGS.seen : IMAP_FLAGS.flagged;
-  await perAccount(db, accounts, tally, deps, async (port, rows, done, accountId) => {
+  await perAccount(db, user, accounts, tally, deps, async (port, rows, done, accountId) => {
     const changed: string[] = [];
     try {
       for (const group of byFolder(rows)) {
@@ -154,9 +160,10 @@ function folderOfUse(db: Db, accountId: string, use: SpecialUse): Folder | undef
 async function archiveFolder(db: Db, port: ImapPort, accountId: string): Promise<Folder> {
   const existing = folderOfUse(db, accountId, "archive");
   if (existing) return existing;
-  if (!port.createFolder) throw new UserError(NO_ARCHIVE);
+  if (!port.createFolder) throw userError(mailErrors, "actions.noArchive");
   await port.createFolder("Archive");
   const delimiter = folderOfUse(db, accountId, "inbox")?.delimiter ?? "/";
+  // i18n: data (IMAP folder name created on the server)
   db.insert(mailFolder)
     .values({ id: randomUUID(), accountId, path: "Archive", name: "Archive", delimiter, specialUse: "archive" })
     .onConflictDoUpdate({ target: [mailFolder.accountId, mailFolder.path], set: { specialUse: "archive" } })
@@ -169,7 +176,7 @@ async function destinationFolder(db: Db, port: ImapPort, accountId: string, targ
   if (target === "archive") return archiveFolder(db, port, accountId);
   if ((SPECIAL_USES as readonly string[]).includes(target)) {
     const folder = folderOfUse(db, accountId, target as SpecialUse);
-    if (!folder) throw new UserError(target === "trash" ? NO_TRASH : target === "junk" ? NO_JUNK : NO_FOLDER);
+    if (!folder) throw userError(mailErrors, target === "trash" ? "actions.noTrash" : target === "junk" ? "actions.noJunk" : "actions.noFolder");
     return folder;
   }
   const folder = db
@@ -177,7 +184,7 @@ async function destinationFolder(db: Db, port: ImapPort, accountId: string, targ
     .from(mailFolder)
     .where(and(eq(mailFolder.id, target), eq(mailFolder.accountId, accountId)))
     .get();
-  if (!folder) throw new UserError(NO_FOLDER);
+  if (!folder) throw userError(mailErrors, "actions.noFolder");
   return folder;
 }
 
@@ -235,7 +242,7 @@ async function move(
   skip: SpecialUse[] = [],
 ): Promise<ActionResult> {
   const { tally, accounts } = collect(db, user, ids, true);
-  await perAccount(db, accounts, tally, deps, async (port, rows, done, accountId) => {
+  await perAccount(db, user, accounts, tally, deps, async (port, rows, done, accountId) => {
     done(rows.filter((r) => skip.includes(r.folder.specialUse)).map((r) => r.message.id));
     const wanted = rows.filter((r) => !skip.includes(r.folder.specialUse));
     if (!wanted.length) return;
@@ -259,7 +266,7 @@ export function trash(db: Db, user: MailUser, ids: string[], deps: Partial<MailD
 
 export async function deleteForever(db: Db, user: MailUser, ids: string[], deps: Partial<MailDeps> = {}): Promise<ActionResult> {
   const { tally, accounts } = collect(db, user, ids, true);
-  await perAccount(db, accounts, tally, deps, async (port, rows, done, accountId, fail) => {
+  await perAccount(db, user, accounts, tally, deps, async (port, rows, done, accountId, fail) => {
     const allowed = rows.filter((r) => r.folder.specialUse === "trash" || r.folder.specialUse === "junk");
     fail(rows.filter((r) => !allowed.includes(r)).map((r) => r.message.id), ONLY_FROM_BIN);
     const removed: string[] = [];
@@ -326,8 +333,8 @@ export async function setTriageOverride(
   change: { category?: Category; priority?: Priority },
   deps: Partial<MailDeps> = {},
 ): Promise<ActionResult> {
-  if (change.category !== undefined && !CATEGORIES.includes(change.category)) throw new UserError("Categoria non valida");
-  if (change.priority !== undefined && !PRIORITIES.includes(change.priority)) throw new UserError("Importanza non valida");
+  if (change.category !== undefined && !CATEGORIES.includes(change.category)) throw userError(mailErrors, "actions.invalidCategory");
+  if (change.priority !== undefined && !PRIORITIES.includes(change.priority)) throw userError(mailErrors, "actions.invalidPriority");
   const { tally, accounts } = collect(db, user, ids, false);
   const now = deps.now?.() ?? new Date();
   for (const [accountId, rows] of accounts) {
@@ -344,7 +351,7 @@ export async function setTriageOverride(
 export async function markSpam(db: Db, user: MailUser, ids: string[], deps: Partial<MailDeps> = {}): Promise<ActionResult> {
   const { tally, accounts } = collect(db, user, ids, true);
   const now = deps.now?.() ?? new Date();
-  await perAccount(db, accounts, tally, deps, async (port, rows, done, accountId) => {
+  await perAccount(db, user, accounts, tally, deps, async (port, rows, done, accountId) => {
     const received = rows.filter((r) => r.folder.specialUse !== "sent" && r.folder.specialUse !== "drafts");
     done(rows.filter((r) => !received.includes(r)).map((r) => r.message.id));
     if (!received.length) return;
@@ -360,7 +367,7 @@ export async function markSpam(db: Db, user: MailUser, ids: string[], deps: Part
 export async function markNotSpam(db: Db, user: MailUser, ids: string[], deps: Partial<MailDeps> = {}): Promise<ActionResult> {
   const { tally, accounts } = collect(db, user, ids, true);
   const now = deps.now?.() ?? new Date();
-  await perAccount(db, accounts, tally, deps, async (port, rows, done, accountId) => {
+  await perAccount(db, user, accounts, tally, deps, async (port, rows, done, accountId) => {
     for (const row of rows) {
       const spam = row.message.category === "spam" || row.message.category === "phishing" || row.message.category === null;
       correct(db, user, row, spam ? { category: "altro", priority: 1 } : {}, now);
@@ -387,7 +394,7 @@ export async function snooze(
   deps: Partial<MailDeps> = {},
 ): Promise<ActionResult> {
   const now = deps.now?.() ?? new Date();
-  if (until && !(until.getTime() > now.getTime())) throw new UserError("Scegli un momento nel futuro");
+  if (until && !(until.getTime() > now.getTime())) throw userError(mailErrors, "actions.pickFuture");
   const { tally, accounts } = collect(db, user, ids, false);
   for (const [accountId, rows] of accounts) {
     const threadIds = [...new Set(rows.map((r) => r.message.threadId))];

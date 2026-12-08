@@ -7,6 +7,9 @@ import { BudgetBar, UsageCard } from "@/components/mail/settings/usage-report";
 import { SettingsCard } from "@/components/settings/section";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db/client";
+import { INTL_TAG } from "@/i18n/locales";
+import messages from "@/i18n/messages/mailset-ai-assistant";
+import { getLocale, getT } from "@/i18n/server";
 import { requireAdmin } from "@/lib/session";
 import { listModels } from "@/server/ai/models";
 import { isAiConfigured } from "@/server/ai/openrouter";
@@ -15,10 +18,10 @@ import { budgetState, romeMonth, usageReport } from "@/server/ai/usage";
 import { listAccounts } from "@/server/mail/accounts";
 import { getSettings } from "@/server/settings";
 
-const monthName = new Intl.DateTimeFormat("it-IT", { month: "long", year: "numeric", timeZone: "Europe/Rome" });
-
 export default async function AssistentePage({ searchParams }: { searchParams: Promise<{ mese?: string | string[] }> }) {
   const admin = await requireAdmin();
+  const t = await getT(messages);
+  const monthName = new Intl.DateTimeFormat(INTL_TAG[await getLocale()], { month: "long", year: "numeric", timeZone: "Europe/Rome" });
   const previous = (await searchParams).mese === "precedente";
   const db = getDb();
   const now = new Date();
@@ -33,7 +36,7 @@ export default async function AssistentePage({ searchParams }: { searchParams: P
 
   return (
     <div className="space-y-6">
-      <SettingsCard id="chiave" title="Assistente AI">
+      <SettingsCard id="chiave" title={t("page.title")}>
         <div className="space-y-4">
           <p className="flex items-start gap-2 text-sm font-medium">
             {configured ? (
@@ -41,7 +44,7 @@ export default async function AssistentePage({ searchParams }: { searchParams: P
             ) : (
               <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden />
             )}
-            {configured ? "Chiave OpenRouter configurata sul server" : "Manca OPENROUTER_API_KEY nel file .env"}
+            {configured ? t("page.keySet") : t("page.keyMissing")}
           </p>
           <BudgetBar budget={budgetState(db, settings, now)} />
         </div>
@@ -56,7 +59,7 @@ export default async function AssistentePage({ searchParams }: { searchParams: P
         suggestions={ruleSuggestions(db, admin).map((s) => ({
           fromAddress: s.fromAddress,
           accountId: s.accountId,
-          accountName: names.get(s.accountId) ?? "casella eliminata",
+          accountName: names.get(s.accountId) ?? t("page.deletedMailbox"),
           category: s.category,
           count: s.count,
         }))}
@@ -67,7 +70,7 @@ export default async function AssistentePage({ searchParams }: { searchParams: P
         action={
           <Button asChild variant="outline" className="h-11 md:h-8">
             <Link href={previous ? "/posta/impostazioni/assistente#costi" : "/posta/impostazioni/assistente?mese=precedente#costi"} scroll={false}>
-              {previous ? "Mese in corso" : "Mese precedente"}
+              {previous ? t("page.currentMonth") : t("page.previousMonth")}
             </Link>
           </Button>
         }

@@ -15,7 +15,10 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useLocale, useT } from "@/i18n/client";
+import mailCompose from "@/i18n/messages/mail-compose";
 import { cn } from "@/lib/utils";
+import { noteLabels } from "../client/ai-text";
 import { announcement, ApprovalStrip } from "./approval-strip";
 import { Attachments, VerifyList } from "./extras";
 import { draftHeading, QUICK_REVISIONS } from "./format";
@@ -71,6 +74,8 @@ export function DraftEditor({
   fallbackHref?: string;
   className?: string;
 }) {
+  const t = useT(mailCompose);
+  const locale = useLocale();
   const state = useDraftSession(session);
   const id = useId();
   const bodyRef = useRef<HTMLTextAreaElement>(null);
@@ -113,24 +118,27 @@ export function DraftEditor({
 
   if (!draft || !fields) return null;
 
-  const heading = draftHeading({
-    origin: draft.origin,
-    kind: draft.kind,
-    model: draft.model,
-    costUsd: draft.costUsd,
-    edited: state.edited,
-  });
+  const heading = draftHeading(
+    {
+      origin: draft.origin,
+      kind: draft.kind,
+      model: draft.model,
+      costUsd: draft.costUsd,
+      edited: state.edited,
+    },
+    locale,
+  );
   const signature = account?.signature ?? draft.account.signature;
   const senders = context.accounts.filter((a) => a.enabled || a.id === fields.accountId);
   const copies = showCopies || fields.cc.length > 0 || fields.bcc.length > 0;
   const sentHref = account?.sentFolderId
     ? `/posta/casella/${draft.accountId}/${account.sentFolderId}`
     : `/posta/casella/${draft.accountId}`;
-  const saveStatus = state.saving ? "Salvataggio…" : state.dirty ? "Modifiche da salvare" : "";
+  const saveStatus = state.saving ? t("editor.saving") : state.dirty ? t("editor.unsaved") : "";
 
   return (
     <article
-      aria-label="Bozza"
+      aria-label={t("editor.aria")}
       className={cn("overflow-hidden rounded-[14px] border bg-card text-sm", fill && "flex h-full min-h-0 flex-col", className)}
       onKeyDown={(e) => {
         // dialogs and menus are portals: their keys are not meant for the letter
@@ -150,12 +158,12 @@ export function DraftEditor({
         {heading.detail && <span className="text-muted-foreground">· {heading.detail}</span>}
         <span className="text-muted-foreground">{saveStatus}</span>
         {canAssist && (
-          <div role="group" aria-label="Revisioni dell'assistente" className="ml-auto flex flex-wrap justify-end gap-1.5">
+          <div role="group" aria-label={t("editor.revisionsAria")} className="ml-auto flex flex-wrap justify-end gap-1.5">
             {draft.origin === "ai" ? (
               <>
                 {QUICK_REVISIONS.map((r) => (
                   <button
-                    key={r.label}
+                    key={r.id}
                     type="button"
                     className={revision}
                     disabled={!!generation || !!state.busy}
@@ -163,17 +171,17 @@ export function DraftEditor({
                       void session.generate({ kind: draft.kind, tone: draft.tone ?? "casella", instructions: r.line, revise: true })
                     }
                   >
-                    {r.label}
+                    {t(`chips.${r.id}`)}
                   </button>
                 ))}
                 <button type="button" className={revision} disabled={!!generation} onClick={rewrite}>
-                  Riscrivi con indicazioni…
+                  {t("editor.rewrite")}
                 </button>
               </>
             ) : (
               <button type="button" className={revision} disabled={!!generation} onClick={rewrite}>
                 <Sparkles aria-hidden className="size-3" />
-                Scrivi con l&apos;assistente…
+                {t("editor.writeWith")}
               </button>
             )}
           </div>
@@ -183,12 +191,12 @@ export function DraftEditor({
       <div className={cn(fill && "min-h-0 flex-1 overflow-y-auto")}>
         {state.conflict && (
           <div role="alert" className="flex flex-wrap items-center gap-2 border-b bg-amber-500/12 px-4 py-2">
-            <span className="min-w-0 flex-1 font-medium">La bozza è stata modificata altrove.</span>
+            <span className="min-w-0 flex-1 font-medium">{t("editor.conflict")}</span>
             <Button type="button" variant="outline" className="h-11 bg-card md:h-8" onClick={() => void session.reload()}>
-              Ricarica
+              {t("editor.reload")}
             </Button>
             <Button type="button" variant="ghost" className="h-11 md:h-8" onClick={() => void session.keepMine()}>
-              Tieni il mio testo
+              {t("editor.keepMine")}
             </Button>
           </div>
         )}
@@ -206,7 +214,7 @@ export function DraftEditor({
                 setInstructions(text);
               }}
               disabled={!!generation || !!state.busy}
-              submitLabel="Riscrivi la bozza"
+              submitLabel={t("editor.rewriteSubmit")}
               autoFocus={focusPanel}
               onCancel={() => setRewriting(false)}
               onSubmit={(params) => void session.generate(params)}
@@ -217,7 +225,7 @@ export function DraftEditor({
         <div className="divide-y border-b px-4">
           <div className={row}>
             <label htmlFor={`${id}-from`} className={rowLabel}>
-              Da
+              {t("editor.from")}
             </label>
             <Select value={fields.accountId} disabled={!editable} onValueChange={(accountId) => session.edit({ accountId })}>
               <SelectTrigger id={`${id}-from`} className="h-9 max-w-full min-w-0 border-0 bg-transparent px-1 shadow-none">
@@ -238,7 +246,7 @@ export function DraftEditor({
           <div className="flex items-start gap-1">
             <div className="min-w-0 flex-1">
               <RecipientsField
-                label="A"
+                label={t("editor.to")}
                 value={fields.to}
                 disabled={!editable}
                 autoFocus={autoFocus && !fields.to.length}
@@ -248,21 +256,21 @@ export function DraftEditor({
             </div>
             {!copies && editable && (
               <button type="button" className={cn(inline, "mt-2.5")} onClick={() => setShowCopies(true)}>
-                Cc/Ccn
+                {t("editor.ccToggle")}
               </button>
             )}
           </div>
           {copies && (
             <>
               <RecipientsField
-                label="Cc"
+                label={t("editor.cc")}
                 value={fields.cc}
                 disabled={!editable}
                 onChange={(cc) => session.edit({ cc })}
                 onInvalid={(text) => session.setInvalid("cc", text)}
               />
               <RecipientsField
-                label="Ccn"
+                label={t("editor.bcc")}
                 value={fields.bcc}
                 disabled={!editable}
                 onChange={(bcc) => session.edit({ bcc })}
@@ -272,7 +280,7 @@ export function DraftEditor({
           )}
           <div className={row}>
             <label htmlFor={`${id}-subject`} className={rowLabel}>
-              Oggetto
+              {t("editor.subject")}
             </label>
             <input
               id={`${id}-subject`}
@@ -286,7 +294,7 @@ export function DraftEditor({
         </div>
 
         <div className="grid gap-3 px-4 py-4 sm:px-[18px]">
-          <VerifyList notes={draft.aiNotes} checked={state.checked} onToggle={session.toggleNote} />
+          <VerifyList notes={draft.aiNotes} labels={noteLabels(draft, locale)} checked={state.checked} onToggle={session.toggleNote} />
           {state.generationError && !generation && (
             <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-destructive">
               {state.generationError}
@@ -296,7 +304,7 @@ export function DraftEditor({
           {/* while the assistant writes, the previous text stays below the new one until it is done */}
           <textarea
             ref={bodyRef}
-            aria-label="Testo dell'email"
+            aria-label={t("editor.bodyAria")}
             autoFocus={autoFocus && fields.to.length > 0}
             value={fields.body}
             readOnly={!editable}
@@ -310,19 +318,19 @@ export function DraftEditor({
           {state.undo && editable && (
             <button type="button" className={cn(revision, "justify-self-start")} onClick={session.undoAssistant}>
               <Undo2 aria-hidden className="size-3" />
-              Annulla l&apos;ultima modifica dell&apos;assistente
+              {t("editor.undoAssistant")}
             </button>
           )}
           {signature.trim() && (
             <p className="text-[13px] whitespace-pre-line text-muted-foreground">
-              <span className="sr-only">Firma aggiunta all&apos;invio: </span>
+              <span className="sr-only">{t("editor.signatureSr")}</span>
               {signature}
             </p>
           )}
           {draft.quote && (
             <details className="text-[13px] text-muted-foreground">
               <summary className="w-fit cursor-pointer rounded-md py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                {draft.kind === "inoltro" ? "Messaggio inoltrato" : "Messaggio citato"}
+                {draft.kind === "inoltro" ? t("editor.forwarded") : t("editor.quoted")}
               </summary>
               <div className="mt-1 border-l-2 pl-3 break-words whitespace-pre-wrap">{draft.quote}</div>
             </details>
@@ -340,10 +348,10 @@ export function DraftEditor({
       <PerforatedStrip className="shrink-0">
         {(state.error || state.saveError) && (
           <div role="alert" className="flex w-full flex-wrap items-center gap-2 text-destructive">
-            <span className="min-w-0 flex-1">{state.error ?? `Non salvata: ${state.saveError}`}</span>
+            <span className="min-w-0 flex-1">{state.error ?? t("editor.notSaved", { error: state.saveError ?? "" })}</span>
             {!state.error && (
               <Button type="button" variant="outline" className="h-11 bg-card md:h-8" onClick={() => void session.save()}>
-                Riprova a salvare
+                {t("editor.retrySave")}
               </Button>
             )}
           </div>
@@ -352,19 +360,19 @@ export function DraftEditor({
       </PerforatedStrip>
 
       <p role="status" aria-live="polite" className="sr-only">
-        {announcement(state, session.remainingMs())}
+        {announcement(state, session.remainingMs(), locale)}
       </p>
       <SessionGuard state={state} fallbackHref={fallbackHref} />
       <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Scartare la bozza?</AlertDialogTitle>
-            <AlertDialogDescription>Il testo e i file che hai allegato andranno persi. L&apos;email ricevuta resta.</AlertDialogDescription>
+            <AlertDialogTitle>{t("editor.discardTitle")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("editor.discardDescription")}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel className="h-11 md:h-8">Tieni la bozza</AlertDialogCancel>
+            <AlertDialogCancel className="h-11 md:h-8">{t("editor.keepDraft")}</AlertDialogCancel>
             <AlertDialogAction variant="destructive" className="h-11 md:h-8" onClick={() => void session.discard()}>
-              Scarta la bozza
+              {t("editor.discardConfirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

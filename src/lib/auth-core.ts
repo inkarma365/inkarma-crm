@@ -24,6 +24,7 @@ export function createAuth(db: Db, extraPlugins: BetterAuthPlugin[] = []) {
       additionalFields: {
         notifyPush: { type: "boolean", defaultValue: true, input: true },
         notifyEmail: { type: "boolean", defaultValue: true, input: true },
+        locale: { type: "string", defaultValue: "it", input: false },
         icalToken: { type: "string", required: false, input: false },
       },
     },

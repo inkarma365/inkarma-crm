@@ -5,6 +5,9 @@ import type { ActionState } from "@/components/mail/settings/logic";
 import { getDb, type Db } from "@/db/client";
 import type { SkillMode } from "@/domain/mail/types";
 import { skillSchema, type SkillInput } from "@/domain/mail/validation";
+import messages from "@/i18n/messages/mailset-skill-library";
+import { renderRef } from "@/i18n/ref";
+import { getLocale, getT } from "@/i18n/server";
 import { requireAdmin } from "@/lib/session";
 import { z } from "@/lib/zod-it";
 import { assertModelAvailable } from "@/server/ai/models";
@@ -15,7 +18,7 @@ import {
   type SkillImportPreview,
 } from "@/server/ai/skill-import";
 import { createSkill, deleteSkill, listSkills, setSkillAccounts, setSkillEnabled, updateSkill } from "@/server/ai/skills";
-import { UserError, userMessage } from "@/server/errors";
+import { UserError, userError, userMessage } from "@/server/errors";
 import { listAccounts } from "@/server/mail/accounts";
 import type { MailUser } from "@/server/mail/access";
 import { getSettings } from "@/server/settings";
@@ -30,16 +33,16 @@ async function attempt<T extends object = object>(context: string, fn: (admin: M
     revalidatePath("/posta", "layout");
     return { ok: true, ...data };
   } catch (e) {
-    return { ok: false, error: userMessage(e, context) };
+    return { ok: false, error: userMessage(e, context, await getLocale()) };
   }
 }
 
 export async function previewSkillAction(form: FormData): Promise<ActionState<{ preview: SkillImportPreview; replaces: number | null }>> {
   return attempt("skill:preview", async (admin, db) => {
     const file = form.get("file");
-    if (!(file instanceof File) || file.size === 0) throw new UserError("Scegli un file SKILL.md o .zip");
-    if (file.size > SKILL_ZIP_MAX_BYTES) throw new UserError("Il file supera 2 MB");
-    const preview = previewSkillImport(new Uint8Array(await file.arrayBuffer()));
+    if (!(file instanceof File) || file.size === 0) throw userError(messages, "errors.noFile");
+    if (file.size > SKILL_ZIP_MAX_BYTES) throw userError(messages, "errors.tooLarge");
+    const preview = previewSkillImport(new Uint8Array(await file.arrayBuffer()), await getLocale());
     const existing = listSkills(db, admin).find((s) => s.name === preview.name);
     return { preview, replaces: existing?.version ?? null };
   });
@@ -59,8 +62,11 @@ async function assertToolModels(db: Db, admin: MailUser, chosen: { accountId: st
     try {
       await assertModelAvailable(account.draftModel ?? fallback, { needTools: true });
     } catch (e) {
-      if (e instanceof UserError) throw new UserError(`Casella «${account.name}»: ${e.message}`);
-      throw e;
+      if (!(e instanceof UserError)) throw e;
+      // the sentence is built here, in the viewer's language: a ref cannot hold another ref
+      const t = await getT(messages);
+      const error = e.ref ? renderRef(e.ref, await getLocale()) : e.message;
+      throw new UserError(t("errors.mailbox", { name: account.name, error }));
     }
   }
 }

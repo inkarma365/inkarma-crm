@@ -6,9 +6,12 @@ import { testConnectionAction } from "@/app/(app)/posta/impostazioni/caselle/act
 import type { ConnectionInput, ConnectionTest } from "@/app/(app)/posta/impostazioni/caselle/test-connection";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { MAIL_SECURITIES, MAIL_SECURITY_LABELS, type MailSecurity } from "@/domain/mail/types";
+import { MAIL_SECURITIES, type MailSecurity } from "@/domain/mail/types";
 import { CONTROL, FormField, NativeSelect } from "./fields";
 import { portFor } from "./logic";
+import accounts from "@/i18n/messages/mailset-accounts";
+import labels from "@/i18n/messages/labels";
+import { useT } from "@/i18n/client";
 
 /** Ports are typed as text and converted when sent. */
 export type ServerDraft = {
@@ -44,6 +47,8 @@ function ServerGroup({
   value: ServerDraft;
   onChange: (patch: Partial<ServerDraft>) => void;
 }) {
+  const t = useT(accounts);
+  const tl = useT(labels);
   const host = `${protocol}Host` as const;
   const port = `${protocol}Port` as const;
   const security = `${protocol}Security` as const;
@@ -51,15 +56,15 @@ function ServerGroup({
   return (
     <fieldset className="grid min-w-0 gap-3 sm:grid-cols-[minmax(0,1fr)_6rem_9rem]">
       <legend className="mb-2 text-sm font-semibold">{legend}</legend>
-      <FormField label={`Server ${name}`}>
+      <FormField label={t("server.serverLabel", { name })}>
         {(id) => (
           <Input id={id} className={CONTROL} value={value[host]} placeholder={`${protocol}.example.com`} autoCapitalize="off" spellCheck={false} onChange={(e) => onChange({ [host]: e.target.value })} />
         )}
       </FormField>
-      <FormField label={`Porta ${name}`}>
+      <FormField label={t("server.portLabel", { name })}>
         {(id) => <Input id={id} className={CONTROL} type="number" inputMode="numeric" min={1} max={65535} value={value[port]} onChange={(e) => onChange({ [port]: e.target.value })} />}
       </FormField>
-      <FormField label={`Sicurezza ${name}`}>
+      <FormField label={t("server.securityLabel", { name })}>
         {(id) => (
           <NativeSelect
             id={id}
@@ -71,7 +76,7 @@ function ServerGroup({
           >
             {MAIL_SECURITIES.map((s) => (
               <option key={s} value={s}>
-                {MAIL_SECURITY_LABELS[s]}
+                {tl(`mail.security.${s}`)}
               </option>
             ))}
           </NativeSelect>
@@ -91,12 +96,13 @@ export function ServerFields({
   onChange: (patch: Partial<ServerDraft>) => void;
   children?: ReactNode;
 }) {
+  const t = useT(accounts);
   return (
     <div className="space-y-5">
-      <ServerGroup protocol="imap" legend="Posta in arrivo (IMAP)" value={value} onChange={onChange} />
-      <ServerGroup protocol="smtp" legend="Posta in uscita (SMTP)" value={value} onChange={onChange} />
+      <ServerGroup protocol="imap" legend={t("server.imapLegend")} value={value} onChange={onChange} />
+      <ServerGroup protocol="smtp" legend={t("server.smtpLegend")} value={value} onChange={onChange} />
       <div className="grid gap-3 sm:grid-cols-2">
-        <FormField label="Nome utente" hint="Di solito è l'indirizzo email intero.">
+        <FormField label={t("server.username")} hint={t("server.usernameHint")}>
           {(id, d) => (
             <Input id={id} aria-describedby={d} className={CONTROL} value={value.username} autoComplete="off" autoCapitalize="off" spellCheck={false} onChange={(e) => onChange({ username: e.target.value })} />
           )}
@@ -121,6 +127,7 @@ function Outcome({ name, check }: { name: string; check: ConnectionTest["imap"] 
 
 /** «Prova connessione»: IMAP and SMTP separately, each saying what is wrong. Stores nothing. */
 export function ConnectionTester({ input }: { input: () => ConnectionInput }) {
+  const t = useT(accounts);
   const [pending, start] = useTransition();
   const [result, setResult] = useState<{ test?: ConnectionTest; error?: string }>({});
   return (
@@ -133,16 +140,16 @@ export function ConnectionTester({ input }: { input: () => ConnectionInput }) {
         onClick={() =>
           start(async () => {
             setResult({});
-            const r = await testConnectionAction(input()).catch(() => ({ ok: false as const, error: "Prova non riuscita. Riprova." }));
+            const r = await testConnectionAction(input()).catch(() => ({ ok: false as const, error: t("server.testFailed") }));
             setResult(r.ok ? { test: r.test } : { error: r.error });
           })
         }
       >
         {pending && <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />}
-        Prova connessione
+        {t("server.test")}
       </Button>
       <div aria-live="polite">
-        {pending && <p className="text-sm text-muted-foreground">Provo i due server…</p>}
+        {pending && <p className="text-sm text-muted-foreground">{t("server.testing")}</p>}
         {result.error && <p className="text-sm text-destructive">{result.error}</p>}
         {result.test && (
           <ul className="space-y-1">

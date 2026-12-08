@@ -6,21 +6,13 @@ import { useHydrated } from "@/hooks/use-hydrated";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { dayLabel, monthWeeks } from "@/domain/calendar";
 import { addDaysKey, monthStartKey } from "@/domain/rome-time";
+import { useLocale, useT } from "@/i18n/client";
+import calendarGrid from "@/i18n/messages/calendar-grid";
 import { cn } from "@/lib/utils";
 import type { CalendarEvent } from "@/server/events";
 import { AgendaDay } from "./agenda-view";
 import { EventChip } from "./event-item";
 import { EVENT_DOT, toneOf } from "./event-style";
-
-const WEEKDAYS = [
-  ["L", "lun", "lunedì"],
-  ["M", "mar", "martedì"],
-  ["M", "mer", "mercoledì"],
-  ["G", "gio", "giovedì"],
-  ["V", "ven", "venerdì"],
-  ["S", "sab", "sabato"],
-  ["D", "dom", "domenica"],
-] as const;
 
 const MAX_CHIPS = 3;
 
@@ -48,6 +40,8 @@ export function MonthView({
 }) {
   // phone vs desktop behaviour is known only on the client: until then the day buttons are inert
   // and neutral (no "nuovo appuntamento" label, no selection), so SSR never promises the wrong one
+  const t = useT(calendarGrid);
+  const locale = useLocale();
   const hydrated = useHydrated();
   const phone = useIsMobile();
   const mode = !hydrated ? null : phone ? "mobile" : "desktop";
@@ -62,6 +56,12 @@ export function MonthView({
   const gridRef = useRef<HTMLDivElement>(null);
   const first = weeks[0][0];
   const last = weeks.at(-1)![6];
+  // weekday names come from date-fns (locale-aware), taken from the first week of the grid (Monday first)
+  const weekdays = weeks[0].map((k) => ({
+    letter: dayLabel(k, "EEEEE", locale),
+    short: dayLabel(k, "EEE", locale),
+    full: dayLabel(k, "EEEE", locale),
+  }));
 
   useEffect(() => {
     if (!moved) return;
@@ -100,7 +100,7 @@ export function MonthView({
         className="overflow-hidden rounded-xl border bg-card"
       >
         <div role="row" className="grid grid-cols-7 border-b bg-muted/40">
-          {WEEKDAYS.map(([letter, short, full]) => (
+          {weekdays.map(({ letter, short, full }) => (
             <div key={full} role="columnheader" className="py-2 text-center text-xs font-medium text-muted-foreground">
               <span aria-hidden className="md:hidden">
                 {letter}
@@ -119,8 +119,8 @@ export function MonthView({
               const isToday = k === today;
               const isSel = isMobile && k === selected;
               const out = !inMonth(k);
-              const label = `${dayLabel(k)}${isToday ? ", oggi" : ""}`;
-              const count = events.length ? `, ${events.length} ${events.length === 1 ? "appuntamento" : "appuntamenti"}` : "";
+              const dayText = dayLabel(k, "EEEE d MMMM", locale);
+              const label = isToday ? t("day.today", { day: dayText }) : dayText;
               return (
                 <div
                   key={k}
@@ -137,7 +137,13 @@ export function MonthView({
                     data-day={k}
                     tabIndex={k === focusKey ? 0 : -1}
                     aria-current={isToday ? "date" : undefined}
-                    aria-label={mode === "desktop" ? `${label}: nuovo appuntamento` : `${label}${count}`}
+                    aria-label={
+                      mode === "desktop"
+                        ? t("day.new", { label })
+                        : events.length > 0
+                          ? t.plural("day.count", events.length, { label })
+                          : label
+                    }
                     aria-disabled={mode ? undefined : true}
                     onClick={() => activate(k)}
                     className={cn(
@@ -178,9 +184,9 @@ export function MonthView({
                             href={moreHref(k)}
                             scroll={false}
                             className="block rounded-sm px-1.5 text-xs leading-5 font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
-                            aria-label={`Tutti gli appuntamenti di ${dayLabel(k, "EEEE d MMMM")}`}
+                            aria-label={t("day.allOf", { day: dayLabel(k, "EEEE d MMMM", locale) })}
                           >
-                            +{events.length - MAX_CHIPS} {events.length - MAX_CHIPS === 1 ? "altro" : "altri"}
+                            {t.plural("chips.more", events.length - MAX_CHIPS)}
                           </Link>
                         </li>
                       )}

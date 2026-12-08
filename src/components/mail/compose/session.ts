@@ -7,11 +7,15 @@
  */
 import type { DraftKind, DraftStatus, DraftTone } from "@/domain/mail/types";
 import type { DraftGenerateInput, DraftUpdateInput } from "@/domain/mail/validation";
-import { GENERATION_FAILED, type DraftEvent, type GenerateOptions } from "./stream";
+import type { Locale } from "@/i18n/locales";
+import mailCompose from "@/i18n/messages/mail-compose";
+import { tFor } from "@/i18n/translate";
+import { type DraftEvent, type GenerateOptions } from "./stream";
 import type { DraftReply, DraftView, Failure, Fields } from "./types";
 
 export const AUTOSAVE_MS = 3000;
-export const OFFLINE = "Connessione persa: controlla la rete e riprova";
+/** The Italian text; the session says it in its own language (`options.locale`). */
+export const OFFLINE = tFor(mailCompose, "it")("errors.offline");
 
 type AttachmentReply = { ok: true; attachments: DraftView["attachments"]; version: number } | Failure;
 
@@ -22,8 +26,8 @@ export type DraftApi = {
   cancel(id: string): Promise<DraftReply>;
   retry(id: string): Promise<DraftReply>;
   discard(id: string): Promise<{ ok: true } | Failure>;
-  upload(id: string, file: File): Promise<AttachmentReply>;
-  removeAttachment(id: string, attachmentId: string): Promise<AttachmentReply>;
+  upload(id: string, file: File, locale?: Locale): Promise<AttachmentReply>;
+  removeAttachment(id: string, attachmentId: string, locale?: Locale): Promise<AttachmentReply>;
   generate(input: DraftGenerateInput, options: GenerateOptions): Promise<void>;
 };
 
@@ -115,6 +119,8 @@ export type SessionOptions = {
   now?: number;
   target?: GenerationTarget;
   onEvent?: (event: SessionEvent, draft: DraftView | null) => void;
+  /** The language of the messages the session writes (default Italian). */
+  locale?: Locale;
 };
 
 export class DraftSession {
@@ -130,6 +136,10 @@ export class DraftSession {
   private invalid = new Map<string, string>();
   /** An upload failed since the last approval attempt: the person must look before approving. */
   private uploadFailed = false;
+
+  private get t() {
+    return tFor(mailCompose, this.options.locale ?? "it");
+  }
 
   constructor(private options: SessionOptions) {
     this.state = {
@@ -204,7 +214,7 @@ export class DraftSession {
     try {
       return await request();
     } catch {
-      return { ok: false, error: OFFLINE };
+      return { ok: false, error: this.t("errors.offline") };
     }
   }
 
@@ -357,7 +367,7 @@ export class DraftSession {
     await Promise.all(
       files.map((file) =>
         this.enqueue(async () => {
-          if (!(await this.changeAttachments((id) => this.options.api.upload(id, file)))) this.uploadFailed = true;
+          if (!(await this.changeAttachments((id) => this.options.api.upload(id, file, this.options.locale)))) this.uploadFailed = true;
           this.set({ uploading: this.state.uploading - 1 });
         }),
       ),
@@ -367,7 +377,7 @@ export class DraftSession {
   removeAttachment = (attachmentId: string): Promise<boolean> => {
     if (!this.writable()) return Promise.resolve(false);
     this.set({ error: null });
-    return this.enqueue(() => this.changeAttachments((id) => this.options.api.removeAttachment(id, attachmentId)));
+    return this.enqueue(() => this.changeAttachments((id) => this.options.api.removeAttachment(id, attachmentId, this.options.locale)));
   };
 
   // ── Approval and send ──────────────────────────────────────────────────────────────────────
@@ -377,12 +387,12 @@ export class DraftSession {
     if (!this.writable() || this.state.conflict) return Promise.resolve(false);
     // the button is disabled meanwhile; Ctrl+Enter must not approve a letter missing an attachment
     if (this.state.uploading > 0) {
-      this.set({ error: "Aspetta che gli allegati siano caricati, poi approva." });
+      this.set({ error: this.t("errors.waitAttachments") });
       return Promise.resolve(false);
     }
     const wrong = this.invalid.values().next().value;
     if (wrong) {
-      this.set({ error: `Indirizzo non valido: ${wrong}` });
+      this.set({ error: this.t("errors.invalidAddress", { address: wrong }) });
       return Promise.resolve(false);
     }
     this.clearTimers();
@@ -391,12 +401,14 @@ export class DraftSession {
       try {
         if (this.uploadFailed) {
           this.uploadFailed = false;
-          this.set({ error: "Un allegato non è stato caricato: controlla gli allegati e approva di nuovo." });
+          this.set({ error: this.t("errors.attachmentFailed") });
           return false;
         }
         if (!(await this.doSave())) {
           this.set({
-            error: `Non ho approvato: le modifiche non sono salvate.${this.state.saveError ? ` ${this.state.saveError}` : ""}`,
+            error: this.state.saveError
+              ? this.t("errors.notApprovedDetail", { detail: this.state.saveError })
+              : this.t("errors.notApproved"),
           });
           return false;
         }
@@ -520,7 +532,7 @@ export class DraftSession {
     return this.enqueue(async () => {
       if (draft && !(await this.doSave())) {
         this.abort = null;
-        this.set({ generation: null, generationError: "Prima salva le modifiche: poi posso riscrivere la bozza" });
+        this.set({ generation: null, generationError: this.t("errors.saveFirst") });
         return false;
       }
       const current = this.state.draft;
@@ -541,10 +553,10 @@ export class DraftSession {
         ...(draft ? { draftId: draft.id } : { messageId: target!.messageId }),
       };
       try {
-        await this.options.api.generate(input, { onEvent, signal });
-        if (!done && !failure && !signal.aborted) failure = "La connessione si è interrotta: riprova";
+        await this.options.api.generate(input, { onEvent, signal, locale: this.options.locale });
+        if (!done && !failure && !signal.aborted) failure = this.t("errors.connectionLost");
       } catch {
-        if (!signal.aborted) failure = GENERATION_FAILED;
+        if (!signal.aborted) failure = this.t("errors.generationFailed");
       }
       this.abort = null;
       const result = done as Extract<DraftEvent, { type: "done" }> | null;

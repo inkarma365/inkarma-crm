@@ -24,7 +24,8 @@ import {
   WHATSAPP_MAX,
 } from "@/domain/settings-validation";
 import { STATUSES } from "@/domain/status";
-import { UserError } from "@/server/errors";
+import { userError } from "@/server/errors";
+import msg from "@/i18n/messages/server-core";
 
 export type { Settings, DeepPartial };
 
@@ -117,7 +118,7 @@ export function updateSettings(db: Db, patch: DeepPartial<Settings>, now: Date =
     if (ids.length) {
       const knownIds = new Set(t.select({ id: user.id }).from(user).all().map(({ id }) => id));
       if (ids.some((id) => !knownIds.has(id))) {
-        throw new UserError("Uno dei destinatari degli avvisi non esiste");
+        throw userError(msg, "settings.alertUserMissing");
       }
     }
     const tickets = parsed.tickets ? prepareTicketsPatch(t, parsed.tickets, now) : undefined;
@@ -146,13 +147,13 @@ function prepareTicketsPatch(t: Db, patch: NonNullable<z.infer<typeof patchSchem
   const out: Json = { ...rest };
   if (rest.accountId) {
     if (!t.select({ id: mailAccount.id }).from(mailAccount).where(eq(mailAccount.id, rest.accountId)).get()) {
-      throw new UserError("La casella di supporto non esiste");
+      throw userError(msg, "settings.accountMissing");
     }
   }
   const users = Object.values(rest.assignment ?? {});
   if (users.length) {
     const known = new Set(t.select({ id: user.id }).from(user).all().map(({ id }) => id));
-    if (users.some((u) => !known.has(u))) throw new UserError("Uno degli assegnatari non esiste");
+    if (users.some((u) => !known.has(u))) throw userError(msg, "settings.assigneeMissing");
   }
   const accountId = rest.accountId === undefined ? current.accountId : rest.accountId;
   const emailIntake = rest.emailIntake ?? current.emailIntake;

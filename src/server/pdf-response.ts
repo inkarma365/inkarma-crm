@@ -1,4 +1,7 @@
-import { UserError } from "@/server/errors";
+import apiMessages from "@/i18n/messages/server-api";
+import { tFor } from "@/i18n/translate";
+import { UserError, userMessage } from "@/server/errors";
+import { requestLocale } from "@/server/files/http";
 
 const noStore = { "Cache-Control": "no-store" };
 
@@ -22,8 +25,8 @@ export async function renderPdf(render: () => Promise<Buffer>, filename: string,
   try {
     return pdfResponse(await render(), filename);
   } catch (e) {
-    if (e instanceof UserError) return jsonError(422, e.message);
+    if (e instanceof UserError) return jsonError(422, userMessage(e, context, await requestLocale()));
     console.error(`[${context}]`, e);
-    return jsonError(500, "Generazione del PDF non riuscita");
+    return jsonError(500, tFor(apiMessages, await requestLocale())("pdfFailed"));
   }
 }

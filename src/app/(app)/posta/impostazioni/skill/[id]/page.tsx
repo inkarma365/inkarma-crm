@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { SkillEditor } from "@/components/mail/settings/skill-editor";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db/client";
+import { getT } from "@/i18n/server";
+import messages from "@/i18n/messages/mailset-navigation";
 import { requireAdmin } from "@/lib/session";
 import { listSkills } from "@/server/ai/skills";
 import { listAccounts } from "@/server/mail/accounts";
@@ -11,6 +13,7 @@ import { listAccounts } from "@/server/mail/accounts";
 /** `nuova` opens an empty editor (a skill id is a UUID, never «nuova»). */
 export default async function SkillDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const admin = await requireAdmin();
+  const t = await getT(messages);
   const { id } = await params;
   const db = getDb();
   const skill = id === "nuova" ? null : listSkills(db, admin).find((s) => s.id === id);
@@ -22,7 +25,7 @@ export default async function SkillDetailPage({ params }: { params: Promise<{ id
       <Button asChild variant="ghost" className="h-11 -ml-2 md:h-8">
         <Link href="/posta/impostazioni/skill">
           <ChevronLeft aria-hidden />
-          Tutte le skill
+          {t("allSkills")}
         </Link>
       </Button>
       <SkillEditor

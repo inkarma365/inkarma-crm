@@ -12,7 +12,10 @@ import { categoryColorClass } from "@/domain/categories";
 import type { CategoryRow } from "@/server/categories";
 import type { DomainOption, LinkableJob } from "@/domain/intake";
 import { STATUS_LABELS, type Status } from "@/domain/status";
-import { formatDate } from "@/lib/format";
+import { useFormat, useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import customersPickers from "@/i18n/messages/customers-pickers";
+import labels from "@/i18n/messages/labels";
 import { cn } from "@/lib/utils";
 
 /**
@@ -32,6 +35,7 @@ export function CategoryServicePicker({
   onChange: (categoryIds: string[], serviceIds: string[]) => void;
   error?: string;
 }) {
+  const t = useT(customersPickers);
   const toggleCategory = (c: CategoryRow) => {
     if (categoryIds.includes(c.id)) {
       const own = new Set(c.services.map((s) => s.id));
@@ -46,7 +50,7 @@ export function CategoryServicePicker({
   const chip = "inline-flex h-11 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors hover:bg-muted md:h-9";
   return (
     <Field data-invalid={!!error || undefined}>
-      <FieldLabel id="project-category-label">Categorie *</FieldLabel>
+      <FieldLabel id="project-category-label">{t("project.categories")}</FieldLabel>
       <div role="group" aria-labelledby="project-category-label" className="flex flex-wrap gap-2">
         {catalog.map((c) => {
           const on = categoryIds.includes(c.id);
@@ -57,23 +61,23 @@ export function CategoryServicePicker({
             <button key={c.id} type="button" aria-pressed={on} onClick={() => toggleCategory(c)} className={cn(chip, on ? cls.selected : "text-muted-foreground")}>
               <span className={cn("size-2 rounded-full", cls.dot)} aria-hidden />
               {c.label}
-              {c.archived && <span className="text-xs font-normal text-muted-foreground">(archiviata)</span>}
+              {c.archived && <span className="text-xs font-normal text-muted-foreground">{t("project.categoryArchived")}</span>}
             </button>
           );
         })}
       </div>
-      <FieldDescription>Scegline una o più. I servizi sono facoltativi.</FieldDescription>
+      <FieldDescription>{t("project.categoriesHint")}</FieldDescription>
       <FieldError>{error}</FieldError>
       {catalog
         .filter((c) => categoryIds.includes(c.id) && c.services.some((s) => !s.archived || serviceIds.includes(s.id)))
         .map((c) => (
-          <div key={c.id} role="group" aria-label={`Servizi · ${c.label}`} className="mt-2">
-            <p className="mb-1.5 text-xs font-medium text-muted-foreground">Servizi · {c.label}</p>
+          <div key={c.id} role="group" aria-label={t("project.servicesOf", { label: c.label })} className="mt-2">
+            <p className="mb-1.5 text-xs font-medium text-muted-foreground">{t("project.servicesOf", { label: c.label })}</p>
             <div className="flex flex-wrap gap-2">
               {c.services.filter((s) => !s.archived || serviceIds.includes(s.id)).map((s) => (
                 <button key={s.id} type="button" aria-pressed={serviceIds.includes(s.id)} onClick={() => toggleService(s.id)} className={cn(chip, serviceIds.includes(s.id) ? categoryColorClass(c.color).selected : "text-muted-foreground")}>
                   {s.label}
-                  {s.archived && <span className="text-xs font-normal text-muted-foreground">(archiviato)</span>}
+                  {s.archived && <span className="text-xs font-normal text-muted-foreground">{t("project.serviceArchived")}</span>}
                 </button>
               ))}
             </div>
@@ -97,6 +101,7 @@ export function DomainSelect({
   onChange: (v: DomainOption | null) => void;
   error?: string;
 }) {
+  const t = useT(customersPickers);
   const [domains, setDomains] = useState<{ for: string; items: DomainOption[] }>({ for: "", items: [] });
 
   useEffect(() => {
@@ -114,7 +119,7 @@ export function DomainSelect({
   if (!customerId || items.length === 0) return null;
   return (
     <Field data-invalid={!!error || undefined}>
-      <FieldLabel htmlFor="domain">Dominio</FieldLabel>
+      <FieldLabel htmlFor="domain">{t("project.domain")}</FieldLabel>
       <Select
         value={value?.id ?? NO_DOMAIN}
         onValueChange={(v) => onChange(v === NO_DOMAIN ? null : (items.find((d) => d.id === v) ?? null))}
@@ -123,7 +128,7 @@ export function DomainSelect({
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={NO_DOMAIN}>Nessun dominio</SelectItem>
+          <SelectItem value={NO_DOMAIN}>{t("project.noDomain")}</SelectItem>
           {items.map((d) => (
             <SelectItem key={d.id} value={d.id}>
               {d.name}
@@ -131,7 +136,7 @@ export function DomainSelect({
           ))}
         </SelectContent>
       </Select>
-      <FieldDescription>Facoltativo: il sito o il dominio del cliente a cui si riferisce il progetto.</FieldDescription>
+      <FieldDescription>{t("project.domainHint")}</FieldDescription>
       <FieldError>{error}</FieldError>
     </Field>
   );
@@ -149,6 +154,10 @@ export function LinkedJobPicker({
   onChange: (v: { id: string; code: string } | null) => void;
   error?: string;
 }) {
+  const t = useT(customersPickers);
+  const tc = useT(common);
+  const tl = useT(labels);
+  const fmt = useFormat();
   const [open, setOpen] = useState(false);
   const [jobs, setJobs] = useState<{ for: string; items: LinkableJob[] }>({ for: "", items: [] });
 
@@ -167,7 +176,7 @@ export function LinkedJobPicker({
   const loading = !!customerId && jobs.for !== customerId;
   return (
     <Field data-invalid={!!error || undefined}>
-      <FieldLabel htmlFor="linked-job">Progetto collegato</FieldLabel>
+      <FieldLabel htmlFor="linked-job">{t("project.linkedJob")}</FieldLabel>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
@@ -181,27 +190,27 @@ export function LinkedJobPicker({
           >
             <span className={cn("flex items-center gap-2 truncate", !value && "text-muted-foreground")}>
               <Link2 aria-hidden />
-              {value ? <span className="font-mono text-foreground">{value.code}</span> : "Nessun collegamento"}
+              {value ? <span className="font-mono text-foreground">{value.code}</span> : t("project.noLink")}
             </span>
             <ChevronsUpDown className="opacity-50" aria-hidden />
           </Button>
         </PopoverTrigger>
         <PopoverContent className="w-(--radix-popover-trigger-width) min-w-72 p-0" align="start">
           <Command>
-            <CommandInput placeholder="Cerca codice o titolo…" />
+            <CommandInput placeholder={t("project.searchJob")} />
             <CommandList>
-              <CommandEmpty>{loading ? "Caricamento…" : "Nessun altro progetto per questo cliente."}</CommandEmpty>
+              <CommandEmpty>{loading ? tc("loading") : t("project.noOtherJobs")}</CommandEmpty>
               <CommandGroup>
                 {value && (
                   <CommandItem
-                    value="nessun collegamento"
+                    value={t("project.noLink")}
                     onSelect={() => {
                       onChange(null);
                       setOpen(false);
                     }}
                     className="min-h-11 md:min-h-8"
                   >
-                    Nessun collegamento
+                    {t("project.noLink")}
                   </CommandItem>
                 )}
                 {items.map((j) => (
@@ -220,7 +229,7 @@ export function LinkedJobPicker({
                         <span className="font-mono">{j.code}</span> — {j.title}
                       </p>
                       <p className="truncate text-xs text-muted-foreground">
-                        {[formatDate(j.createdAt), STATUS_LABELS[j.status as Status] ?? j.status].filter(Boolean).join(" · ")}
+                        {[fmt.date(j.createdAt), j.status in STATUS_LABELS ? tl(`status.${j.status as Status}`) : j.status].filter(Boolean).join(" · ")}
                       </p>
                     </div>
                     {value?.id === j.id && <Check className="ml-auto" aria-hidden />}
@@ -232,9 +241,9 @@ export function LinkedJobPicker({
         </PopoverContent>
       </Popover>
       {!customerId ? (
-        <FieldDescription>Seleziona prima il cliente per vedere i suoi progetti.</FieldDescription>
+        <FieldDescription>{t("project.selectCustomerFirst")}</FieldDescription>
       ) : (
-        <FieldDescription>Facoltativo: ad esempio una manutenzione che segue un sito già realizzato.</FieldDescription>
+        <FieldDescription>{t("project.linkHint")}</FieldDescription>
       )}
       <FieldError>{error}</FieldError>
     </Field>

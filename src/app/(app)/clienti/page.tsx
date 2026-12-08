@@ -7,20 +7,27 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getDb } from "@/db/client";
-import { formatDate } from "@/lib/format";
+import { getFormat, getT } from "@/i18n/server";
+import type { Translator } from "@/i18n/translate";
+import customersPages from "@/i18n/messages/customers-pages";
 import { requireUser } from "@/lib/session";
 import { listCustomers, type CustomerListRow } from "@/server/customers";
 
-export const metadata: Metadata = { title: "Clienti · inKarma CRM" };
+type PagesT = Translator<typeof customersPages.it>;
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT(customersPages);
+  return { title: t("list.metaTitle") };
+}
 
 const title = (c: CustomerListRow) => (c.kind === "azienda" && c.companyName ? c.companyName : c.name);
 
-function Jobs({ c }: { c: CustomerListRow }) {
-  if (c.jobCount === 0) return <span className="text-muted-foreground">Nessun progetto</span>;
+function Jobs({ c, t }: { c: CustomerListRow; t: PagesT }) {
+  if (c.jobCount === 0) return <span className="text-muted-foreground">{t("list.noJobs")}</span>;
   return (
     <span>
-      {c.jobCount} {c.jobCount === 1 ? "progetto" : "progetti"}
-      {c.openJobs > 0 && <span className="text-muted-foreground"> · {c.openJobs} {c.openJobs === 1 ? "aperto" : "aperti"}</span>}
+      {t.plural("list.jobs", c.jobCount)}
+      {c.openJobs > 0 && <span className="text-muted-foreground">{t.plural("list.open", c.openJobs)}</span>}
     </span>
   );
 }
@@ -28,34 +35,36 @@ function Jobs({ c }: { c: CustomerListRow }) {
 /** Customers: searchable list (GET `?q=`, works without JS). */
 export default async function ClientiPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireUser();
+  const t = await getT(customersPages);
+  const fmt = await getFormat();
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.slice(0, 100) : "";
   const rows = listCustomers(getDb(), q);
 
   return (
     <>
-      <PageHeader title="Clienti" actions={<NewCustomerDialog />} />
+      <PageHeader title={t("list.title")} actions={<NewCustomerDialog />} />
       <form role="search" action="/clienti" className="mb-4 flex max-w-xl gap-2">
         <Input
           name="q"
           type="search"
           defaultValue={q}
-          aria-label="Cerca clienti"
-          placeholder="Nome, email o telefono"
+          aria-label={t("list.searchLabel")}
+          placeholder={t("list.searchPlaceholder")}
           className="h-11 md:h-9"
           autoComplete="off"
           enterKeyHint="search"
         />
         <Button type="submit" variant="outline" className="h-11 md:h-9">
           <Search aria-hidden />
-          Cerca
+          {t("list.search")}
         </Button>
       </form>
       {q && (
         <p className="mb-3 text-sm text-muted-foreground">
-          {rows.length === 0 ? "Nessun cliente" : `${rows.length} ${rows.length === 1 ? "cliente" : "clienti"}`} per «{q}» ·{" "}
+          {rows.length === 0 ? t("list.noneFor", { query: q }) : t.plural("list.foundFor", rows.length, { query: q })} ·{" "}
           <Link href="/clienti" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline md:min-h-0">
-            mostra tutti
+            {t("list.showAll")}
           </Link>
         </p>
       )}
@@ -65,8 +74,8 @@ export default async function ClientiPage({ searchParams }: { searchParams: Prom
             <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
               <Users className="size-6" aria-hidden />
             </span>
-            <p className="font-medium">Nessun cliente ancora</p>
-            <p className="max-w-xs text-sm text-muted-foreground">Crea il primo con «Nuovo cliente», oppure dal nuovo progetto.</p>
+            <p className="font-medium">{t("list.emptyTitle")}</p>
+            <p className="max-w-xs text-sm text-muted-foreground">{t("list.emptyHint")}</p>
           </div>
         )
       ) : (
@@ -80,7 +89,7 @@ export default async function ClientiPage({ searchParams }: { searchParams: Prom
                     {[c.kind === "azienda" && c.companyName ? c.name : null, c.phone, c.email].filter(Boolean).join(" · ")}
                   </span>
                   <span className="block text-xs">
-                    <Jobs c={c} />
+                    <Jobs c={c} t={t} />
                   </span>
                 </Link>
               </li>
@@ -90,11 +99,11 @@ export default async function ClientiPage({ searchParams }: { searchParams: Prom
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead>Cliente</TableHead>
-                  <TableHead>Telefono</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Progetti</TableHead>
-                  <TableHead className="text-right">Ultima</TableHead>
+                  <TableHead>{t("list.columns.client")}</TableHead>
+                  <TableHead>{t("list.columns.phone")}</TableHead>
+                  <TableHead>{t("list.columns.email")}</TableHead>
+                  <TableHead>{t("list.columns.jobs")}</TableHead>
+                  <TableHead className="text-right">{t("list.columns.last")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -109,10 +118,10 @@ export default async function ClientiPage({ searchParams }: { searchParams: Prom
                     <TableCell className="whitespace-nowrap">{c.phone ?? "—"}</TableCell>
                     <TableCell className="max-w-56 truncate">{c.email ?? "—"}</TableCell>
                     <TableCell>
-                      <Jobs c={c} />
+                      <Jobs c={c} t={t} />
                     </TableCell>
                     <TableCell className="text-right text-muted-foreground tabular-nums">
-                      {c.lastJobAt ? formatDate(c.lastJobAt) : "—"}
+                      {c.lastJobAt ? fmt.date(c.lastJobAt) : "—"}
                     </TableCell>
                   </TableRow>
                 ))}

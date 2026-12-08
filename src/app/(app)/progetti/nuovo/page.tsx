@@ -6,8 +6,13 @@ import { IntakeForm, type IntakePrefill } from "@/components/intake/intake-form"
 import { requireUser } from "@/lib/session";
 import { listCategories, loadJobCatalog } from "@/server/categories";
 import { toCustomerOption } from "@/server/intake";
+import { getT } from "@/i18n/server";
+import jobsEdit from "@/i18n/messages/jobs-edit";
 
-export const metadata: Metadata = { title: "Nuovo progetto · inKarma CRM" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT(jobsEdit);
+  return { title: t("new.meta") };
+}
 
 /** `/progetti/nuovo?da=<jobId>`: customer, linked project and categories of that project pre-filled ("Crea progetto collegato"). */
 function loadPrefill(da: string, activeCategoryIds: ReadonlySet<string>): IntakePrefill | undefined {
@@ -28,13 +33,14 @@ function loadPrefill(da: string, activeCategoryIds: ReadonlySet<string>): Intake
 
 export default async function NuovaPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireUser();
+  const t = await getT(jobsEdit);
   const { da } = await searchParams;
-  const catalog = listCategories(getDb());
+  const catalog = listCategories(getDb(), { locale: user.locale });
   const prefill = typeof da === "string" ? loadPrefill(da, new Set(catalog.map((c) => c.id))) : undefined;
   return (
     <>
       <div className="mx-auto mb-5 max-w-3xl md:mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight">Nuovo progetto</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{t("new.title")}</h1>
       </div>
       <IntakeForm catalog={catalog} userId={user.id} prefill={prefill} />
     </>

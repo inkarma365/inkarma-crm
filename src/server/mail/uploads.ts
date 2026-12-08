@@ -7,14 +7,14 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import type { Db } from "@/db/client";
 import type { DraftAttachment } from "@/domain/mail/types";
-import { UserError } from "@/server/errors";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { userError } from "@/server/errors";
 import { assertAccountAccess, type MailUser } from "./access";
 import {
   assertEditable,
   attachmentsLimitBytes,
   EDITABLE_STATUSES,
   findDraft,
-  STALE_DRAFT,
   transition,
   unapproved,
   type DraftAttachmentView,
@@ -93,10 +93,10 @@ function editableDraft(db: Db, user: MailUser, draftId: string) {
 }
 
 function assertFits(db: Db, current: DraftAttachment[], size: number): void {
-  if (current.length >= MAX_ATTACHMENTS) throw new UserError(`Al massimo ${MAX_ATTACHMENTS} allegati`);
+  if (current.length >= MAX_ATTACHMENTS) throw userError(mailErrors, "uploads.tooMany", { max: MAX_ATTACHMENTS });
   const limit = attachmentsLimitBytes(db);
   if (current.reduce((n, a) => n + a.size, 0) + size > limit) {
-    throw new UserError(`Gli allegati superano il limite di ${limit / (1024 * 1024)} MB in totale`);
+    throw userError(mailErrors, "uploads.totalTooBig", { mb: limit / (1024 * 1024) });
   }
 }
 
@@ -108,7 +108,7 @@ export async function saveUpload(
   opts: { now?: Date } = {},
 ): Promise<DraftAttachmentsState & { attachment: DraftAttachmentView }> {
   const before = editableDraft(db, user, draftId);
-  if (file.data.length === 0) throw new UserError("Il file è vuoto");
+  if (file.data.length === 0) throw userError(mailErrors, "uploads.empty");
   assertFits(db, before.attachments, file.data.length);
 
   const id = randomUUID();
@@ -129,7 +129,7 @@ export async function saveUpload(
     assertFits(db, row.attachments, attachment.size);
     const attachments = [...row.attachments, attachment];
     if (!transition(db, row, EDITABLE_STATUSES, { ...unapproved(row), attachments }, opts.now ?? new Date())) {
-      throw new UserError(STALE_DRAFT);
+      throw userError(mailErrors, "drafts.stale");
     }
     return { attachment: strip([attachment])[0], attachments: strip(attachments), version: row.version + 1 };
   } catch (e) {
@@ -148,10 +148,10 @@ export async function removeDraftAttachment(
 ): Promise<DraftAttachmentsState> {
   const row = editableDraft(db, user, draftId);
   const target = row.attachments.find((a) => a.id === attachmentId);
-  if (!target) throw new UserError("Allegato non trovato");
+  if (!target) throw userError(mailErrors, "attachment.notFound");
   const attachments = row.attachments.filter((a) => a.id !== attachmentId);
   if (!transition(db, row, EDITABLE_STATUSES, { ...unapproved(row), attachments }, opts.now ?? new Date())) {
-    throw new UserError(STALE_DRAFT);
+    throw userError(mailErrors, "drafts.stale");
   }
   if (target.source === "upload") await deleteUploadFile(draftId, attachmentId);
   return { attachments: strip(attachments), version: row.version + 1 };

@@ -5,8 +5,11 @@ import { useEffect, useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { sendReceiptEmailAction } from "@/app/(app)/progetti/[id]/actions";
 import { Button } from "@/components/ui/button";
-import { NO_EMAIL, receiptPath } from "@/domain/documents";
+import { receiptPath } from "@/domain/documents";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import jobsDetail from "@/i18n/messages/jobs-detail";
 
 /**
  * "Scheda progetto": the PDF opens in a new tab and can be emailed to the customer (disabled, with
@@ -14,13 +17,14 @@ import { useHydrated } from "@/hooks/use-hydrated";
  */
 export function DocumentsCard({ jobId, customerEmail }: { jobId: string; customerEmail: string | null }) {
   const hydrated = useHydrated();
+  const t = useT(jobsDetail);
   const [pending, start] = useTransition();
   const reasonId = useId();
 
   function sendEmail() {
     start(async () => {
       const r = await sendReceiptEmailAction(jobId);
-      if (r.ok) toast.success(`Scheda progetto inviata a ${r.email}`);
+      if (r.ok) toast.success(t("documents.sent", { email: r.email }));
       else toast.error(r.error);
     });
   }
@@ -30,7 +34,7 @@ export function DocumentsCard({ jobId, customerEmail }: { jobId: string; custome
       <Button asChild className="h-11 w-full md:h-9">
         <a href={receiptPath(jobId)} target="_blank" rel="noopener">
           <Printer aria-hidden />
-          Stampa scheda progetto
+          {t("documents.print")}
         </a>
       </Button>
       <div className="space-y-1">
@@ -43,11 +47,11 @@ export function DocumentsCard({ jobId, customerEmail }: { jobId: string; custome
           onClick={sendEmail}
         >
           {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Mail aria-hidden />}
-          Invia scheda via email
+          {t("documents.sendEmail")}
         </Button>
         {!customerEmail && (
           <p id={reasonId} className="text-xs text-muted-foreground">
-            {NO_EMAIL}
+            {t("documents.noEmail")}
           </p>
         )}
       </div>
@@ -61,6 +65,8 @@ export function DocumentsCard({ jobId, customerEmail }: { jobId: string; custome
  * (history.replaceState, no refetch), so a reload does not show it again.
  */
 export function PrintPrompt({ jobId, code, open }: { jobId: string; code: string; open: boolean }) {
+  const t = useT(jobsDetail);
+  const tc = useT(common);
   const [visible, setVisible] = useState(open);
 
   useEffect(() => {
@@ -74,26 +80,26 @@ export function PrintPrompt({ jobId, code, open }: { jobId: string; code: string
   if (!visible) return null;
   return (
     <section
-      aria-label="Stampa documenti"
+      aria-label={t("print.aria")}
       // the customer is waiting for the sheet: the "Novità" window comes at the next page
       data-news-wait
       className="mb-6 flex flex-col gap-3 rounded-lg border border-primary/40 bg-primary/5 p-4 sm:flex-row sm:items-center"
     >
       <FileText className="hidden size-6 shrink-0 text-primary sm:block" aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="font-semibold">Progetto {code} creato</p>
-        <p className="text-sm text-muted-foreground">Stampa la scheda progetto da far firmare al cliente.</p>
+        <p className="font-semibold">{t("print.created", { code })}</p>
+        <p className="text-sm text-muted-foreground">{t("print.hint")}</p>
       </div>
       <div className="flex flex-col gap-2 sm:flex-row">
         <Button asChild className="h-11 md:h-9">
           <a href={receiptPath(jobId)} target="_blank" rel="noopener">
             <Printer aria-hidden />
-            Apri scheda progetto
+            {t("print.open")}
           </a>
         </Button>
         <Button type="button" variant="ghost" className="h-11 md:h-9" onClick={() => setVisible(false)}>
           <X aria-hidden />
-          Chiudi
+          {tc("close")}
         </Button>
       </div>
     </section>

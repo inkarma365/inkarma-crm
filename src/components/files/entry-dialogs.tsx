@@ -25,13 +25,16 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { tFor } from "@/i18n/translate";
+import { useLocale, useT } from "@/i18n/client";
+import labels from "@/i18n/messages/labels";
+import filesDialogs from "@/i18n/messages/files-dialogs";
+import filesFormat from "@/i18n/messages/files-format";
 import { fetchListing } from "./drive-client";
 import { draftToValues, newDraft, validateDraft, type ShareDraft } from "./share-draft";
 import { ShareFields } from "./share-fields";
 import { ShareResult } from "./share-result";
 import { breadcrumbs, isInside, parentPath } from "./paths";
-import { formatCount } from "./format";
-import { STORAGE_LABELS } from "@/server/files/types";
 import type { EntryRef, StorageId } from "./types";
 
 const FOOTER_BTN = "h-11 md:h-9";
@@ -70,6 +73,7 @@ type NameFormProps =
   | { mode: "rename"; entry: EntryRef; storage: StorageId; onClose: () => void; onDone: () => void };
 
 function NameForm(props: NameFormProps) {
+  const t = useT(filesDialogs);
   const initial = props.mode === "rename" ? props.entry.name : "";
   const [name, setName] = useState(initial);
   const [error, setError] = useState<string | null>(null);
@@ -90,8 +94,8 @@ function NameForm(props: NameFormProps) {
   function submit(e: React.FormEvent) {
     e.preventDefault();
     const value = name.trim();
-    if (!value) return setError("Scrivi un nome");
-    if (value.includes("/")) return setError("Il nome non può contenere «/»");
+    if (!value) return setError(t("name.required"));
+    if (value.includes("/")) return setError(t("name.slash"));
     if (props.mode === "rename" && value === props.entry.name) return props.onClose();
     setError(null);
     start(async () => {
@@ -104,7 +108,7 @@ function NameForm(props: NameFormProps) {
         ref.current?.focus();
         return;
       }
-      toast.success(props.mode === "folder" ? "Cartella creata" : "Nome cambiato");
+      toast.success(props.mode === "folder" ? t("name.created") : t("name.renamed"));
       props.onClose();
       props.onDone();
     });
@@ -113,11 +117,11 @@ function NameForm(props: NameFormProps) {
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>{props.mode === "folder" ? "Nuova cartella" : props.entry.type === "dir" ? "Rinomina cartella" : "Rinomina file"}</DialogTitle>
-        <DialogDescription>{props.mode === "folder" ? "Si crea nella cartella che stai guardando." : "Il contenuto non cambia: cambia solo il nome."}</DialogDescription>
+        <DialogTitle>{props.mode === "folder" ? t("name.folderTitle") : props.entry.type === "dir" ? t("name.renameFolderTitle") : t("name.renameFileTitle")}</DialogTitle>
+        <DialogDescription>{props.mode === "folder" ? t("name.folderDesc") : t("name.renameDesc")}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-2">
-        <Label htmlFor={`${uid}-name`}>Nome</Label>
+        <Label htmlFor={`${uid}-name`}>{t("name.label")}</Label>
         <Input
           ref={ref}
           id={`${uid}-name`}
@@ -139,12 +143,12 @@ function NameForm(props: NameFormProps) {
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className={FOOTER_BTN} disabled={pending}>
-            Annulla
+            {t("cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className={FOOTER_BTN} disabled={pending}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          {props.mode === "folder" ? "Crea" : "Rinomina"}
+          {props.mode === "folder" ? t("name.create") : t("name.rename")}
         </Button>
       </DialogFooter>
     </form>
@@ -156,6 +160,7 @@ function NameForm(props: NameFormProps) {
 // ---------------------------------------------------------------------------
 
 export function DeleteDialog({ entries, onClose, storage, onDone }: { entries: EntryRef[] | null; onClose: () => void; storage: StorageId; onDone: () => void }) {
+  const t = useT(filesDialogs);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const list = entries ?? [];
@@ -167,7 +172,7 @@ export function DeleteDialog({ entries, onClose, storage, onDone }: { entries: E
     start(async () => {
       const r = await deleteEntriesAction({ storage, paths: list.map((e) => e.path) });
       if (!r.ok) return setError(r.error);
-      toast.success(list.length === 1 ? "Elemento eliminato" : `${list.length} elementi eliminati`);
+      toast.success(list.length === 1 ? t("delete.toastOne") : t.plural("delete.toastMany", list.length));
       onClose();
       onDone();
     });
@@ -185,11 +190,8 @@ export function DeleteDialog({ entries, onClose, storage, onDone }: { entries: E
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{single ? `Eliminare «${single.name}»?` : `Eliminare ${list.length} elementi?`}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {single?.type === "dir" ? "La cartella viene eliminata con tutto quello che contiene. " : folders > 0 ? "Le cartelle vengono eliminate con tutto il loro contenuto. " : ""}
-            L&apos;operazione non si può annullare. I link già condivisi con questi file smettono di funzionare.
-          </AlertDialogDescription>
+          <AlertDialogTitle>{single ? t("delete.titleOne", { name: single.name }) : t.plural("delete.titleMany", list.length)}</AlertDialogTitle>
+          <AlertDialogDescription>{single?.type === "dir" ? t("delete.descFolder") : folders > 0 ? t("delete.descFolders") : t("delete.desc")}</AlertDialogDescription>
         </AlertDialogHeader>
         {!single && (
           <ul className="max-h-40 list-disc overflow-y-auto pl-5 text-sm">
@@ -198,13 +200,13 @@ export function DeleteDialog({ entries, onClose, storage, onDone }: { entries: E
                 {e.name}
               </li>
             ))}
-            {list.length > 8 && <li className="list-none text-muted-foreground">e altri {list.length - 8}</li>}
+            {list.length > 8 && <li className="list-none text-muted-foreground">{t("delete.more", { count: list.length - 8 })}</li>}
           </ul>
         )}
         <ErrorLine id="delete-error" message={error} />
         <AlertDialogFooter>
           <AlertDialogCancel className={FOOTER_BTN} disabled={pending}>
-            Annulla
+            {t("cancel")}
           </AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
@@ -216,7 +218,7 @@ export function DeleteDialog({ entries, onClose, storage, onDone }: { entries: E
             }}
           >
             {pending && <Loader2 className="animate-spin" aria-hidden />}
-            Elimina
+            {t("delete.confirm")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -239,6 +241,9 @@ export function MoveDialog({ entries, onClose, storage, startDir, onDone }: { en
 }
 
 function MoveForm({ entries, storage, startDir, onClose, onDone }: { entries: EntryRef[]; storage: StorageId; startDir: string; onClose: () => void; onDone: () => void }) {
+  const t = useT(filesDialogs);
+  const tl = useT(labels);
+  const locale = useLocale();
   const [dir, setDir] = useState(startDir);
   const [folders, setFolders] = useState<{ name: string; path: string }[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -251,10 +256,10 @@ function MoveForm({ entries, storage, startDir, onClose, onDone }: { entries: En
 
   useEffect(() => {
     const ctl = new AbortController();
-    fetchListing(storage, dir, STORAGE_LABELS[storage], ctl.signal)
+    fetchListing(storage, dir, tl(storage === "hetzner" ? "storage.hetzner" : "storage.locale"), ctl.signal, locale)
       .then((r) => {
         if (r.ok) {
-          setFolders(r.listing.entries.filter((e) => e.type === "dir" && !movingDirs.includes(e.path)).sort((a, b) => a.name.localeCompare(b.name, "it")));
+          setFolders(r.listing.entries.filter((e) => e.type === "dir" && !movingDirs.includes(e.path)).sort((a, b) => a.name.localeCompare(b.name, locale)));
           setLoadError(null);
         } else {
           setFolders([]);
@@ -276,7 +281,7 @@ function MoveForm({ entries, storage, startDir, onClose, onDone }: { entries: En
     start(async () => {
       const r = await moveEntriesAction({ storage, paths: entries.map((e) => e.path), destDir: dir });
       if (!r.ok) return setError(r.error);
-      toast.success(entries.length === 1 ? "Elemento spostato" : `${entries.length} elementi spostati`);
+      toast.success(entries.length === 1 ? t("move.toastOne") : t.plural("move.toastMany", entries.length));
       onClose();
       onDone();
     });
@@ -286,11 +291,11 @@ function MoveForm({ entries, storage, startDir, onClose, onDone }: { entries: En
   return (
     <div className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>{entries.length === 1 ? `Sposta «${entries[0].name}»` : `Sposta ${entries.length} elementi`}</DialogTitle>
-        <DialogDescription>Scegli la cartella di destinazione.</DialogDescription>
+        <DialogTitle>{entries.length === 1 ? t("move.titleOne", { name: entries[0].name }) : t.plural("move.titleMany", entries.length)}</DialogTitle>
+        <DialogDescription>{t("move.desc")}</DialogDescription>
       </DialogHeader>
-      <nav aria-label="Cartella di destinazione" className="flex flex-wrap items-center gap-0.5 text-sm">
-        <Button type="button" variant="ghost" size="sm" className="h-11 px-2 md:h-7" onClick={() => go("")} aria-label={`Cartella principale di ${STORAGE_LABELS[storage]}`}>
+      <nav aria-label={t("move.navLabel")} className="flex flex-wrap items-center gap-0.5 text-sm">
+        <Button type="button" variant="ghost" size="sm" className="h-11 px-2 md:h-7" onClick={() => go("")} aria-label={t("move.homeAria", { storage: tl(storage === "hetzner" ? "storage.hetzner" : "storage.locale") })}>
           <Home aria-hidden />
         </Button>
         {crumbs.map((c, i) => (
@@ -314,7 +319,7 @@ function MoveForm({ entries, storage, startDir, onClose, onDone }: { entries: En
             {loadError}
           </p>
         ) : folders.length === 0 ? (
-          <p className="p-4 text-sm text-muted-foreground">Nessuna sottocartella qui.</p>
+          <p className="p-4 text-sm text-muted-foreground">{t("move.empty")}</p>
         ) : (
           <ul className="max-h-64 divide-y overflow-y-auto">
             {folders.map((f) => (
@@ -329,18 +334,18 @@ function MoveForm({ entries, storage, startDir, onClose, onDone }: { entries: En
           </ul>
         )}
       </div>
-      {intoItself && <p className="text-sm text-muted-foreground">Una cartella non può stare dentro sé stessa.</p>}
-      {sameParent && !intoItself && <p className="text-sm text-muted-foreground">Sono già in questa cartella: scegline un&apos;altra.</p>}
+      {intoItself && <p className="text-sm text-muted-foreground">{t("move.intoItself")}</p>}
+      {sameParent && !intoItself && <p className="text-sm text-muted-foreground">{t("move.sameParent")}</p>}
       <ErrorLine id="move-error" message={error} />
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className={FOOTER_BTN} disabled={pending}>
-            Annulla
+            {t("cancel")}
           </Button>
         </DialogClose>
         <Button type="button" className={FOOTER_BTN} disabled={pending || sameParent || intoItself || loadError !== null} onClick={submit}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          Sposta qui
+          {t("move.submit")}
         </Button>
       </DialogFooter>
     </div>
@@ -359,9 +364,13 @@ export function ShareDialog({ entries, onClose, storage }: { entries: EntryRef[]
   );
 }
 
+// the default title goes into the customer's Italian email: never the operator's language
 function ShareForm({ entries, storage, onClose }: { entries: EntryRef[]; storage: StorageId; onClose: () => void }) {
+  const t = useT(filesDialogs);
+  const tf = useT(filesFormat);
+  const locale = useLocale();
   const [now] = useState(() => new Date());
-  const [draft, setDraft] = useState<ShareDraft>(() => newDraft({ title: entries.length === 1 ? entries[0].name : formatCount(entries.length, "elemento", "elementi"), transfer: false }));
+  const [draft, setDraft] = useState<ShareDraft>(() => newDraft({ title: entries.length === 1 ? entries[0].name : tFor(filesFormat, "it").plural("count.item", entries.length), transfer: false }));
   const [errors, setErrors] = useState<ReturnType<typeof validateDraft>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [result, setResult] = useState<{ url: string; shareId: string } | null>(null);
@@ -369,7 +378,7 @@ function ShareForm({ entries, storage, onClose }: { entries: EntryRef[]; storage
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    const v = validateDraft(draft, new Date());
+    const v = validateDraft(draft, new Date(), locale);
     setErrors(v);
     setFormError(null);
     if (Object.keys(v).length > 0) return;
@@ -377,7 +386,7 @@ function ShareForm({ entries, storage, onClose }: { entries: EntryRef[]; storage
       const r = await createLinkShareAction({ storage, paths: entries.map((x) => x.path), form: draftToValues(draft) });
       if (!r.ok) return setFormError(r.error);
       setResult({ url: r.url, shareId: r.shareId });
-      if (draft.recipients.length > 0 || draft.recipientInput.trim()) toast.success("Link creato: le email sono in partenza");
+      if (draft.recipients.length > 0 || draft.recipientInput.trim()) toast.success(t("share.created"));
     });
   }
 
@@ -385,7 +394,7 @@ function ShareForm({ entries, storage, onClose }: { entries: EntryRef[]; storage
     return (
       <div className="grid gap-4">
         <DialogHeader>
-          <DialogTitle>Condivisione creata</DialogTitle>
+          <DialogTitle>{t("share.createdTitle")}</DialogTitle>
           <DialogDescription>{draft.title}</DialogDescription>
         </DialogHeader>
         <ShareResult url={result.url} shareId={result.shareId} onClose={onClose} />
@@ -396,10 +405,8 @@ function ShareForm({ entries, storage, onClose }: { entries: EntryRef[]; storage
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>Condividi</DialogTitle>
-        <DialogDescription>
-          {entries.length === 1 ? `«${entries[0].name}»` : formatCount(entries.length, "elemento", "elementi")} · chi ha il link potrà scaricarlo, senza accedere al CRM.
-        </DialogDescription>
+        <DialogTitle>{t("share.title")}</DialogTitle>
+        <DialogDescription>{t("share.desc", { target: entries.length === 1 ? `«${entries[0].name}»` : tf.plural("count.item", entries.length) })}</DialogDescription>
       </DialogHeader>
       <ShareFields
         draft={draft}
@@ -416,12 +423,12 @@ function ShareForm({ entries, storage, onClose }: { entries: EntryRef[]; storage
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className={FOOTER_BTN} disabled={pending}>
-            Annulla
+            {t("cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className={FOOTER_BTN} disabled={pending}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          {draft.recipients.length > 0 || draft.recipientInput.trim() ? "Crea link e invia" : "Crea link"}
+          {draft.recipients.length > 0 || draft.recipientInput.trim() ? t("share.submitAndSend") : t("share.submit")}
         </Button>
       </DialogFooter>
     </form>

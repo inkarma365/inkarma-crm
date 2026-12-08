@@ -1,4 +1,6 @@
 import { Fragment, useMemo } from "react";
+import { useT } from "@/i18n/client";
+import messages from "@/i18n/messages/mailset-kb-documents";
 import { parseMarkdown, type Inline } from "./markdown";
 
 function Spans({ content }: { content: Inline[] }) {
@@ -26,8 +28,9 @@ const HEADING_CLASS = {
 
 /** The structure of a markdown text, drawn with React elements (no HTML is ever injected). */
 export function MarkdownPreview({ source }: { source: string }) {
+  const t = useT(messages);
   const blocks = useMemo(() => parseMarkdown(source), [source]);
-  if (!blocks.length) return <p className="text-sm text-muted-foreground">Qui compare l&apos;anteprima.</p>;
+  if (!blocks.length) return <p className="text-sm text-muted-foreground">{t("markdownEmpty")}</p>;
   return (
     <div className="space-y-3 text-sm leading-relaxed break-words">
       {blocks.map((b, i) => {

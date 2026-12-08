@@ -1,10 +1,15 @@
+"use client";
+
 import { Skeleton } from "@/components/ui/skeleton";
+import { useT } from "@/i18n/client";
+import mailClient from "@/i18n/messages/mail-client";
 
 export function ListSkeleton({ rows = 8 }: { rows?: number }) {
+  const t = useT(mailClient);
   return (
     <div aria-busy="true">
       <span className="sr-only" role="status">
-        Carico le email…
+        {t("skeleton.list")}
       </span>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} aria-hidden className="space-y-2 border-b px-4 py-3">
@@ -21,10 +26,11 @@ export function ListSkeleton({ rows = 8 }: { rows?: number }) {
 }
 
 export function ReaderSkeleton() {
+  const t = useT(mailClient);
   return (
     <div aria-busy="true" className="space-y-4 p-4 md:p-6">
       <span className="sr-only" role="status">
-        Apro l&apos;email…
+        {t("skeleton.reader")}
       </span>
       <Skeleton className="h-6 w-2/3" />
       <div className="flex items-center gap-3">

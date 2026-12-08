@@ -5,7 +5,9 @@ import { reorderKbDocsAction } from "@/app/(app)/posta/impostazioni/conoscenza/a
 import { Stamp } from "@/components/mail/primitives";
 import { Badge } from "@/components/ui/badge";
 import type { MailboxColor } from "@/domain/mail/types";
-import { estimateTokens, formatInt } from "./logic";
+import { useLocale, useT } from "@/i18n/client";
+import messages from "@/i18n/messages/mailset-kb-documents";
+import { estimateTokens, formatInt, groupedCount } from "./logic";
 import { SortableRows } from "./sortable-rows";
 
 export type StampInfo = { id: string; name: string; color: MailboxColor; monogram: string };
@@ -21,21 +23,23 @@ export type KbListItem = {
 };
 
 export function KbList({ items }: { items: KbListItem[] }) {
+  const t = useT(messages);
+  const locale = useLocale();
   return (
-    <SortableRows items={items} label="Documenti, nell'ordine in cui l'assistente li legge" nameOf={(d) => d.name} onReorder={reorderKbDocsAction}>
+    <SortableRows items={items} label={t("list.label")} nameOf={(d) => d.name} onReorder={reorderKbDocsAction}>
       {(d) => (
         <div className="min-w-0 py-1">
           <p className="flex min-w-0 flex-wrap items-center gap-2">
             <Link href={`/posta/impostazioni/conoscenza/${d.id}`} className="min-w-0 font-medium break-words underline-offset-4 hover:underline">
               {d.name}
             </Link>
-            {!d.enabled && <Badge variant="outline">Disattivato</Badge>}
+            {!d.enabled && <Badge variant="outline">{t("list.disabled")}</Badge>}
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {d.accounts === null ? (
-              <span>Tutte le caselle</span>
+              <span>{t("list.allMailboxes")}</span>
             ) : d.accounts.length === 0 ? (
-              <span>Nessuna casella</span>
+              <span>{t("list.noMailbox")}</span>
             ) : (
               <span className="flex flex-wrap gap-1">
                 {d.accounts.map((a) => (
@@ -43,10 +47,8 @@ export function KbList({ items }: { items: KbListItem[] }) {
                 ))}
               </span>
             )}
-            <span>
-              {formatInt(d.chars)} caratteri, circa {formatInt(estimateTokens(d.chars))} token
-            </span>
-            <span>Aggiornato {d.updated}</span>
+            <span>{groupedCount(t.plural("size", d.chars, { tokens: formatInt(estimateTokens(d.chars), locale) }), d.chars, locale)}</span>
+            <span>{t("list.updated", { date: d.updated })}</span>
           </div>
         </div>
       )}

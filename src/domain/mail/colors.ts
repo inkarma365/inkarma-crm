@@ -21,6 +21,7 @@ export type MailboxColorInfo = {
   textDark: string;
 };
 
+// i18n: data (Italian source constants; the UI translates by `key`)
 export const MAILBOX_COLORS: readonly MailboxColorInfo[] = [
   { key: "indaco", label: "Indaco", light: "oklch(0.55 0.15 270)", dark: "oklch(0.65 0.15 270)", text: WHITE, textDark: INK },
   { key: "prugna", label: "Prugna", light: "oklch(0.52 0.14 330)", dark: "oklch(0.62 0.14 330)", text: WHITE, textDark: INK },

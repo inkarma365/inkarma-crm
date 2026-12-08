@@ -1,3 +1,4 @@
+import type { Locale } from "@/i18n/locales";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { jobCategory, jobService, projectCategory, projectService } from "@/db/schema";
@@ -12,7 +13,10 @@ import {
 } from "@/domain/categories";
 import type { CatalogLabels } from "@/domain/job-changes";
 import { MSG } from "@/domain/intake";
-import { IntakeFieldError, UserError } from "@/server/errors";
+import { IntakeFieldError, userError } from "@/server/errors";
+import domainMsg from "@/i18n/messages/server-domain";
+import msg from "@/i18n/messages/server-core";
+import { ref, renderRef } from "@/i18n/ref";
 
 /**
  * Project categories and services (Impostazioni › Categorie) and their link to projects
@@ -20,12 +24,12 @@ import { IntakeFieldError, UserError } from "@/server/errors";
  * (renaming only changes the label), so old links, rules and URLs stay valid.
  */
 
-export const CATEGORY_LAST = "Deve restare almeno una categoria attiva";
-export const CATEGORY_NOT_FOUND = "Categoria non trovata";
-export const SERVICE_NOT_FOUND = "Servizio non trovato";
-export const CATEGORY_DUPLICATE = "Esiste già una categoria con questo nome";
-export const SERVICE_DUPLICATE = "Esiste già un servizio con questo nome in questa categoria";
-export const COLOR_INVALID = "Colore non valido";
+export const CATEGORY_LAST = renderRef(ref(msg, "categories.last"), "it");
+export const CATEGORY_NOT_FOUND = renderRef(ref(msg, "categories.notFound"), "it");
+export const SERVICE_NOT_FOUND = renderRef(ref(msg, "notFound.service"), "it");
+export const CATEGORY_DUPLICATE = renderRef(ref(msg, "categories.duplicate"), "it");
+export const SERVICE_DUPLICATE = renderRef(ref(msg, "categories.serviceDuplicate"), "it");
+export const COLOR_INVALID = renderRef(ref(msg, "categories.colorInvalid"), "it");
 
 export type ServiceRow = ServiceRef & { position: number; archived: boolean; jobCount: number };
 export type CategoryRow = CategoryRef & {
@@ -42,7 +46,7 @@ const asDb = (tx: unknown) => tx as Db;
  * Categories by position, each with its services by position and the number of projects.
  * Archived categories and services are left out unless `includeArchived`.
  */
-export function listCategories(db: Db, opts: { includeArchived?: boolean } = {}): CategoryRow[] {
+export function listCategories(db: Db, opts: { includeArchived?: boolean; locale?: Locale } = {}): CategoryRow[] {
   const all = opts.includeArchived === true;
   const catCounts = new Map(
     db.select({ id: jobCategory.categoryId, n: count() }).from(jobCategory).groupBy(jobCategory.categoryId).all().map((r) => [r.id, r.n]),
@@ -59,7 +63,7 @@ export function listCategories(db: Db, opts: { includeArchived?: boolean } = {})
     .filter((c) => all || !c.archivedAt)
     .map((c) => ({
       id: c.id,
-      label: c.label,
+      label: localizedCatalogLabel(c, opts.locale),
       color: c.color,
       position: c.position,
       archived: c.archivedAt != null,
@@ -69,7 +73,7 @@ export function listCategories(db: Db, opts: { includeArchived?: boolean } = {})
         .map((s) => ({
           id: s.id,
           categoryId: s.categoryId,
-          label: s.label,
+          label: localizedCatalogLabel(s, opts.locale),
           position: s.position,
           archived: s.archivedAt != null,
           jobCount: svcCounts.get(s.id) ?? 0,
@@ -86,46 +90,58 @@ export function catalogLabels(db: Db): CatalogLabels {
 
 // ── management ───────────────────────────────────────────────────────────────────────────────
 
-function cleanLabel(raw: unknown, max: number, what: string): string {
+function cleanLabel(raw: unknown, max: number, what: "category" | "service"): string {
   const v = typeof raw === "string" ? raw.trim().replace(/\s+/g, " ") : "";
-  if (!v) throw new UserError(`Scrivi il nome ${what}`);
-  if (v.length > max) throw new UserError(`Il nome ${what} può avere al massimo ${max} caratteri`);
+  if (!v) throw userError(msg, what === "category" ? "categories.nameRequired" : "categories.serviceNameRequired");
+  if (v.length > max) throw userError(msg, what === "category" ? "categories.nameTooLong" : "categories.serviceNameTooLong", { max });
   return v;
+}
+
+/** Empty Croatian names fall back to the Italian catalog label. */
+export function cleanCroatianLabel(raw: string | null | undefined, max: number): string | null {
+  const value = raw?.trim().replace(/\s+/g, " ") ?? "";
+  if (value.length > max) throw userError(msg, "validation.max", { max });
+  return value || null;
+}
+
+export function localizedCatalogLabel(row: { label: string; labelHr?: string | null }, locale: "it" | "hr" = "it"): string {
+  return locale === "hr" ? row.labelHr || row.label : row.label;
 }
 
 const sameLabel = (a: string, b: string) => a.localeCompare(b, "it", { sensitivity: "base" }) === 0;
 
 /** Creates a category at the end of the list. The color defaults to the first unused palette color. */
-export function createCategory(db: Db, input: { label: string; color?: string }, now: Date = new Date()): CategoryRef & { id: string } {
-  const label = cleanLabel(input.label, CATEGORY_LABEL_MAX, "della categoria");
-  if (input.color !== undefined && !isCategoryColor(input.color)) throw new UserError(COLOR_INVALID);
+export function createCategory(db: Db, input: { label: string; color?: string; labelHr?: string | null }, now: Date = new Date()): CategoryRef & { id: string } {
+  const label = cleanLabel(input.label, CATEGORY_LABEL_MAX, "category");
+  if (input.color !== undefined && !isCategoryColor(input.color)) throw userError(msg, "categories.colorInvalid");
   return db.transaction((txn) => {
     const tx = asDb(txn);
     const rows = tx.select().from(projectCategory).all();
-    if (rows.some((r) => sameLabel(r.label, label))) throw new UserError(CATEGORY_DUPLICATE);
+    if (rows.some((r) => sameLabel(r.label, label))) throw userError(msg, "categories.duplicate");
     const id = uniqueSlug(label, new Set(rows.map((r) => r.id)), "categoria");
     const color = input.color ?? nextCategoryColor(rows.filter((r) => !r.archivedAt).map((r) => r.color));
     const position = rows.reduce((m, r) => Math.max(m, r.position + 1), 0);
-    tx.insert(projectCategory).values({ id, label, color, position, archivedAt: null, createdAt: now }).run();
+    tx.insert(projectCategory).values({ id, label, labelHr: cleanCroatianLabel(input.labelHr, CATEGORY_LABEL_MAX), color, position, archivedAt: null, createdAt: now }).run();
     return { id, label, color };
   });
 }
 
 /** Renames and/or recolors a category (the id never changes). */
-export function updateCategory(db: Db, id: string, patch: { label?: string; color?: string }): void {
+export function updateCategory(db: Db, id: string, patch: { label?: string; color?: string; labelHr?: string | null }): void {
   db.transaction((txn) => {
     const tx = asDb(txn);
     const row = tx.select().from(projectCategory).where(eq(projectCategory.id, id)).get();
-    if (!row) throw new UserError(CATEGORY_NOT_FOUND);
+    if (!row) throw userError(msg, "categories.notFound");
     const set: Partial<typeof projectCategory.$inferInsert> = {};
     if (patch.label !== undefined) {
-      const label = cleanLabel(patch.label, CATEGORY_LABEL_MAX, "della categoria");
+      const label = cleanLabel(patch.label, CATEGORY_LABEL_MAX, "category");
       const others = tx.select().from(projectCategory).all().filter((r) => r.id !== id);
-      if (others.some((r) => sameLabel(r.label, label))) throw new UserError(CATEGORY_DUPLICATE);
+      if (others.some((r) => sameLabel(r.label, label))) throw userError(msg, "categories.duplicate");
       set.label = label;
     }
+    if (patch.labelHr !== undefined) set.labelHr = cleanCroatianLabel(patch.labelHr, CATEGORY_LABEL_MAX);
     if (patch.color !== undefined) {
-      if (!isCategoryColor(patch.color)) throw new UserError(COLOR_INVALID);
+      if (!isCategoryColor(patch.color)) throw userError(msg, "categories.colorInvalid");
       set.color = patch.color;
     }
     if (Object.keys(set).length) tx.update(projectCategory).set(set).where(eq(projectCategory.id, id)).run();
@@ -153,7 +169,7 @@ export function moveCategory(db: Db, id: string, dir: "up" | "down"): void {
     const tx = asDb(txn);
     const all = tx.select().from(projectCategory).all();
     const row = all.find((r) => r.id === id);
-    if (!row) throw new UserError(CATEGORY_NOT_FOUND);
+    if (!row) throw userError(msg, "categories.notFound");
     const peers = all.filter((r) => (r.archivedAt != null) === (row.archivedAt != null));
     // renumber the peers; the others keep their positions (they are never shown in the same list)
     for (const { id: rid, position } of move(peers, id, dir)) {
@@ -168,45 +184,45 @@ export function archiveCategory(db: Db, id: string, now: Date = new Date()): voi
     const tx = asDb(txn);
     const all = tx.select().from(projectCategory).all();
     const row = all.find((r) => r.id === id);
-    if (!row) throw new UserError(CATEGORY_NOT_FOUND);
+    if (!row) throw userError(msg, "categories.notFound");
     if (row.archivedAt) return;
-    if (all.filter((r) => !r.archivedAt && r.id !== id).length === 0) throw new UserError(CATEGORY_LAST);
+    if (all.filter((r) => !r.archivedAt && r.id !== id).length === 0) throw userError(msg, "categories.last");
     tx.update(projectCategory).set({ archivedAt: now }).where(eq(projectCategory.id, id)).run();
   });
 }
 
 export function restoreCategory(db: Db, id: string): void {
   const r = db.update(projectCategory).set({ archivedAt: null }).where(eq(projectCategory.id, id)).returning({ id: projectCategory.id }).get();
-  if (!r) throw new UserError(CATEGORY_NOT_FOUND);
+  if (!r) throw userError(msg, "categories.notFound");
 }
 
 /** Creates a service at the end of its category. */
-export function createService(db: Db, input: { categoryId: string; label: string }, now: Date = new Date()): ServiceRef {
-  const label = cleanLabel(input.label, SERVICE_LABEL_MAX, "del servizio");
+export function createService(db: Db, input: { categoryId: string; label: string; labelHr?: string | null }, now: Date = new Date()): ServiceRef {
+  const label = cleanLabel(input.label, SERVICE_LABEL_MAX, "service");
   return db.transaction((txn) => {
     const tx = asDb(txn);
     if (!tx.select({ id: projectCategory.id }).from(projectCategory).where(eq(projectCategory.id, input.categoryId)).get()) {
-      throw new UserError(CATEGORY_NOT_FOUND);
+      throw userError(msg, "categories.notFound");
     }
     const rows = tx.select().from(projectService).all();
     const mine = rows.filter((r) => r.categoryId === input.categoryId);
-    if (mine.some((r) => sameLabel(r.label, label))) throw new UserError(SERVICE_DUPLICATE);
+    if (mine.some((r) => sameLabel(r.label, label))) throw userError(msg, "categories.serviceDuplicate");
     const id = uniqueSlug(label, new Set(rows.map((r) => r.id)), "servizio");
     const position = mine.reduce((m, r) => Math.max(m, r.position + 1), 0);
-    tx.insert(projectService).values({ id, categoryId: input.categoryId, label, position, archivedAt: null, createdAt: now }).run();
+    tx.insert(projectService).values({ id, categoryId: input.categoryId, label, labelHr: cleanCroatianLabel(input.labelHr, SERVICE_LABEL_MAX), position, archivedAt: null, createdAt: now }).run();
     return { id, categoryId: input.categoryId, label };
   });
 }
 
-export function renameService(db: Db, id: string, labelRaw: string): void {
-  const label = cleanLabel(labelRaw, SERVICE_LABEL_MAX, "del servizio");
+export function renameService(db: Db, id: string, labelRaw: string, labelHr?: string | null): void {
+  const label = cleanLabel(labelRaw, SERVICE_LABEL_MAX, "service");
   db.transaction((txn) => {
     const tx = asDb(txn);
     const row = tx.select().from(projectService).where(eq(projectService.id, id)).get();
-    if (!row) throw new UserError(SERVICE_NOT_FOUND);
+    if (!row) throw userError(msg, "notFound.service");
     const others = tx.select().from(projectService).where(eq(projectService.categoryId, row.categoryId)).all().filter((r) => r.id !== id);
-    if (others.some((r) => sameLabel(r.label, label))) throw new UserError(SERVICE_DUPLICATE);
-    tx.update(projectService).set({ label }).where(eq(projectService.id, id)).run();
+    if (others.some((r) => sameLabel(r.label, label))) throw userError(msg, "categories.serviceDuplicate");
+    tx.update(projectService).set({ label, ...(labelHr !== undefined ? { labelHr: cleanCroatianLabel(labelHr, SERVICE_LABEL_MAX) } : {}) }).where(eq(projectService.id, id)).run();
   });
 }
 
@@ -214,7 +230,7 @@ export function moveService(db: Db, id: string, dir: "up" | "down"): void {
   db.transaction((txn) => {
     const tx = asDb(txn);
     const row = tx.select().from(projectService).where(eq(projectService.id, id)).get();
-    if (!row) throw new UserError(SERVICE_NOT_FOUND);
+    if (!row) throw userError(msg, "notFound.service");
     const peers = tx
       .select()
       .from(projectService)
@@ -229,12 +245,12 @@ export function moveService(db: Db, id: string, dir: "up" | "down"): void {
 
 export function archiveService(db: Db, id: string, now: Date = new Date()): void {
   const r = db.update(projectService).set({ archivedAt: now }).where(and(eq(projectService.id, id), sql`${projectService.archivedAt} is null`)).returning({ id: projectService.id }).get();
-  if (!r && !db.select({ id: projectService.id }).from(projectService).where(eq(projectService.id, id)).get()) throw new UserError(SERVICE_NOT_FOUND);
+  if (!r && !db.select({ id: projectService.id }).from(projectService).where(eq(projectService.id, id)).get()) throw userError(msg, "notFound.service");
 }
 
 export function restoreService(db: Db, id: string): void {
   const r = db.update(projectService).set({ archivedAt: null }).where(eq(projectService.id, id)).returning({ id: projectService.id }).get();
-  if (!r) throw new UserError(SERVICE_NOT_FOUND);
+  if (!r) throw userError(msg, "notFound.service");
 }
 
 // ── projects ↔ categories ────────────────────────────────────────────────────────────────────
@@ -245,7 +261,7 @@ export type JobCatalog = { categories: CategoryRef[]; services: ServiceRef[] };
 export const EMPTY_JOB_CATALOG: JobCatalog = { categories: [], services: [] };
 
 /** Categories and services of many projects at once (a project without any gets an empty entry). */
-export function loadJobCatalogs(db: Db, jobIds: readonly string[]): Map<string, JobCatalog> {
+export function loadJobCatalogs(db: Db, jobIds: readonly string[], locale: Locale = "it"): Map<string, JobCatalog> {
   const out = new Map<string, JobCatalog>();
   const ids = [...new Set(jobIds)];
   for (const id of ids) out.set(id, { categories: [], services: [] });
@@ -254,28 +270,28 @@ export function loadJobCatalogs(db: Db, jobIds: readonly string[]): Map<string, 
   for (let i = 0; i < ids.length; i += 500) {
     const chunk = ids.slice(i, i + 500);
     const cats = db
-      .select({ jobId: jobCategory.jobId, id: projectCategory.id, label: projectCategory.label, color: projectCategory.color })
+      .select({ jobId: jobCategory.jobId, id: projectCategory.id, label: projectCategory.label, labelHr: projectCategory.labelHr, color: projectCategory.color })
       .from(jobCategory)
       .innerJoin(projectCategory, eq(projectCategory.id, jobCategory.categoryId))
       .where(inArray(jobCategory.jobId, chunk))
       .orderBy(asc(projectCategory.position), asc(projectCategory.id))
       .all();
-    for (const r of cats) out.get(r.jobId)!.categories.push({ id: r.id, label: r.label, color: r.color });
+    for (const r of cats) out.get(r.jobId)!.categories.push({ id: r.id, label: localizedCatalogLabel(r, locale), color: r.color });
     const svcs = db
-      .select({ jobId: jobService.jobId, id: projectService.id, categoryId: projectService.categoryId, label: projectService.label })
+      .select({ jobId: jobService.jobId, id: projectService.id, categoryId: projectService.categoryId, label: projectService.label, labelHr: projectService.labelHr })
       .from(jobService)
       .innerJoin(projectService, eq(projectService.id, jobService.serviceId))
       .innerJoin(projectCategory, eq(projectCategory.id, projectService.categoryId))
       .where(inArray(jobService.jobId, chunk))
       .orderBy(asc(projectCategory.position), asc(projectService.position), asc(projectService.id))
       .all();
-    for (const r of svcs) out.get(r.jobId)!.services.push({ id: r.id, categoryId: r.categoryId, label: r.label });
+    for (const r of svcs) out.get(r.jobId)!.services.push({ id: r.id, categoryId: r.categoryId, label: localizedCatalogLabel(r, locale) });
   }
   return out;
 }
 
-export function loadJobCatalog(db: Db, jobId: string): JobCatalog {
-  return loadJobCatalogs(db, [jobId]).get(jobId) ?? EMPTY_JOB_CATALOG;
+export function loadJobCatalog(db: Db, jobId: string, locale: Locale = "it"): JobCatalog {
+  return loadJobCatalogs(db, [jobId], locale).get(jobId) ?? EMPTY_JOB_CATALOG;
 }
 
 export type CategorySelection = { categoryIds: string[]; serviceIds: string[] };
@@ -289,20 +305,20 @@ export type CategorySelection = { categoryIds: string[]; serviceIds: string[] };
 export function validateSelection(db: Db, sel: { categoryIds: readonly string[]; serviceIds?: readonly string[] }, current?: CategorySelection): CategorySelection {
   const categoryIds = [...new Set(sel.categoryIds)];
   const serviceIds = [...new Set(sel.serviceIds ?? [])];
-  if (categoryIds.length === 0) throw new IntakeFieldError("categoryIds", MSG.categories);
+  if (categoryIds.length === 0) throw new IntakeFieldError("categoryIds", MSG.categories, ref(domainMsg, "intake.categories"));
   const cats = new Map(db.select().from(projectCategory).where(inArray(projectCategory.id, categoryIds)).all().map((c) => [c.id, c]));
   for (const id of categoryIds) {
     const c = cats.get(id);
-    if (!c) throw new IntakeFieldError("categoryIds", MSG.categoryInvalid);
-    if (c.archivedAt && !current?.categoryIds.includes(id)) throw new IntakeFieldError("categoryIds", MSG.categoryArchived);
+    if (!c) throw new IntakeFieldError("categoryIds", MSG.categoryInvalid, ref(domainMsg, "intake.categoryInvalid"));
+    if (c.archivedAt && !current?.categoryIds.includes(id)) throw new IntakeFieldError("categoryIds", MSG.categoryArchived, ref(domainMsg, "intake.categoryArchived"));
   }
   if (serviceIds.length > 0) {
     const svcs = new Map(db.select().from(projectService).where(inArray(projectService.id, serviceIds)).all().map((s) => [s.id, s]));
     for (const id of serviceIds) {
       const s = svcs.get(id);
-      if (!s) throw new IntakeFieldError("serviceIds", MSG.serviceInvalid);
-      if (!categoryIds.includes(s.categoryId)) throw new IntakeFieldError("serviceIds", MSG.serviceCategory);
-      if (s.archivedAt && !current?.serviceIds.includes(id)) throw new IntakeFieldError("serviceIds", MSG.serviceArchived);
+      if (!s) throw new IntakeFieldError("serviceIds", MSG.serviceInvalid, ref(domainMsg, "intake.serviceInvalid"));
+      if (!categoryIds.includes(s.categoryId)) throw new IntakeFieldError("serviceIds", MSG.serviceCategory, ref(domainMsg, "intake.serviceCategory"));
+      if (s.archivedAt && !current?.serviceIds.includes(id)) throw new IntakeFieldError("serviceIds", MSG.serviceArchived, ref(domainMsg, "intake.serviceArchived"));
     }
   }
   return { categoryIds, serviceIds };

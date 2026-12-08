@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { SPECIAL_USE_LABELS, SPECIAL_USE_ORDER } from "@/domain/mail/types";
+import { SPECIAL_USE_ORDER } from "@/domain/mail/types";
+import { useLocale, useT } from "@/i18n/client";
+import labels from "@/i18n/messages/labels";
+import mailClient from "@/i18n/messages/mail-client";
 import type { AccountCount } from "@/server/mail/queries";
 import { folderTree, romeInputToDate, snoozeOptions, type SnoozeOption } from "./format";
 import { folderLabel } from "./url-state";
@@ -27,22 +30,25 @@ export function MoveMenu({
   /** The trigger button. */
   children: React.ReactNode;
 }) {
+  const t = useT(mailClient);
+  const tl = useT(labels);
+  const locale = useLocale();
   const targets = account
     ? folderTree(account.folders)
         .filter(({ folder }) => folder.id !== currentFolderId && folder.specialUse !== "drafts" && folder.specialUse !== "sent")
-        .map(({ folder, depth }) => ({ value: folder.id, label: folderLabel(folder), depth }))
+        .map(({ folder, depth }) => ({ value: folder.id, label: folderLabel(folder, locale), depth }))
     : SPECIAL_USE_ORDER.filter((use) => use === "inbox" || use === "archive" || use === "junk" || use === "trash").map((use) => ({
         value: use as string,
-        label: SPECIAL_USE_LABELS[use as keyof typeof SPECIAL_USE_LABELS],
+        label: tl(`mail.specialUse.${use as "inbox" | "archive" | "junk" | "trash"}`),
         depth: 0,
       }));
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
       <DropdownMenuContent className="max-h-80 w-56">
-        <DropdownMenuLabel>Sposta in</DropdownMenuLabel>
+        <DropdownMenuLabel>{t("menus.moveTo")}</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {targets.length === 0 && <DropdownMenuItem disabled>Nessun&apos;altra cartella</DropdownMenuItem>}
+        {targets.length === 0 && <DropdownMenuItem disabled>{t("menus.noOtherFolder")}</DropdownMenuItem>}
         {targets.map((t) => (
           <DropdownMenuItem key={t.value} onSelect={() => onMove(t.value, t.label)} style={{ paddingLeft: `${0.5 + t.depth * 0.875}rem` }}>
             {t.label}
@@ -63,15 +69,17 @@ export function SnoozeMenu({
   onSnooze: (until: Date | null) => void;
   children: React.ReactNode;
 }) {
+  const t = useT(mailClient);
+  const locale = useLocale();
   const [custom, setCustom] = useState(false);
   // computed when the menu opens, and kept while it closes
   const [options, setOptions] = useState<SnoozeOption[]>([]);
   return (
     <>
-      <DropdownMenu onOpenChange={(open) => open && setOptions(snoozeOptions(new Date()))}>
+      <DropdownMenu onOpenChange={(open) => open && setOptions(snoozeOptions(new Date(), locale))}>
         <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
         <DropdownMenuContent className="w-72">
-          <DropdownMenuLabel>Rimanda a</DropdownMenuLabel>
+          <DropdownMenuLabel>{t("menus.snoozeTo")}</DropdownMenuLabel>
           <DropdownMenuSeparator />
           {options.map((o) => (
             <DropdownMenuItem key={o.id} onSelect={() => onSnooze(o.at)} className="justify-between gap-3">
@@ -79,11 +87,11 @@ export function SnoozeMenu({
               <span className="text-xs text-muted-foreground">{o.hint}</span>
             </DropdownMenuItem>
           ))}
-          <DropdownMenuItem onSelect={() => setCustom(true)}>Scegli data e ora…</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setCustom(true)}>{t("menus.pickDate")}</DropdownMenuItem>
           {snoozed && (
             <>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => onSnooze(null)}>Riporta in arrivo adesso</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onSnooze(null)}>{t("menus.unsnoozeNow")}</DropdownMenuItem>
             </>
           )}
         </DropdownMenuContent>
@@ -94,6 +102,7 @@ export function SnoozeMenu({
 }
 
 function SnoozeDialog({ onClose, onSnooze }: { onClose: () => void; onSnooze: (until: Date) => void }) {
+  const t = useT(mailClient);
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
   return (
@@ -103,18 +112,18 @@ function SnoozeDialog({ onClose, onSnooze }: { onClose: () => void; onSnooze: (u
           onSubmit={(e) => {
             e.preventDefault();
             const until = romeInputToDate(value);
-            if (!until || until.getTime() <= Date.now()) return setError("Scegli un momento nel futuro.");
+            if (!until || until.getTime() <= Date.now()) return setError(t("menus.pickFuture"));
             onSnooze(until);
             onClose();
           }}
           className="grid gap-4"
         >
           <DialogHeader>
-            <DialogTitle>Rimanda l&apos;email</DialogTitle>
-            <DialogDescription>Torna in cima alla posta nel momento che scegli (ora italiana).</DialogDescription>
+            <DialogTitle>{t("menus.snoozeTitle")}</DialogTitle>
+            <DialogDescription>{t("menus.snoozeDescription")}</DialogDescription>
           </DialogHeader>
           <label className="grid gap-1.5 text-sm font-medium">
-            Data e ora
+            {t("menus.dateTime")}
             <Input type="datetime-local" required value={value} onChange={(e) => setValue(e.target.value)} />
           </label>
           {error && (
@@ -124,9 +133,9 @@ function SnoozeDialog({ onClose, onSnooze }: { onClose: () => void; onSnooze: (u
           )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
-              Annulla
+              {t("cancel")}
             </Button>
-            <Button type="submit">Rimanda</Button>
+            <Button type="submit">{t("act.snooze")}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

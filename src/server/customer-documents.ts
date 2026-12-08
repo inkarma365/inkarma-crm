@@ -6,7 +6,12 @@ import type { Db } from "@/db/client";
 import { customer, customerDocument, DOCUMENT_CATEGORIES, QUOTE_DOC_STATUSES } from "@/db/schema";
 import { romeDateKey } from "@/domain/rome-time";
 import { uploadsDir } from "@/server/attachments";
-import { UserError } from "@/server/errors";
+import { UserError, userError } from "@/server/errors";
+import msg from "@/i18n/messages/server-core";
+import type { Namespace } from "@/i18n/define";
+import { ref as makeRef, renderRef, type MessageRef } from "@/i18n/ref";
+import type { Params, TextKey } from "@/i18n/translate";
+import { vmsg } from "@/i18n/zod";
 
 export type CustomerDocument = typeof customerDocument.$inferSelect;
 export type DocumentCategory = (typeof DOCUMENT_CATEGORIES)[number];
@@ -37,10 +42,16 @@ export const AMOUNT_CATEGORIES: readonly DocumentCategory[] = ["preventivo", "of
 export const STATUS_CATEGORIES: readonly DocumentCategory[] = ["preventivo", "offerta"];
 
 export class DocumentError extends UserError {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, ref?: MessageRef) {
+    super(message, ref);
     this.name = "DocumentError";
   }
+}
+
+/** A DocumentError from a catalog key (Italian `message`, translatable `ref`). */
+function documentError<T>(ns: Namespace<T>, key: TextKey<T>, params?: Params): DocumentError {
+  const reference = makeRef(ns, key, params);
+  return new DocumentError(renderRef(reference, "it"), reference);
 }
 
 // ---------------------------------------------------------------------------
@@ -132,21 +143,19 @@ function detectFormat(b: Buffer, ext: string): DocumentExt | null {
   return null;
 }
 
-const UNSUPPORTED = "Formato non supportato: usa PDF, immagini (JPG, PNG, WebP), Word, Excel, PowerPoint, ODT, ODS, TXT o CSV";
-
 /**
  * The verified extension of an upload. The bytes decide (never the browser's mime); the name's
  * extension must agree, so a PDF renamed .docx or a zip renamed .xlsx is refused.
  */
 export function verifyDocument(buffer: Buffer, name: string): DocumentExt {
-  if (buffer.length === 0) throw new DocumentError("Il file è vuoto");
-  if (buffer.length > DOCUMENT_MAX_BYTES) throw new DocumentError("File troppo grande: massimo 15 MB");
+  if (buffer.length === 0) throw documentError(msg, "file.empty");
+  if (buffer.length > DOCUMENT_MAX_BYTES) throw documentError(msg, "documents.tooBig");
   let ext = path.extname(cleanFileName(name)).slice(1).toLowerCase();
   if (ext === "jpeg") ext = "jpg";
-  if (!isExt(ext)) throw new DocumentError(UNSUPPORTED);
+  if (!isExt(ext)) throw documentError(msg, "documents.unsupported");
   const real = detectFormat(buffer, ext);
-  if (!real) throw new DocumentError(UNSUPPORTED);
-  if (real !== ext) throw new DocumentError("Il contenuto del file non corrisponde alla sua estensione");
+  if (!real) throw documentError(msg, "documents.unsupported");
+  if (real !== ext) throw documentError(msg, "documents.extensionMismatch");
   return real;
 }
 
@@ -166,11 +175,11 @@ export function cleanFileName(raw: string): string {
 const dayKey = z
   .string()
   .trim()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Data non valida")
+  .regex(/^\d{4}-\d{2}-\d{2}$/, vmsg(msg, "validation.dateInvalid"))
   .refine((s) => {
     const d = new Date(`${s}T12:00:00Z`);
     return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
-  }, "Data non valida");
+  }, vmsg(msg, "validation.dateInvalid"));
 
 const optText = (max: number, msg: string) =>
   z
@@ -182,8 +191,8 @@ const optText = (max: number, msg: string) =>
     .transform((v) => v || null);
 
 const metaSchema = z.object({
-  category: z.enum(DOCUMENT_CATEGORIES, "Scegli il tipo di documento"),
-  title: z.string().trim().min(1, "Scrivi un titolo").max(200, "Il titolo è troppo lungo (massimo 200 caratteri)"),
+  category: z.enum(DOCUMENT_CATEGORIES, vmsg(msg, "documents.categoryRequired")),
+  title: z.string().trim().min(1, vmsg(msg, "documents.titleRequired")).max(200, vmsg(msg, "documents.titleTooLong")),
   docDate: z
     .union([z.literal(""), dayKey])
     .optional()
@@ -191,14 +200,14 @@ const metaSchema = z.object({
     .transform((v) => v || null),
   amountCents: z
     .number()
-    .int("Importo non valido")
-    .min(0, "Importo non valido")
-    .max(100_000_000_00, "Importo troppo alto")
+    .int(vmsg(msg, "validation.amountInvalid"))
+    .min(0, vmsg(msg, "validation.amountInvalid"))
+    .max(100_000_000_00, vmsg(msg, "validation.amountTooHigh"))
     .optional()
     .nullable()
     .transform((v) => v ?? null),
-  quoteStatus: z.enum(QUOTE_DOC_STATUSES, "Stato non valido").optional().nullable(),
-  notes: optText(2000, "Le note sono troppo lunghe (massimo 2000 caratteri)"),
+  quoteStatus: z.enum(QUOTE_DOC_STATUSES, vmsg(msg, "status.invalid")).optional().nullable(),
+  notes: optText(2000, vmsg(msg, "validation.notesTooLong")),
 });
 export type DocumentMeta = z.input<typeof metaSchema>;
 
@@ -233,7 +242,7 @@ export function saveCustomerDocument(
   const ext = verifyDocument(file.buffer, file.name);
   const meta = parseMeta({ ...rawMeta, docDate: rawMeta.docDate ?? romeDateKey(now) });
   if (!db.select({ id: customer.id }).from(customer).where(eq(customer.id, customerId)).get()) {
-    throw new UserError("Cliente non trovato");
+    throw userError(msg, "notFound.customer");
   }
   const id = crypto.randomUUID();
   const rel = `customers/${customerId}/${id}.${ext}`;
@@ -268,7 +277,7 @@ export function saveCustomerDocument(
 export function updateCustomerDocument(db: Db, id: string, input: DocumentMeta): CustomerDocument {
   const meta = parseMeta(input);
   const row = db.update(customerDocument).set(meta).where(eq(customerDocument.id, id)).returning().get();
-  if (!row) throw new UserError("Documento non trovato");
+  if (!row) throw userError(msg, "notFound.document");
   return row;
 }
 
@@ -276,7 +285,7 @@ export function updateCustomerDocument(db: Db, id: string, input: DocumentMeta):
 export function deleteCustomerDocument(db: Db, id: string): void {
   const found = readCustomerDocument(db, id);
   const row = found?.document ?? db.select().from(customerDocument).where(eq(customerDocument.id, id)).get();
-  if (!row) throw new UserError("Documento non trovato");
+  if (!row) throw userError(msg, "notFound.document");
   db.delete(customerDocument).where(eq(customerDocument.id, id)).run();
   if (!found) return; // a stored path outside the uploads dir is never touched
   try {

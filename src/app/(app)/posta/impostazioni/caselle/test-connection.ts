@@ -3,9 +3,12 @@
  * an Italian outcome that never carries hosts, users or passwords. SERVER ONLY (called by actions.ts
  * after `requireAdmin()`); nothing is stored.
  */
+import accounts from "@/i18n/messages/mailset-accounts";
+import { tFor } from "@/i18n/translate";
+import type { Locale } from "@/i18n/locales";
 import type { Db } from "@/db/client";
 import { accountUpdateSchema } from "@/domain/mail/validation";
-import { UserError } from "@/server/errors";
+import { UserError, userError, userMessage } from "@/server/errors";
 import { getAccountCredentials, type AccountCredentials } from "@/server/mail/accounts";
 import { openImap } from "@/server/mail/imap";
 import { testSmtpConnection } from "@/server/mail/send/smtp";
@@ -39,18 +42,18 @@ const SERVER_FIELDS = ["imapHost", "imapPort", "imapSecurity", "smtpHost", "smtp
 export function connectionCredentials(db: Db, input: ConnectionInput, deps: ConnectionDeps = {}): AccountCredentials {
   const { accountId, email, password, ...servers } = input;
   const parsed = accountUpdateSchema.parse({ ...servers, ...(email ? { email } : {}), password });
-  for (const field of SERVER_FIELDS) if (parsed[field] === undefined) throw new UserError("Compila tutti i campi del server");
+  for (const field of SERVER_FIELDS) if (parsed[field] === undefined) throw userError(accounts, "test.fieldsMissing");
 
   let secret = parsed.password ?? "";
   if (!secret) {
-    if (!accountId) throw new UserError("Inserisci la password");
+    if (!accountId) throw userError(accounts, "test.passwordMissing");
     const stored = getAccountCredentials(db, accountId, { secretsKey: deps.secretsKey });
     if (SERVER_FIELDS.some((f) => f !== "imapSecurity" && f !== "smtpSecurity" && parsed[f] !== stored[f])) {
-      throw new UserError("Hai cambiato server, porta o nome utente: per provarli reinserisci la password");
+      throw userError(accounts, "test.changedServer");
     }
     // nor over a weaker channel than the one it is stored for
     if (parsed.imapSecurity !== stored.imapSecurity || parsed.smtpSecurity !== stored.smtpSecurity) {
-      throw new UserError("Hai cambiato il tipo di sicurezza: per provarlo reinserisci la password");
+      throw userError(accounts, "test.changedSecurity");
     }
     secret = stored.password;
   }
@@ -74,13 +77,15 @@ export function connectionCredentials(db: Db, input: ConnectionInput, deps: Conn
 }
 
 /** `ImapError` and `SmtpError` are `UserError`s with safe sentences; anything else stays generic. */
-function failure(e: unknown, protocol: "IMAP" | "SMTP"): ConnectionCheck {
-  if (e instanceof UserError) return { ok: false, error: e.message };
+function failure(e: unknown, protocol: "IMAP" | "SMTP", locale: Locale): ConnectionCheck {
+  const t = tFor(accounts, locale);
+  if (e instanceof UserError) return { ok: false, error: userMessage(e, "mail:test-connection", locale) };
   console.error(`[mail:test-connection] ${protocol}: ${e instanceof Error ? e.name : "errore"}`);
-  return { ok: false, error: `Connessione ${protocol} non riuscita` };
+  return { ok: false, error: t("test.failed", { protocol }) };
 }
 
-export async function testAccountConnection(db: Db, input: ConnectionInput, deps: ConnectionDeps = {}): Promise<ConnectionTest> {
+export async function testAccountConnection(db: Db, input: ConnectionInput, deps: ConnectionDeps = {}, locale: Locale = "it"): Promise<ConnectionTest> {
+  const t = tFor(accounts, locale);
   const credentials = connectionCredentials(db, input, deps);
 
   const imap = async (): Promise<ConnectionCheck> => {
@@ -88,21 +93,21 @@ export async function testAccountConnection(db: Db, input: ConnectionInput, deps
       const port = await (deps.openImap ?? openImap)(credentials);
       try {
         const folders = await port.listFolders();
-        return { ok: true, detail: `Accesso riuscito, ${folders.length} cartelle` };
+        return { ok: true, detail: t.plural("test.imapOk", folders.length) };
       } finally {
         await port.close().catch(() => {});
       }
     } catch (e) {
-      return failure(e, "IMAP");
+      return failure(e, "IMAP", locale);
     }
   };
 
   const smtp = async (): Promise<ConnectionCheck> => {
     try {
       await (deps.testSmtp ?? testSmtpConnection)(credentials);
-      return { ok: true, detail: "Accesso riuscito" };
+      return { ok: true, detail: t("test.smtpOk") };
     } catch (e) {
-      return failure(e, "SMTP");
+      return failure(e, "SMTP", locale);
     }
   };
 

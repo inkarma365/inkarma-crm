@@ -1,6 +1,9 @@
 import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { pushSubscription, user } from "@/db/schema";
+import emailTeam from "@/i18n/messages/email-team";
+import { isLocale, type Locale } from "@/i18n/locales";
+import { tFor } from "@/i18n/translate";
 import type { Mailer, NotifyPayload } from "./deps";
 import { brandWithLogo } from "./email/brand";
 import { teamNotificationEmail } from "./email/content";
@@ -59,26 +62,49 @@ export async function notify(db: Db, p: NotifyPayload, deps: NotifyDeps): Promis
     const ids = [...new Set(p.userIds)];
     if (ids.length === 0) return;
     const users = db
-      .select({ id: user.id, email: user.email, notifyPush: user.notifyPush, notifyEmail: user.notifyEmail })
+      .select({
+        id: user.id,
+        email: user.email,
+        locale: user.locale,
+        notifyPush: user.notifyPush,
+        notifyEmail: user.notifyEmail,
+      })
       .from(user)
       .where(and(inArray(user.id, ids), or(isNull(user.banned), eq(user.banned, false))))
       .all();
     const url = appPath(p.url);
-    const message: PushMessage = {
-      title: p.title,
-      body: p.body,
-      url,
-      tag: p.tag || url, // by default a newer notification about the same job replaces the older one
-      ...(p.badge !== undefined ? { badge: p.badge } : {}),
-    };
     const baseUrl = deps.baseUrl.replace(/\/+$/, "");
-    const mail = teamNotificationEmail(
-      { title: p.title, body: p.body },
-      `${baseUrl}${url}`,
-      `Notifica automatica del CRM inKarma. Puoi disattivare le email dal tuo profilo: ${baseUrl}/profilo`,
-    );
+
+    // One rendering per language among the recipients (legacy payloads: Italian for everybody).
+    const rendered = new Map<Locale, { message: PushMessage; mail: ReturnType<typeof teamNotificationEmail> }>();
+    const renderFor = (locale: Locale) => {
+      const key: Locale = p.text ? locale : "it";
+      let entry = rendered.get(key);
+      if (!entry) {
+        const text = p.text ? p.text(key) : { title: p.title, body: p.body };
+        entry = {
+          message: {
+            title: text.title,
+            body: text.body,
+            url,
+            tag: p.tag || url, // by default a newer notification about the same job replaces the older one
+            ...(p.badge !== undefined ? { badge: p.badge } : {}),
+          },
+          mail: teamNotificationEmail(
+            text,
+            `${baseUrl}${url}`,
+            tFor(emailTeam, key)("footerWithProfile", { url: `${baseUrl}/profilo` }),
+            key,
+          ),
+        };
+        rendered.set(key, entry);
+      }
+      return entry;
+    };
+
     await Promise.all(
       users.map(async (u) => {
+        const { message, mail } = renderFor(isLocale(u.locale) ? u.locale : "it");
         if (u.notifyPush && p.channels?.push !== false) {
           try {
             await pushToUser(db, u.id, message, deps.sendPush);

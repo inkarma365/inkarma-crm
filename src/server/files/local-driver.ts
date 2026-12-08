@@ -1,3 +1,7 @@
+import fileMessages from "@/i18n/messages/server-files";
+import type { Locale } from "@/i18n/locales";
+import { tFor } from "@/i18n/translate";
+import { userError } from "@/server/errors";
 // Storage on a folder of the server's disk. Every path is resolved and checked to stay inside the
 // root, also after realpath (a symbolic link cannot lead out). Agent F1.
 import { randomBytes } from "node:crypto";
@@ -6,7 +10,6 @@ import { lstat, mkdir, readdir, realpath, rename, rm, statfs, unlink } from "nod
 import path from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { UserError } from "@/server/errors";
 import { baseName, DriveNotFoundError, guessMime, normalizeDrivePath } from "./paths";
 import type { ByteRange, DriveEntry, SpaceInfo, StorageDriver } from "./types";
 
@@ -47,7 +50,7 @@ export class LocalDriver implements StorageDriver {
     const norm = normalizeDrivePath(p);
     const root = await this.rootDir();
     const abs = norm ? path.join(/*turbopackIgnore: true*/ root, ...norm.split("/")) : root;
-    if (!isInside(root, abs)) throw new UserError("Percorso non valido");
+    if (!isInside(root, abs)) throw userError(fileMessages, "message8");
     let cur = abs;
     for (;;) {
       let exists = true;
@@ -70,9 +73,9 @@ export class LocalDriver implements StorageDriver {
           real = await realpath(/*turbopackIgnore: true*/ cur);
         } catch {
           // a dangling link: where it points is unknown, so it is not trusted
-          throw new UserError("Percorso non valido");
+          throw userError(fileMessages, "message8");
         }
-        if (!isInside(root, real)) throw new UserError("Percorso non valido");
+        if (!isInside(root, real)) throw userError(fileMessages, "message8");
         break;
       }
       const up = path.dirname(cur);
@@ -95,13 +98,13 @@ export class LocalDriver implements StorageDriver {
     };
   }
 
-  async check(): Promise<{ ok: true } | { ok: false; error: string }> {
+  async check(locale: Locale = "it"): Promise<{ ok: true } | { ok: false; error: string }> {
     try {
       await this.rootDir();
       await statfs(/*turbopackIgnore: true*/ this.root);
       return { ok: true };
     } catch {
-      return { ok: false, error: "La cartella dei file sul server non è accessibile" };
+      return { ok: false, error: tFor(fileMessages, locale)("localUnavailable") };
     }
   }
 
@@ -127,7 +130,7 @@ export class LocalDriver implements StorageDriver {
       names = await readdir(/*turbopackIgnore: true*/ abs);
     } catch (e) {
       if (code(e) === "ENOENT") throw new DriveNotFoundError();
-      if (code(e) === "ENOTDIR") throw new UserError("Non è una cartella");
+      if (code(e) === "ENOTDIR") throw userError(fileMessages, "message29");
       throw e;
     }
     const out: DriveEntry[] = [];
@@ -151,21 +154,21 @@ export class LocalDriver implements StorageDriver {
     if (!st || st.type !== "file") throw new DriveNotFoundError();
     const abs = await this.resolve(norm);
     if (range && (range.start < 0 || range.end < range.start || range.start >= (st.size ?? 0))) {
-      throw new UserError("Intervallo non valido");
+      throw userError(fileMessages, "message28");
     }
     return createReadStream(/*turbopackIgnore: true*/ abs, range ? { start: range.start, end: range.end } : undefined);
   }
 
   async write(p: string, body: Readable, size?: number): Promise<void> {
     const norm = normalizeDrivePath(p);
-    if (!norm) throw new UserError("Percorso non valido");
+    if (!norm) throw userError(fileMessages, "message8");
     const abs = await this.resolve(norm);
     const existing = await this.stat(norm);
-    if (existing?.type === "dir") throw new UserError("Esiste già una cartella con questo nome");
+    if (existing?.type === "dir") throw userError(fileMessages, "message60");
     const parent = await this.stat(norm.includes("/") ? norm.slice(0, norm.lastIndexOf("/")) : "");
     if (!parent || parent.type !== "dir") {
       body.destroy();
-      throw new UserError("La cartella di destinazione non esiste");
+      throw userError(fileMessages, "message24");
     }
     // write beside the target and rename: a reader never sees half a file, a failure leaves nothing
     const tmp = path.join(/*turbopackIgnore: true*/ path.dirname(abs), `${TMP_PREFIX}${randomBytes(8).toString("hex")}`);
@@ -175,11 +178,11 @@ export class LocalDriver implements StorageDriver {
     });
     try {
       await pipeline(body, createWriteStream(/*turbopackIgnore: true*/ tmp, { flags: "wx" }));
-      if (size !== undefined && written !== size) throw new UserError("Il file è incompleto: caricamento interrotto");
+      if (size !== undefined && written !== size) throw userError(fileMessages, "message30");
       await rename(/*turbopackIgnore: true*/ tmp, /*turbopackIgnore: true*/ abs);
     } catch (e) {
       await unlink(/*turbopackIgnore: true*/ tmp).catch(() => undefined);
-      if (code(e) === "ENOSPC") throw new UserError("Spazio esaurito sul disco del server");
+      if (code(e) === "ENOSPC") throw userError(fileMessages, "message50");
       throw e;
     }
   }
@@ -190,8 +193,8 @@ export class LocalDriver implements StorageDriver {
     try {
       await mkdir(/*turbopackIgnore: true*/ abs, { recursive: true });
     } catch (e) {
-      if (code(e) === "EEXIST" || code(e) === "ENOTDIR") throw new UserError("Esiste già un file con questo nome");
-      if (code(e) === "ENOSPC") throw new UserError("Spazio esaurito sul disco del server");
+      if (code(e) === "EEXIST" || code(e) === "ENOTDIR") throw userError(fileMessages, "message32");
+      if (code(e) === "ENOSPC") throw userError(fileMessages, "message50");
       throw e;
     }
   }
@@ -199,17 +202,17 @@ export class LocalDriver implements StorageDriver {
   async move(from: string, to: string): Promise<void> {
     const f = normalizeDrivePath(from);
     const t = normalizeDrivePath(to);
-    if (!f || !t) throw new UserError("Non si può spostare la cartella principale");
-    if (t === f || t.startsWith(`${f}/`)) throw new UserError("Non si può spostare una cartella dentro sé stessa");
+    if (!f || !t) throw userError(fileMessages, "message33");
+    if (t === f || t.startsWith(`${f}/`)) throw userError(fileMessages, "message34");
     const absFrom = await this.resolve(f, true);
     const absTo = await this.resolve(t, true);
     if (!(await this.stat(f))) throw new DriveNotFoundError();
-    if (await this.statRaw(absTo)) throw new UserError("Esiste già un elemento con questo nome");
+    if (await this.statRaw(absTo)) throw userError(fileMessages, "message25");
     try {
       await rename(/*turbopackIgnore: true*/ absFrom, /*turbopackIgnore: true*/ absTo);
     } catch (e) {
-      if (code(e) === "ENOENT") throw new UserError("La cartella di destinazione non esiste");
-      if (code(e) === "ENOTEMPTY" || code(e) === "EEXIST") throw new UserError("Esiste già un elemento con questo nome");
+      if (code(e) === "ENOENT") throw userError(fileMessages, "message24");
+      if (code(e) === "ENOTEMPTY" || code(e) === "EEXIST") throw userError(fileMessages, "message25");
       throw e;
     }
   }
@@ -227,7 +230,7 @@ export class LocalDriver implements StorageDriver {
 
   async remove(p: string): Promise<void> {
     const norm = normalizeDrivePath(p);
-    if (!norm) throw new UserError("Non si può eliminare la cartella principale");
+    if (!norm) throw userError(fileMessages, "message35");
     const abs = await this.resolve(norm, true);
     // rm does not follow links: a link inside the tree is removed, never its target
     await rm(/*turbopackIgnore: true*/ abs, { recursive: true, force: true });

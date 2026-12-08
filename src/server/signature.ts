@@ -7,26 +7,31 @@ import { attachment, customer, job, jobAssignee, note, user, type JobSignature, 
 import { categoriesText } from "@/domain/categories";
 import { receiptFilename, SIGN_LINK_CLOSED } from "@/domain/documents";
 import { projectHref } from "@/domain/paths";
-import { cleanPersonName, NAME_ERROR, personNameError } from "@/domain/person-name";
+import { cleanPersonName, NAME_ERROR, NAME_MAX, personNameError } from "@/domain/person-name";
 import { buildWhatsAppUrl } from "@/domain/phone";
 import { isTerminal } from "@/domain/status";
 import { formatDate, formatWhen } from "@/lib/format";
 import { renderReceipt } from "@/pdf/receipt";
 import { saveAttachment, uploadsDir, type Attachment } from "@/server/attachments";
 import { loadJobCatalog } from "@/server/categories";
-import { CONDITIONS_CHANGED, currentConditions, snapshotConditions } from "@/server/conditions";
+import { currentConditions, snapshotConditions } from "@/server/conditions";
 import { requirePublicBaseUrl, type Deps } from "@/server/deps";
 import { brandWithLogo } from "@/server/email/brand";
 import { signLinkEmail } from "@/server/email/content";
 import { sendCustomerEmail } from "@/server/email/send";
-import { UserError } from "@/server/errors";
+import type { Locale } from "@/i18n/locales";
+import domainMessages from "@/i18n/messages/server-domain";
+import notifyErrors from "@/i18n/messages/notify-errors";
+import notifyText from "@/i18n/messages/notify-text";
+import { tFor } from "@/i18n/translate";
+import { userError } from "@/server/errors";
 import { fireNotify, type Job } from "@/server/jobs";
 import { SMTP_MISSING } from "@/server/mailer";
 import { addNote } from "@/server/notes";
 import { inspectPng, pngDimensions } from "@/server/png";
 import { isPublicToken } from "@/server/public-job";
 import { getSettings, type Settings } from "@/server/settings";
-import { jobMessageContext, STALE_STATUS } from "@/server/status";
+import { jobMessageContext } from "@/server/status";
 
 /** Largest accepted signature image, decoded. */
 export const SIGNATURE_MAX_BYTES = 300 * 1024;
@@ -40,10 +45,10 @@ export const SIGN_TOKEN_BYTES = 32;
  */
 export const CUSTOMER_ACTOR = "cliente";
 
-export const SIGNATURE_NOT_PNG = "Firma non valida: serve un'immagine PNG. Cancella e firma di nuovo";
-export const SIGNATURE_TOO_LARGE = "Firma troppo grande (massimo 300 KB): cancella e firma di nuovo";
-export const ALREADY_SIGNED = "La scheda progetto è già firmata: conferma la sostituzione della firma";
-export const SIGN_LINK_EMAIL_FAILED = "Invio dell'email non riuscito: copia il link o invialo su WhatsApp";
+export const SIGNATURE_NOT_PNG = notifyErrors.it.signature.notPng;
+export const SIGNATURE_TOO_LARGE = notifyErrors.it.signature.tooLarge;
+export const ALREADY_SIGNED = notifyErrors.it.signature.alreadySigned;
+export const SIGN_LINK_EMAIL_FAILED = notifyErrors.it.signature.emailFailed;
 export { SIGN_LINK_CLOSED };
 
 const DAY_MS = 86_400_000;
@@ -75,25 +80,27 @@ export const SIGNATURE_MODE_TEXT: Record<SignatureMode, string> = {
  * alone (44 base64 characters), and only then the full decode and inflate. Returns the bytes.
  */
 export function decodeSignaturePng(dataUrl: unknown): Buffer {
-  if (typeof dataUrl !== "string" || !dataUrl.startsWith(PNG_PREFIX)) throw new UserError(SIGNATURE_NOT_PNG);
+  if (typeof dataUrl !== "string" || !dataUrl.startsWith(PNG_PREFIX)) throw userError(notifyErrors, "signature.notPng");
   // checked before decoding, so an oversized string is never decoded
-  if (dataUrl.length > SIGNATURE_DATA_URL_MAX) throw new UserError(SIGNATURE_TOO_LARGE);
+  if (dataUrl.length > SIGNATURE_DATA_URL_MAX) throw userError(notifyErrors, "signature.tooLarge");
   const b64 = dataUrl.slice(PNG_PREFIX.length);
-  if (b64.length % 4 !== 0 || !BASE64.test(b64)) throw new UserError(SIGNATURE_NOT_PNG);
+  if (b64.length % 4 !== 0 || !BASE64.test(b64)) throw userError(notifyErrors, "signature.notPng");
   const dims = pngDimensions(Buffer.from(b64.slice(0, 32), "base64")); // 24 header bytes
   if (!dims || !dims.width || !dims.height || dims.width > SIGNATURE_MAX_SIDE.w || dims.height > SIGNATURE_MAX_SIDE.h) {
-    throw new UserError(SIGNATURE_NOT_PNG);
+    throw userError(notifyErrors, "signature.notPng");
   }
   const buf = Buffer.from(b64, "base64");
-  if (buf.length > SIGNATURE_MAX_BYTES) throw new UserError(SIGNATURE_TOO_LARGE);
-  if (!inspectPng(buf, SIGNATURE_MAX_SIDE)) throw new UserError(SIGNATURE_NOT_PNG);
+  if (buf.length > SIGNATURE_MAX_BYTES) throw userError(notifyErrors, "signature.tooLarge");
+  if (!inspectPng(buf, SIGNATURE_MAX_SIDE)) throw userError(notifyErrors, "signature.notPng");
   return buf;
 }
 
 /** The signer's name, cleaned (person-name rules: at least 2 letters, Italian errors). */
 function signerNameOf(raw: unknown): string {
   const err = typeof raw === "string" ? personNameError(raw) : NAME_ERROR;
-  if (err) throw new UserError(err);
+  if (err) throw err === NAME_ERROR
+    ? userError(domainMessages, "person.error")
+    : userError(domainMessages, "person.tooLong", { max: NAME_MAX });
   return cleanPersonName(raw as string);
 }
 
@@ -114,12 +121,15 @@ export function archivedSignatureText(sig: JobSignature, recordedBy: string | nu
     recordedBy ? `registrata da ${recordedBy}` : null,
     sig.scanAttachmentId ? "con scansione allegata" : null,
   ].filter(Boolean);
+  // i18n: data (timeline note stored in Italian)
   return `Firma precedente sostituita: ${details.join(", ")}. L'immagine resta tra gli allegati del progetto.`;
 }
 
 /** Timeline note recorded with every signature: "Scheda progetto firmata su schermo / online da <nome>", "… su carta". */
 export function signedNoteText(sig: JobSignature): string {
+  // i18n: data (timeline note stored in Italian)
   if (sig.mode === "carta") return `Scheda progetto firmata su carta${sig.scanAttachmentId ? " (scansione allegata)" : ""}`;
+  // i18n: data (timeline note stored in Italian)
   return `Scheda progetto firmata ${sig.mode === "link" ? "online" : "su schermo"}${sig.name ? ` da ${sig.name}` : ""}`;
 }
 
@@ -137,7 +147,7 @@ type Tx = Db;
  */
 function writeSignature(tx: Tx, current: Job, sig: JobSignature, o: { replace: boolean; actorId: string; now: Date }) {
   const previous = current.signature;
-  if (previous && !o.replace) throw new UserError(ALREADY_SIGNED);
+  if (previous && !o.replace) throw userError(notifyErrors, "signature.alreadySigned");
   if (previous) {
     const recordedBy = previous.byUserId
       ? (tx.select({ name: user.name }).from(user).where(eq(user.id, previous.byUserId)).get()?.name ?? "utente rimosso")
@@ -210,8 +220,8 @@ export function saveScreenSignature(
   const name = signerNameOf(input.signerName);
   return inTransaction(db, (tx, track) => {
     const current = getJob(tx, input.jobId);
-    if (!current) throw new UserError("Progetto non trovato");
-    if (current.signature && !input.replace) throw new UserError(ALREADY_SIGNED);
+    if (!current) throw userError(notifyErrors, "job.notFound");
+    if (current.signature && !input.replace) throw userError(notifyErrors, "signature.alreadySigned");
     const a = track(saveAttachment(tx, { jobId: current.id, kind: "firma", file: { buffer: png, mime: "image/png" } }, byUserId ?? CUSTOMER_ACTOR, now));
     const sig: JobSignature = {
       mode: "schermo",
@@ -240,11 +250,11 @@ export function markPaperSigned(db: Db, input: PaperSignatureInput, byUserId: st
 
 function writePaper(tx: Tx, input: PaperSignatureInput, byUserId: string, now: Date): JobSignature {
   const current = getJob(tx, input.jobId);
-  if (!current) throw new UserError("Progetto non trovato");
+  if (!current) throw userError(notifyErrors, "job.notFound");
   if (input.scanAttachmentId) {
     const scan = tx.select().from(attachment).where(eq(attachment.id, input.scanAttachmentId)).get();
     if (!scan || scan.jobId !== current.id || scan.kind !== "scansione_firma") {
-      throw new UserError("Scansione della firma non trovata: caricala di nuovo");
+      throw userError(notifyErrors, "signature.scanMissing");
     }
   }
   const sig: JobSignature = {
@@ -269,9 +279,9 @@ export function markPaperSignedWithScan(
 ): JobSignature {
   return inTransaction(db, (tx, track) => {
     const current = getJob(tx, input.jobId);
-    if (!current) throw new UserError("Progetto non trovato");
+    if (!current) throw userError(notifyErrors, "job.notFound");
     // checked before the file is written
-    if (current.signature && !input.replace) throw new UserError(ALREADY_SIGNED);
+    if (current.signature && !input.replace) throw userError(notifyErrors, "signature.alreadySigned");
     const scan = input.scan
       ? track(saveAttachment(tx, { jobId: input.jobId, kind: "scansione_firma", file: input.scan }, byUserId, now))
       : null;
@@ -317,12 +327,14 @@ export async function createSignLink(
      * and nothing is written, instead of silently replacing the link already emailed.
      */
     expectedUpdatedAt?: number;
+    /** Language of the operator, for the `emailError` text shown to them (default Italian). */
+    locale?: Locale;
   },
 ): Promise<SignLinkResult> {
   const ctx = jobMessageContext(db, jobId, deps.baseUrl);
-  if (!ctx) throw new UserError("Progetto non trovato");
-  if (isTerminal(ctx.job.status)) throw new UserError(SIGN_LINK_CLOSED);
-  if (ctx.job.signature && !opts.replace) throw new UserError(ALREADY_SIGNED);
+  if (!ctx) throw userError(notifyErrors, "job.notFound");
+  if (isTerminal(ctx.job.status)) throw userError(notifyErrors, "signature.linkClosed");
+  if (ctx.job.signature && !opts.replace) throw userError(notifyErrors, "signature.alreadySigned");
   requirePublicBaseUrl(); // production without PUBLIC_BASE_URL: never send a localhost link
 
   const now = deps.now();
@@ -330,10 +342,10 @@ export async function createSignLink(
   const expiresAt = new Date(now.getTime() + SIGN_LINK_DAYS * DAY_MS);
   const writtenAt = db.transaction((tx) => {
     const cur = tx.select({ status: job.status, signature: job.signature, updatedAt: job.updatedAt }).from(job).where(eq(job.id, jobId)).get();
-    if (!cur) throw new UserError("Progetto non trovato");
-    if (opts.expectedUpdatedAt !== undefined && cur.updatedAt.getTime() !== opts.expectedUpdatedAt) throw new UserError(STALE_STATUS);
-    if (isTerminal(cur.status)) throw new UserError(SIGN_LINK_CLOSED);
-    if (cur.signature && !opts.replace) throw new UserError(ALREADY_SIGNED);
+    if (!cur) throw userError(notifyErrors, "job.notFound");
+    if (opts.expectedUpdatedAt !== undefined && cur.updatedAt.getTime() !== opts.expectedUpdatedAt) throw userError(notifyErrors, "job.stale");
+    if (isTerminal(cur.status)) throw userError(notifyErrors, "signature.linkClosed");
+    if (cur.signature && !opts.replace) throw userError(notifyErrors, "signature.alreadySigned");
     // strictly increasing, so a second page holding the old value is always stale
     const updatedAt = new Date(Math.max(now.getTime(), cur.updatedAt.getTime() + 1));
     tx.update(job).set({ signToken: token, signTokenExpiresAt: expiresAt, updatedAt }).where(eq(job.id, jobId)).run();
@@ -358,7 +370,9 @@ export async function createSignLink(
       emailedTo = email;
     } catch (e) {
       console.error("[createSignLink]", e);
-      emailError = e instanceof Error && e.message === SMTP_MISSING ? SMTP_MISSING : SIGN_LINK_EMAIL_FAILED;
+      emailError = tFor(notifyErrors, opts.locale ?? "it")(
+        e instanceof Error && e.message === SMTP_MISSING ? "email.smtpMissing" : "signature.emailFailed",
+      );
     }
   }
   const whatsappUrl = buildWhatsAppUrl(
@@ -458,7 +472,7 @@ export function signByToken(db: Db, input: SignByTokenInput, deps: Deps): SignBy
     const current = state.job;
     // the customer signs exactly the text the page showed (snapshotted by writeSignature)
     if (input.conditionsHash !== undefined && input.conditionsHash !== currentConditions(getSettings(tx)).hash) {
-      throw new UserError(CONDITIONS_CHANGED);
+      throw userError(notifyErrors, "signature.conditionsChanged");
     }
     const a = track(
       saveAttachment(tx, { jobId: current.id, kind: "firma", file: { buffer: png, mime: "image/png" } }, CUSTOMER_ACTOR, now),
@@ -487,8 +501,13 @@ export function signByToken(db: Db, input: SignByTokenInput, deps: Deps): SignBy
       .map((r) => r.userId);
     fireNotify(deps, {
       userIds,
-      title: `Scheda progetto firmata · ${out.job.code}`,
-      body: `${name} ha firmato online la scheda del progetto «${out.job.title}»`,
+      text: (locale) => {
+        const t = tFor(notifyText, locale);
+        return {
+          title: t("signature.title", { code: out.job!.code }),
+          body: t("signature.body", { name, title: out.job!.title }),
+        };
+      },
       url: projectHref(out.job.id),
     });
   }

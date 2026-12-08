@@ -24,6 +24,9 @@ import {
   type PowChallengePayload,
 } from "@/domain/tickets/pow";
 import { normalizeDomain } from "@/domain/tickets/text";
+import { isLocale } from "@/i18n/locales";
+import push from "@/i18n/messages/ticketsrv-push";
+import { tFor } from "@/i18n/translate";
 import { pushToUser } from "@/server/notify";
 import { sendPush as realSendPush, type SendPush } from "@/server/push";
 import { getSettings } from "@/server/settings";
@@ -213,17 +216,15 @@ export function submissionsLastHour(db: Db, now: Date): number {
 export async function pushLoadAlert(db: Db, send: SendPush = realSendPush): Promise<void> {
   try {
     const admins = db
-      .select({ id: userTable.id })
+      .select({ id: userTable.id, locale: userTable.locale })
       .from(userTable)
       .where(and(eq(userTable.role, "admin"), eq(userTable.banned, false)))
       .all();
-    const message = {
-      title: "Troppe richieste di assistenza",
-      body: "Il modulo pubblico ha ricevuto più di 100 richieste nell'ultima ora ed è stato chiuso per qualche minuto.",
-      url: "/impostazioni/assistenza",
-      tag: "ticket:load",
+    const message = (locale: unknown) => {
+      const t = tFor(push, isLocale(locale) ? locale : "it");
+      return { title: t("loadTitle"), body: t("loadBody"), url: "/impostazioni/assistenza", tag: "ticket:load" };
     };
-    await Promise.all(admins.map((a) => pushToUser(db, a.id, message, send)));
+    await Promise.all(admins.map((a) => pushToUser(db, a.id, message(a.locale), send)));
   } catch (e) {
     console.error("[tickets] avviso di carico non riuscito", e instanceof Error ? e.message : e);
   }

@@ -5,6 +5,8 @@ import type { ActionState } from "@/components/mail/settings/logic";
 import { getDb } from "@/db/client";
 import type { Category } from "@/domain/mail/types";
 import { aiSettingsSchema } from "@/domain/settings-validation";
+import messages from "@/i18n/messages/mailset-ai-assistant";
+import { getLocale, getT } from "@/i18n/server";
 import { requireAdmin } from "@/lib/session";
 import { z } from "@/lib/zod-it";
 import { assertModelAvailable } from "@/server/ai/models";
@@ -36,7 +38,7 @@ export async function saveAiSettingsAction(input: unknown): Promise<ActionState>
     revalidatePath("/posta", "layout");
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "settings:ai") };
+    return { ok: false, error: userMessage(e, "settings:ai", await getLocale()) };
   }
 }
 
@@ -45,18 +47,19 @@ export type MessageChoice = { id: string; from: string; subject: string; receive
 export async function recentMessagesAction(accountId: string): Promise<ActionState<{ messages: MessageChoice[] }>> {
   const admin = await requireAdmin();
   try {
+    const t = await getT(messages);
     const { items } = listMessages(getDb(), admin, { accountId: id.parse(accountId), view: "arrivo", limit: 30 });
     return {
       ok: true,
       messages: items.map((m) => ({
         id: m.id,
         from: m.from.name || m.from.address,
-        subject: m.subject || "(senza oggetto)",
+        subject: m.subject || t("page.noSubject"),
         receivedAt: m.receivedAt,
       })),
     };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "mail:test-messages") };
+    return { ok: false, error: userMessage(e, "mail:test-messages", await getLocale()) };
   }
 }
 
@@ -65,7 +68,7 @@ export async function testModelAction(input: TestModelInput): Promise<ActionStat
   try {
     return { ok: true, result: await testModel(getDb(), admin, input) };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "ai:test-model") };
+    return { ok: false, error: userMessage(e, "ai:test-model", await getLocale()) };
   }
 }
 
@@ -80,6 +83,6 @@ export async function createSuggestedRuleAction(suggestion: {
     revalidatePath("/posta", "layout");
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "mail:rule-suggestion") };
+    return { ok: false, error: userMessage(e, "mail:rule-suggestion", await getLocale()) };
   }
 }

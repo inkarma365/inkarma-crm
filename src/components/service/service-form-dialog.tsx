@@ -13,6 +13,9 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { centsToInput, parseEuro } from "@/domain/money";
+import { useT } from "@/i18n/client";
+import calendarService from "@/i18n/messages/calendar-service";
+import common from "@/i18n/messages/common";
 
 const NO_DOMAIN = "none";
 
@@ -30,6 +33,7 @@ const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/R
 
 /** "Aggiungi servizio": a button that opens the form. */
 export function AddServiceButton({ customerId, options }: { customerId: string; options: ServiceFormOptions }) {
+  const t = useT(calendarService);
   const [open, setOpen] = useState(false);
   const [gen, setGen] = useState(0);
   return (
@@ -43,7 +47,7 @@ export function AddServiceButton({ customerId, options }: { customerId: string; 
       <DialogTrigger asChild>
         <Button variant="outline" className="h-11 md:h-9">
           <Plus aria-hidden />
-          Aggiungi servizio
+          {t("form.add")}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
@@ -91,6 +95,8 @@ function ServiceForm({
 }) {
   const uid = useId();
   const id = (k: string) => `${uid}-${k}`;
+  const t = useT(calendarService);
+  const tc = useT(common);
   const monthsOf = (p: string) => options.periods.find((x) => x.value === p)?.months ?? 12;
   const [kind, setKind] = useState(service?.kind ?? "hosting");
   const [description, setDescription] = useState(service?.description ?? "");
@@ -120,12 +126,12 @@ function ServiceForm({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!description.trim()) return fail("description", "Scrivi una descrizione");
+    if (!description.trim()) return fail("description", t("validation.description"));
     const priceCents = parseEuro(price.trim() || "0");
-    if (priceCents === null) return fail("priceCents", "Importo non valido (esempio: 120,00)");
+    if (priceCents === null) return fail("priceCents", t("validation.price"));
     const costCents = cost.trim() ? parseEuro(cost.trim()) : null;
-    if (cost.trim() && costCents === null) return fail("costCents", "Importo non valido (esempio: 80,00)");
-    if (!nextRenewalAt) return fail("nextRenewalAt", "Indica il prossimo rinnovo");
+    if (cost.trim() && costCents === null) return fail("costCents", t("validation.cost"));
+    if (!nextRenewalAt) return fail("nextRenewalAt", t("validation.nextRenewal"));
     const payload = {
       kind,
       description,
@@ -143,7 +149,7 @@ function ServiceForm({
     start(async () => {
       const r = service ? await updateServiceAction(service.id, customerId, payload) : await createServiceAction(customerId, payload);
       if (!r.ok) return fail(null, r.error);
-      toast.success(service ? "Servizio aggiornato" : "Servizio aggiunto");
+      toast.success(service ? t("form.updated") : t("form.added"));
       onDone();
     });
   }
@@ -160,13 +166,13 @@ function ServiceForm({
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>{service ? "Modifica servizio" : "Nuovo servizio"}</DialogTitle>
-        <DialogDescription>Gli importi sono in euro, IVA esclusa, per ogni periodo di fatturazione.</DialogDescription>
+        <DialogTitle>{service ? t("form.titleEdit") : t("form.titleNew")}</DialogTitle>
+        <DialogDescription>{t("form.intro")}</DialogDescription>
       </DialogHeader>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid gap-2">
-          <Label htmlFor={id("kind")}>Tipo</Label>
+          <Label htmlFor={id("kind")}>{t("form.kind")}</Label>
           <Select value={kind} onValueChange={setKind} disabled={pending}>
             <SelectTrigger id={id("kind")} className="h-11! w-full md:h-9!">
               <SelectValue />
@@ -181,7 +187,7 @@ function ServiceForm({
           </Select>
         </div>
         <div className="grid gap-2">
-          <Label htmlFor={id("period")}>Periodicità</Label>
+          <Label htmlFor={id("period")}>{t("form.period")}</Label>
           <Select
             value={period}
             onValueChange={(p) => {
@@ -205,13 +211,13 @@ function ServiceForm({
       </div>
 
       <div className="grid gap-2">
-        <Label htmlFor={id("description")}>Descrizione</Label>
+        <Label htmlFor={id("description")}>{t("form.description")}</Label>
         <Input
           id={id("description")}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           maxLength={200}
-          placeholder="Hosting Piano Pro"
+          placeholder={t("form.descriptionPlaceholder")}
           aria-invalid={inv("description")}
           aria-describedby={desc("description")}
           className="h-11 md:h-9"
@@ -223,13 +229,13 @@ function ServiceForm({
 
       {options.domains.length > 0 && (
         <div className="grid gap-2">
-          <Label htmlFor={id("domain")}>Dominio collegato (facoltativo)</Label>
+          <Label htmlFor={id("domain")}>{t("form.domain")}</Label>
           <Select value={domainId} onValueChange={setDomainId} disabled={pending}>
             <SelectTrigger id={id("domain")} className="h-11! w-full md:h-9!">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={NO_DOMAIN}>Nessuno</SelectItem>
+              <SelectItem value={NO_DOMAIN}>{tc("none")}</SelectItem>
               {options.domains.map((d) => (
                 <SelectItem key={d.id} value={d.id}>
                   {d.name}
@@ -242,7 +248,7 @@ function ServiceForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid gap-2">
-          <Label htmlFor={id("priceCents")}>Prezzo al cliente (€)</Label>
+          <Label htmlFor={id("priceCents")}>{t("form.price")}</Label>
           <Input
             id={id("priceCents")}
             value={price}
@@ -258,7 +264,7 @@ function ServiceForm({
           {err("priceCents")}
         </div>
         <div className="grid gap-2">
-          <Label htmlFor={id("costCents")}>Costo per noi (€, facoltativo)</Label>
+          <Label htmlFor={id("costCents")}>{t("form.cost")}</Label>
           <Input
             id={id("costCents")}
             value={cost}
@@ -276,7 +282,7 @@ function ServiceForm({
       </div>
 
       <div className="grid gap-2">
-        <Label htmlFor={id("provider")}>Fornitore (facoltativo)</Label>
+        <Label htmlFor={id("provider")}>{t("form.provider")}</Label>
         <Input
           id={id("provider")}
           value={provider}
@@ -291,7 +297,7 @@ function ServiceForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid gap-2">
-          <Label htmlFor={id("startedAt")}>Data di inizio</Label>
+          <Label htmlFor={id("startedAt")}>{t("form.startedAt")}</Label>
           <Input
             id={id("startedAt")}
             type="date"
@@ -305,7 +311,7 @@ function ServiceForm({
           />
         </div>
         <div className="grid gap-2">
-          <Label htmlFor={id("nextRenewalAt")}>Prossimo rinnovo</Label>
+          <Label htmlFor={id("nextRenewalAt")}>{t("form.nextRenewal")}</Label>
           <Input
             id={id("nextRenewalAt")}
             type="date"
@@ -327,7 +333,7 @@ function ServiceForm({
         <div className="flex min-h-11 items-center gap-3 md:min-h-0">
           <Checkbox id={id("autoRenew")} checked={autoRenew} onCheckedChange={(v) => setAutoRenew(v === true)} disabled={pending} className="size-5" />
           <Label htmlFor={id("autoRenew")} className="flex-1 cursor-pointer font-normal">
-            Si rinnova in automatico
+            {t("form.autoRenew")}
           </Label>
         </div>
         <div className="flex min-h-11 items-center gap-3 md:min-h-0">
@@ -339,13 +345,13 @@ function ServiceForm({
             className="size-5"
           />
           <Label htmlFor={id("reminderEnabled")} className="flex-1 cursor-pointer font-normal">
-            Invia il promemoria di rinnovo al cliente
+            {t("form.reminder")}
           </Label>
         </div>
       </div>
 
       <div className="grid gap-2">
-        <Label htmlFor={id("notes")}>Note</Label>
+        <Label htmlFor={id("notes")}>{t("form.notes")}</Label>
         <Textarea id={id("notes")} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} disabled={pending} />
       </div>
 
@@ -357,12 +363,12 @@ function ServiceForm({
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className="h-11 md:h-9" disabled={pending}>
-            Annulla
+            {tc("cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className="h-11 md:h-9" disabled={pending}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          Salva
+          {tc("save")}
         </Button>
       </DialogFooter>
     </form>

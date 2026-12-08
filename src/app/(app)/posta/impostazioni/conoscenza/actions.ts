@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/components/mail/settings/logic";
 import { getDb } from "@/db/client";
 import type { KbDocInput } from "@/domain/mail/validation";
+import { getLocale } from "@/i18n/server";
 import { requireAdmin } from "@/lib/session";
 import { z } from "@/lib/zod-it";
 import { createKbDoc, deleteKbDoc, reorderKbDocs, updateKbDoc } from "@/server/ai/kb";
@@ -11,8 +12,8 @@ import { userMessage } from "@/server/errors";
 
 const id = z.string().min(1).max(64);
 
-function failed(e: unknown, context: string) {
-  return { ok: false as const, error: userMessage(e, context) };
+async function failed(e: unknown, context: string) {
+  return { ok: false as const, error: userMessage(e, context, await getLocale()) };
 }
 
 /** A null id creates the document. */

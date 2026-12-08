@@ -1,3 +1,5 @@
+import fileMessages from "@/i18n/messages/server-files";
+import { userError } from "@/server/errors";
 // Shares and transfers (docs/domini-servizi/DESIGN-FILE.md §5): public links to files of the CRM
 // storages, with optional expiry and password, personal links emailed to recipients, deletion of
 // a transfer's files at expiry. Public access rules live in shares-access.ts, downloads in
@@ -15,9 +17,8 @@ import {
 } from "@/db/schema";
 import { decryptSecret, encryptSecret } from "@/domain/crypto";
 import { romeDateKey } from "@/domain/rome-time";
-import { z } from "@/lib/zod-it";
+import { z, vmsg } from "@/lib/zod-it";
 import { publicBaseUrl, requirePublicBaseUrl, type Deps } from "@/server/deps";
-import { UserError } from "@/server/errors";
 import { brandFromSettings, brandWithLogo, type Brand } from "@/server/email/brand";
 import { shareEmail, type ShareEmailParts } from "@/server/email/content";
 import { composeEmail, logoAttachments, type ComposedEmail } from "@/server/email/send";
@@ -77,13 +78,13 @@ const cleanupTries = (): Map<string, number> => (gShares.__shareCleanupTries ??=
 function assertFilesNotBeingDeleted(storage: string, paths: readonly string[]): void {
   for (const d of deletingFiles().values()) {
     if (d.storage === storage && d.paths.some((dp) => paths.some((p) => pathsOverlap(dp, p)))) {
-      throw new UserError("Alcuni di questi file sono in fase di eliminazione: riprova tra qualche minuto");
+      throw userError(fileMessages, "message3");
     }
   }
 }
 
 function assertShareNotBeingDeleted(id: string): void {
-  if (deletingFiles().has(id)) throw new UserError("I file di questa condivisione sono in fase di eliminazione: riprova tra qualche minuto");
+  if (deletingFiles().has(id)) throw userError(fileMessages, "message4");
 }
 
 export type ShareStatus = "attivo" | "scaduto" | "revocato";
@@ -107,20 +108,20 @@ const tokenAad = (kind: "share" | "recipient", id: string) => `${kind}:${id}`;
 // ---------------------------------------------------------------------------------------------
 
 const inputSchema = z.object({
-  kind: z.enum(["link", "trasferimento"], { error: "Tipo di condivisione non valido" }),
-  storage: z.enum(STORAGE_IDS, { error: "Archivio non valido" }),
+  kind: z.enum(["link", "trasferimento"], { error: vmsg(fileMessages, "shareKind") }),
+  storage: z.enum(STORAGE_IDS, { error: vmsg(fileMessages, "shareStorage") }),
   title: z
-    .string({ error: "Scrivi un titolo" })
+    .string({ error: vmsg(fileMessages, "shareTitle") })
     .trim()
-    .min(1, "Scrivi un titolo")
-    .max(200, "Il titolo è troppo lungo (massimo 200 caratteri)"),
+    .min(1, vmsg(fileMessages, "shareTitle"))
+    .max(200, vmsg(fileMessages, "shareTitleLong")),
   message: z
     .string()
     .trim()
-    .max(2000, "Il messaggio è troppo lungo (massimo 2000 caratteri)")
+    .max(2000, vmsg(fileMessages, "shareMessageLong"))
     .nullish()
     .transform((v) => v || null),
-  paths: z.array(z.string({ error: "Percorso non valido" }), { error: "Scegli almeno un file o una cartella" }).min(1, "Scegli almeno un file o una cartella").max(200, "Troppi elementi: massimo 200"),
+  paths: z.array(z.string({ error: vmsg(fileMessages, "sharePath") }), { error: vmsg(fileMessages, "sharePaths") }).min(1, vmsg(fileMessages, "sharePaths")).max(200, vmsg(fileMessages, "sharePathsMax")),
 });
 
 /** Normalized, de-duplicated, lowercase email addresses (max 20); UserError on a bad one. */
@@ -129,10 +130,10 @@ export function parseRecipientEmails(raw: readonly string[] | undefined | null, 
   for (const r of raw ?? []) {
     const email = String(r).trim().toLowerCase();
     if (!email) continue;
-    if (!z.email().safeParse(email).success) throw new UserError(`Email non valida: ${email.slice(0, 80)}`);
+    if (!z.email().safeParse(email).success) throw userError(fileMessages, "invalidEmail", { email: email.slice(0, 80) });
     if (!out.includes(email)) out.push(email);
   }
-  if (out.length > max) throw new UserError(`Troppi destinatari: massimo ${max}`);
+  if (out.length > max) throw userError(fileMessages, "recipientsMax", { max });
   return out;
 }
 
@@ -140,7 +141,7 @@ export function parseRecipientEmails(raw: readonly string[] | undefined | null, 
 function parsePassword(raw: string | null | undefined): string | null {
   if (raw == null || raw === "") return null;
   if (raw.length < PASSWORD_MIN || raw.length > PASSWORD_MAX) {
-    throw new UserError(`La password deve avere da ${PASSWORD_MIN} a ${PASSWORD_MAX} caratteri`);
+    throw userError(fileMessages, "passwordLength", { min: PASSWORD_MIN, max: PASSWORD_MAX });
   }
   return raw;
 }
@@ -265,7 +266,7 @@ export async function createShare(
   deps: Deps,
 ): Promise<{ share: FileShare; url: string; recipients: FileShareRecipient[] }> {
   const parsed = inputSchema.safeParse(input);
-  if (!parsed.success) throw new UserError(parsed.error.issues[0]?.message ?? "Dati non validi");
+  if (!parsed.success) throw parsed.error;
   const { kind, storage, title, message } = parsed.data;
   const now = deps.now();
 
@@ -273,30 +274,30 @@ export async function createShare(
   const password = parsePassword(input.password);
   const expiresAt = input.expiresAt;
   if (expiresAt !== null && (!(expiresAt instanceof Date) || Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= now.getTime())) {
-    throw new UserError("La scadenza deve essere nel futuro");
+    throw userError(fileMessages, "message5");
   }
   const deleteFilesOnExpiry = input.deleteFilesOnExpiry ?? kind === "trasferimento";
   if (deleteFilesOnExpiry && kind !== "trasferimento") {
-    throw new UserError("Solo i trasferimenti possono eliminare i file alla scadenza");
+    throw userError(fileMessages, "message6");
   }
 
   const paths = [...new Set(parsed.data.paths.map((p) => normalizeDrivePath(p)))];
   for (const p of paths) {
-    if (p === "") throw new UserError("Non puoi condividere l'intero archivio: scegli file o cartelle");
-    if (!isCleanPath(p)) throw new UserError("Percorso non valido");
+    if (p === "") throw userError(fileMessages, "message7");
+    if (!isCleanPath(p)) throw userError(fileMessages, "message8");
     if (deleteFilesOnExpiry && !isInsideTransferRoot(p)) {
-      throw new UserError(`I file da eliminare alla scadenza devono stare nella cartella ${TRANSFER_ROOT}`);
+      throw userError(fileMessages, "transferFolder", { path: TRANSFER_ROOT });
     }
   }
 
   const customerId = input.customerId || null;
   if (customerId && !db.select({ id: customer.id }).from(customer).where(eq(customer.id, customerId)).get()) {
-    throw new UserError("Cliente non trovato");
+    throw userError(fileMessages, "message9");
   }
 
   const driver = getDriver(storage);
   for (const p of paths) {
-    if (!(await driver.stat(p))) throw new UserError(`«${baseName(p)}» non esiste più nell'archivio`);
+    if (!(await driver.stat(p))) throw userError(fileMessages, "missingFile", { name: baseName(p) });
   }
 
   requirePublicBaseUrl(); // production without PUBLIC_BASE_URL: never hand out a localhost link
@@ -494,14 +495,14 @@ export function getShareDetail(db: Db, id: string, now: Date = new Date()): Shar
 /** The generic link again (decrypts the stored token). */
 export function revealShareLink(db: Db, id: string, baseUrl: string = publicBaseUrl()): string {
   const s = db.select().from(fileShare).where(eq(fileShare.id, id)).get();
-  if (!s) throw new UserError("Condivisione non trovata");
+  if (!s) throw userError(fileMessages, "message10");
   return shareUrl(decryptSecret(s.tokenEnc, getSecretsKey(), tokenAad("share", s.id)), baseUrl);
 }
 
 /** A recipient's personal link again. */
 export function revealRecipientLink(db: Db, recipientId: string, baseUrl: string = publicBaseUrl()): string {
   const r = db.select().from(fileShareRecipient).where(eq(fileShareRecipient.id, recipientId)).get();
-  if (!r) throw new UserError("Destinatario non trovato");
+  if (!r) throw userError(fileMessages, "message11");
   return shareUrl(decryptSecret(r.tokenEnc, getSecretsKey(), tokenAad("recipient", r.id)), baseUrl);
 }
 
@@ -511,7 +512,7 @@ export function revealRecipientLink(db: Db, recipientId: string, baseUrl: string
 
 function mustGet(db: Db, id: string): FileShare {
   const s = db.select().from(fileShare).where(eq(fileShare.id, id)).get();
-  if (!s) throw new UserError("Condivisione non trovata");
+  if (!s) throw userError(fileMessages, "message10");
   return s;
 }
 
@@ -526,9 +527,9 @@ export function revokeShare(db: Db, id: string, now: Date = new Date()): FileSha
 export function extendShare(db: Db, id: string, expiresAt: Date | null, now: Date = new Date()): FileShare {
   const s = mustGet(db, id);
   assertShareNotBeingDeleted(id);
-  if (s.filesDeletedAt) throw new UserError("I file sono già stati eliminati: crea una nuova condivisione");
+  if (s.filesDeletedAt) throw userError(fileMessages, "message12");
   if (expiresAt !== null && (Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= now.getTime())) {
-    throw new UserError("La scadenza deve essere nel futuro");
+    throw userError(fileMessages, "message5");
   }
   db.update(fileShare).set({ expiresAt, expiredAt: null }).where(eq(fileShare.id, id)).run();
   return mustGet(db, id);
@@ -537,7 +538,7 @@ export function extendShare(db: Db, id: string, expiresAt: Date | null, now: Dat
 /** Sends a recipient's email again (same personal link). Only while the share is usable. */
 export async function resendShareEmail(db: Db, recipientId: string, deps: Deps): Promise<FileShareRecipient> {
   const recipient = db.select().from(fileShareRecipient).where(eq(fileShareRecipient.id, recipientId)).get();
-  if (!recipient) throw new UserError("Destinatario non trovato");
+  if (!recipient) throw userError(fileMessages, "message11");
   const share = mustGet(db, recipient.shareId);
   assertUsable(share, deps.now());
   requirePublicBaseUrl();
@@ -553,8 +554,8 @@ export async function addRecipients(db: Db, shareId: string, emails: string[], d
   const existing = db.select().from(fileShareRecipient).where(eq(fileShareRecipient.shareId, shareId)).all();
   const known = new Set(existing.map((r) => r.email.toLowerCase()));
   const fresh = parseRecipientEmails(emails).filter((e) => !known.has(e));
-  if (fresh.length === 0) throw new UserError("Questi destinatari sono già nell'elenco");
-  if (existing.length + fresh.length > MAX_RECIPIENTS) throw new UserError(`Troppi destinatari: massimo ${MAX_RECIPIENTS}`);
+  if (fresh.length === 0) throw userError(fileMessages, "message13");
+  if (existing.length + fresh.length > MAX_RECIPIENTS) throw userError(fileMessages, "recipientsMax", { max: MAX_RECIPIENTS });
   requirePublicBaseUrl();
   const key = getSecretsKey();
   const rows = fresh.map((email) => newRecipientRow(shareId, email, key));
@@ -569,9 +570,9 @@ export async function addRecipients(db: Db, shareId: string, emails: string[], d
 
 function assertUsable(share: FileShare, now: Date): void {
   const status = shareStatus(share, now);
-  if (status === "revocato") throw new UserError("La condivisione è stata revocata");
-  if (status === "scaduto") throw new UserError("La condivisione è scaduta: prolunga la scadenza prima di inviare");
-  if (share.filesDeletedAt) throw new UserError("I file sono già stati eliminati");
+  if (status === "revocato") throw userError(fileMessages, "message14");
+  if (status === "scaduto") throw userError(fileMessages, "message15");
+  if (share.filesDeletedAt) throw userError(fileMessages, "message16");
 }
 
 async function mailContext(db: Db, share: FileShare) {
@@ -613,7 +614,7 @@ function overlappingActiveShare(db: Db, share: FileShare, now: Date): boolean {
 async function removeTransferFiles(db: Db, share: FileShare, now: Date): Promise<"deleted" | "busy"> {
   const paths = share.paths.map((p) => normalizeDrivePath(p));
   if (paths.length === 0 || !paths.every(isInsideTransferRoot)) {
-    throw new UserError(`Rifiuto di eliminare file fuori dalla cartella ${TRANSFER_ROOT}`);
+    throw userError(fileMessages, "outsideFolder", { path: TRANSFER_ROOT });
   }
   assertShareNotBeingDeleted(share.id);
   if (overlappingActiveShare(db, share, now)) return "busy";
@@ -646,7 +647,7 @@ export async function deleteShare(db: Db, id: string, now: Date = new Date()): P
       filesDeleted = (await removeTransferFiles(db, share, now)) === "deleted";
     } catch (e) {
       console.error("[shares] eliminazione file del trasferimento non riuscita", e instanceof Error ? e.message : e);
-      throw new UserError("Non sono riuscito a eliminare i file del trasferimento: riprova tra poco");
+      throw userError(fileMessages, "message17");
     }
   }
   db.delete(fileShare).where(eq(fileShare.id, id)).run();

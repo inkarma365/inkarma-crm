@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { DEFAULT_LOCALE, LOCALES } from "../i18n/locales.ts";
+import { vmsg } from "../i18n/zod.ts";
+import domainMsg from "../i18n/messages/server-domain.ts";
 
 export type Role = "admin" | "user";
 export const ROLE_LABELS: Record<Role, string> = { admin: "Amministratore", user: "Operatore" };
@@ -7,34 +10,38 @@ export const ROLE_LABELS: Record<Role, string> = { admin: "Amministratore", user
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
 
-export const PASSWORD_SHORT = `La password deve avere almeno ${PASSWORD_MIN} caratteri`;
-export const PASSWORD_LONG = `La password può avere al massimo ${PASSWORD_MAX} caratteri`;
+export const PASSWORD_SHORT = vmsg(domainMsg, "users.passwordShort", { min: PASSWORD_MIN });
+export const PASSWORD_LONG = vmsg(domainMsg, "users.passwordLong", { max: PASSWORD_MAX });
 export const passwordSchema = z.string().min(PASSWORD_MIN, PASSWORD_SHORT).max(PASSWORD_MAX, PASSWORD_LONG);
 
 /** A person's display name: trimmed, inner spaces collapsed, 2–80 characters. */
 export const personNameSchema = z
   .string()
   .transform((s) => s.trim().replace(/\s+/g, " "))
-  .pipe(z.string().min(1, "Inserisci il nome").min(2, "Il nome è troppo corto").max(80, "Il nome è troppo lungo"));
+  .pipe(z.string().min(1, vmsg(domainMsg, "users.nameRequired")).min(2, vmsg(domainMsg, "users.nameShort")).max(80, vmsg(domainMsg, "users.nameLong")));
 
 export const newUserSchema = z.object({
   name: personNameSchema,
-  email: z.string().trim().toLowerCase().pipe(z.email("Email non valida")),
+  email: z.string().trim().toLowerCase().pipe(z.email(vmsg(domainMsg, "users.emailInvalid"))),
   password: passwordSchema,
-  role: z.enum(["admin", "user"], { error: "Ruolo non valido" }),
+  role: z.enum(["admin", "user"], { error: vmsg(domainMsg, "users.roleInvalid") }),
+  locale: z.enum(LOCALES, { error: vmsg(domainMsg, "users.localeInvalid") }).default(DEFAULT_LOCALE),
 });
+
+/** Interface language of a user (profile and admin change). */
+export const localeSchema = z.enum(LOCALES, { error: vmsg(domainMsg, "users.localeInvalid") });
 export type NewUserInput = z.input<typeof newUserSchema>;
 
 export const passwordChangeSchema = z
   .object({
-    currentPassword: z.string().min(1, "Inserisci la password attuale"),
+    currentPassword: z.string().min(1, vmsg(domainMsg, "users.currentPassword")),
     newPassword: passwordSchema,
     confirm: z.string(),
     revokeOtherSessions: z.boolean(),
   })
-  .refine((v) => v.newPassword === v.confirm, { message: "Le due password non coincidono", path: ["confirm"] })
+  .refine((v) => v.newPassword === v.confirm, { message: vmsg(domainMsg, "users.mismatch"), path: ["confirm"] })
   .refine((v) => v.newPassword !== v.currentPassword, {
-    message: "La nuova password deve essere diversa da quella attuale",
+    message: vmsg(domainMsg, "users.sameAsCurrent"),
     path: ["newPassword"],
   });
 export type PasswordChangeInput = z.input<typeof passwordChangeSchema>;

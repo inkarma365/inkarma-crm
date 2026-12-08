@@ -24,6 +24,9 @@ import {
 } from "@/domain/mail/thread";
 import { SPECIAL_USE_ORDER, SPECIAL_USES, type SpecialUse, type SyncState } from "@/domain/mail/types";
 import { UserError } from "@/server/errors";
+import mailPush from "@/i18n/messages/mailsrv-push";
+import { isLocale } from "@/i18n/locales";
+import { tFor } from "@/i18n/translate";
 import { pushToUser } from "@/server/notify";
 import type { PushMessage } from "@/server/push";
 import { getSettings } from "@/server/settings";
@@ -90,7 +93,7 @@ type Round = {
   added: Set<string>;
   updated: Set<string>;
   removed: Set<string>;
-  pushes: { messageId: string; message: PushMessage }[];
+  pushes: { messageId: string; from: string; subject: string; url: string; tag: string }[];
 };
 
 // ── Lease ────────────────────────────────────────────────────────────────────────────────────
@@ -267,46 +270,52 @@ export function updateFolderCounts(db: Db, accountId: string): string[] {
 
 // ── Notifications ────────────────────────────────────────────────────────────────────────────
 
-function wantsPush(db: Db, userIds: string[]): string[] {
+function wantsPush(db: Db, userIds: string[]) {
   if (!userIds.length) return [];
   return db
-    .select({ id: userTable.id })
+    .select({ id: userTable.id, locale: userTable.locale })
     .from(userTable)
     .where(and(inArray(userTable.id, userIds), eq(userTable.notifyPush, true)))
-    .all()
-    .map((u) => u.id);
+    .all();
 }
 
 async function sendPushes(r: Round): Promise<void> {
   if (!r.pushes.length) return;
   const users = wantsPush(r.db, mailNotifyUserIds(r.db, r.account.id));
-  for (const { message } of r.pushes.slice(-MAX_PUSHES_PER_ROUND)) {
-    await Promise.all(users.map((id) => pushToUser(r.db, id, message, r.deps.sendPush)));
+  for (const { from, subject, url, tag } of r.pushes.slice(-MAX_PUSHES_PER_ROUND)) {
+    await Promise.all(
+      users.map((u) => {
+        const t = tFor(mailPush, isLocale(u.locale) ? u.locale : "it");
+        const message: PushMessage = { title: from || t("newEmail"), body: subject || t("noSubject"), url, tag };
+        return pushToUser(r.db, u.id, message, r.deps.sendPush);
+      }),
+    );
   }
 }
 
 /** Push only (never email about email), once until the mailbox works again. */
 async function alertAdmins(r: Round, error: string): Promise<void> {
   const admins = r.db
-    .select({ id: userTable.id, banned: userTable.banned })
+    .select({ id: userTable.id, banned: userTable.banned, locale: userTable.locale })
     .from(userTable)
     .where(and(eq(userTable.role, "admin"), eq(userTable.notifyPush, true)))
     .all()
     .filter((u) => !u.banned);
   await Promise.all(
-    admins.map((u) =>
-      pushToUser(
+    admins.map((u) => {
+      const t = tFor(mailPush, isLocale(u.locale) ? u.locale : "it");
+      return pushToUser(
         r.db,
         u.id,
         {
-          title: `Posta ferma: ${r.account.name}`,
-          body: `${error}. La casella non si sincronizza.`,
+          title: t("stalled.title", { name: r.account.name }),
+          body: t("stalled.body", { error }), // `error` is the stored Italian diagnostic
           url: "/posta/impostazioni",
           tag: `mail-sync:${r.account.id}`,
         },
         r.deps.sendPush,
-      ),
-    ),
+      );
+    }),
   );
 }
 
@@ -833,12 +842,10 @@ function storeMessage(
   if (live && skip && !binned && !row.seen && shouldNotify(account, actions)) {
     r.pushes.push({
       messageId: id,
-      message: {
-        title: from.name || from.address || "Nuova email",
-        body: subject || "(senza oggetto)",
-        url: `/posta?m=${id}`,
-        tag: `mail:${threadId}`,
-      },
+      from: from.name || from.address,
+      subject,
+      url: `/posta?m=${id}`,
+      tag: `mail:${threadId}`,
     });
   }
   return true;

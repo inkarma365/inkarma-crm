@@ -4,8 +4,13 @@ import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { openCompose } from "@/components/mail/compose/compose-dock";
 import { MailTime, Stamp } from "@/components/mail/primitives";
-import { DRAFT_STATUS_LABELS, type DraftKind, type DraftStatus, type MailboxColor } from "@/domain/mail/types";
+import type { DraftKind, DraftStatus, MailboxColor } from "@/domain/mail/types";
 import { romeTime } from "@/domain/rome-time";
+import { useLocale, useT } from "@/i18n/client";
+import { INTL_TAG, type Locale } from "@/i18n/locales";
+import labels from "@/i18n/messages/labels";
+import mailDesk from "@/i18n/messages/mail-desk";
+import { tFor } from "@/i18n/translate";
 import { cn } from "@/lib/utils";
 
 export type DraftRowData = {
@@ -20,15 +25,18 @@ export type DraftRowData = {
   account: { name: string; color: MailboxColor; monogram: string };
 };
 
-function statusText(row: DraftRowData): string {
+function statusText(row: DraftRowData, locale: Locale): string {
   if (row.status === "programmata" && row.sendAt) {
     const at = new Date(row.sendAt);
-    return `Parte ${new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", day: "numeric", month: "short" }).format(at)} alle ${romeTime(at)}`;
+    const date = new Intl.DateTimeFormat(INTL_TAG[locale], { timeZone: "Europe/Rome", day: "numeric", month: "short" }).format(at);
+    return tFor(mailDesk, locale)("drafts.sendsAt", { date, time: romeTime(at) });
   }
-  return DRAFT_STATUS_LABELS[row.status];
+  return tFor(labels, locale)(`mail.draftStatus.${row.status}`);
 }
 
 export function DraftsList({ rows }: { rows: DraftRowData[] }) {
+  const t = useT(mailDesk);
+  const locale = useLocale();
   const router = useRouter();
   // counts change on every mail event (E dispatches `mail:counts`): the list follows
   useEffect(() => {
@@ -40,12 +48,12 @@ export function DraftsList({ rows }: { rows: DraftRowData[] }) {
   if (!rows.length) {
     return (
       <p className="rounded-xl border border-dashed px-6 py-12 text-center text-sm text-muted-foreground">
-        Nessuna bozza in sospeso. Le bozze dell&apos;assistente da controllare sono in «Da approvare».
+        {t("drafts.empty")}
       </p>
     );
   }
   return (
-    <ul aria-label="Bozze e programmate" className="divide-y overflow-hidden rounded-xl border bg-card">
+    <ul aria-label={t("drafts.title")} className="divide-y overflow-hidden rounded-xl border bg-card">
       {rows.map((row) => (
         <li key={row.id}>
           <button
@@ -56,11 +64,11 @@ export function DraftsList({ rows }: { rows: DraftRowData[] }) {
             <Stamp color={row.account.color} monogram={row.account.monogram} name={row.account.name} size="sm" className="mt-0.5" />
             <span className="grid min-w-0 flex-1 gap-0.5">
               <span className="flex items-baseline gap-2">
-                <span className="truncate text-sm font-medium">{row.subject || "(senza oggetto)"}</span>
+                <span className="truncate text-sm font-medium">{row.subject || t("noSubject")}</span>
                 <MailTime date={row.updatedAt} className="ml-auto shrink-0" />
               </span>
               <span className="truncate text-xs text-muted-foreground">
-                {row.to.length ? `A ${row.to.join(", ")}` : "Nessun destinatario"}
+                {row.to.length ? t("drafts.to", { names: row.to.join(", ") }) : t("drafts.noRecipients")}
               </span>
               <span
                 className={cn(
@@ -68,7 +76,7 @@ export function DraftsList({ rows }: { rows: DraftRowData[] }) {
                   row.status === "errore" ? "text-destructive" : row.status === "programmata" ? "text-brand" : "text-muted-foreground",
                 )}
               >
-                {statusText(row)}
+                {statusText(row, locale)}
                 {row.status === "errore" && row.error ? ` · ${row.error}` : ""}
               </span>
             </span>

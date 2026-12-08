@@ -13,6 +13,8 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import common from "@/i18n/messages/common";
+import { useT } from "@/i18n/client";
 
 /** A destructive button that asks first, naming what happens. */
 export function ConfirmDelete({
@@ -33,6 +35,7 @@ export function ConfirmDelete({
   pending?: boolean;
   onConfirm: () => void;
 }) {
+  const tc = useT(common);
   return (
     <AlertDialog>
       <AlertDialogTrigger asChild>
@@ -48,7 +51,7 @@ export function ConfirmDelete({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Annulla</AlertDialogCancel>
+          <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={onConfirm}>
             {confirm}
           </AlertDialogAction>

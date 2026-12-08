@@ -130,6 +130,7 @@ export type TicketTriage = {
   priority: TicketPriority;
   /** ≤ 200 characters, Italian: what the customer asks. */
   summary: string;
+  i18n?: { hr: { summary: string; missingInfo: string[]; reason: string } };
   /** ISO 639-1. */
   language: string;
   sentiment: TicketSentiment;

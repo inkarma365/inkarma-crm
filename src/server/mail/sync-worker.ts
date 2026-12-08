@@ -8,6 +8,9 @@ import type { Db } from "@/db/client";
 import { aiRun, mailAccount, mailMessage, user as userTable } from "@/db/schema";
 import type { SyncState } from "@/domain/mail/types";
 import { startTriageWorker } from "@/server/ai/triage-worker";
+import mailPush from "@/i18n/messages/mailsrv-push";
+import { isLocale } from "@/i18n/locales";
+import { tFor } from "@/i18n/translate";
 import { pushToUser } from "@/server/notify";
 import { mailNotifyUserIds } from "./access";
 import { startDraftsWorker } from "./drafts-worker";
@@ -87,24 +90,25 @@ export async function wakeSnoozed(db: Db, deps: Partial<MailDeps> = {}): Promise
     const ids = account && account.level !== "nessuna" ? mailNotifyUserIds(db, m.accountId) : [];
     if (!ids.length) continue;
     const users = db
-      .select({ id: userTable.id })
+      .select({ id: userTable.id, locale: userTable.locale })
       .from(userTable)
       .where(and(inArray(userTable.id, ids), eq(userTable.notifyPush, true)))
       .all();
     await Promise.all(
-      users.map((u) =>
-        pushToUser(
+      users.map((u) => {
+        const t = tFor(mailPush, isLocale(u.locale) ? u.locale : "it");
+        return pushToUser(
           db,
           u.id,
           {
-            title: "Email rimandata, di nuovo in arrivo",
-            body: `${m.fromName || m.fromAddress}: ${m.subject || "(senza oggetto)"}`,
+            title: t("snoozed.title"),
+            body: `${m.fromName || m.fromAddress}: ${m.subject || t("noSubject")}`,
             url: `/posta?m=${m.id}`,
             tag: `mail:${m.threadId}`,
           },
           d.sendPush,
-        ),
-      ),
+        );
+      }),
     );
   }
   return due.length;

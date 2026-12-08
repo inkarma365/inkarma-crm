@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import { user } from "@/db/schema";
+import { localeSchema } from "@/domain/users";
+import type { Locale } from "@/i18n/locales";
 
 export type NotificationPrefs = { notifyPush: boolean; notifyEmail: boolean };
 
@@ -30,4 +32,11 @@ export function updateNotificationPrefs(db: Db, userId: string, patch: Partial<N
       .run();
   }
   return getNotificationPrefs(db, userId);
+}
+
+/** Changes the user's own interface language. */
+export function updateOwnLocale(db: Db, userId: string, locale: Locale): Locale {
+  const value = localeSchema.parse(locale);
+  db.update(user).set({ locale: value, updatedAt: new Date() }).where(eq(user.id, userId)).run();
+  return value;
 }

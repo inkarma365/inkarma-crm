@@ -16,6 +16,10 @@ import {
   type MailActionResult,
 } from "@/app/(app)/posta/actions";
 import type { Category, Priority, SpecialUse } from "@/domain/mail/types";
+import { useLocale, useT } from "@/i18n/client";
+import { INTL_TAG, type Locale } from "@/i18n/locales";
+import mailClient from "@/i18n/messages/mail-client";
+import { tFor } from "@/i18n/translate";
 import { failureText, leavesList, patchRows, removeRows, rowKey, type Removal, type Row } from "./list-state";
 import { useMail } from "./use-mail-events";
 import type { MailList } from "./use-mail-list";
@@ -41,9 +45,8 @@ export type MailOperation =
   | { type: "correct"; category?: Category; priority?: Priority };
 
 const BATCH = 500;
-const OFFLINE = "Non riesco a contattare il server: riprova.";
-
-const WHEN = new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+const when = (locale: Locale) =>
+  new Intl.DateTimeFormat(INTL_TAG[locale], { timeZone: "Europe/Rome", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
 function send(operation: MailOperation, ids: string[]): Promise<MailActionResult> {
   switch (operation.type) {
@@ -76,25 +79,26 @@ const removalOf = (op: MailOperation): Removal | null => {
   return op.type;
 };
 
-function confirmation(op: MailOperation, n: number): string | null {
+function confirmation(op: MailOperation, n: number, locale: Locale): string | null {
+  const t = tFor(mailClient, locale);
   const many = n > 1;
   switch (op.type) {
     case "archive":
-      return many ? `${n} conversazioni archiviate` : "Conversazione archiviata";
+      return many ? t.plural("actions.archivedMany", n) : t("actions.archived");
     case "trash":
-      return many ? `${n} conversazioni nel cestino` : "Spostata nel cestino";
+      return many ? t.plural("actions.trashedMany", n) : t("actions.trashed");
     case "deleteForever":
-      return many ? `${n} conversazioni eliminate per sempre` : "Eliminata per sempre";
+      return many ? t.plural("actions.deletedMany", n) : t("actions.deleted");
     case "spam":
-      return many ? `${n} conversazioni segnate come spam` : "Segnata come spam";
+      return many ? t.plural("actions.spammedMany", n) : t("actions.spammed");
     case "notSpam":
-      return "Spostata in arrivo: non è spam";
+      return t("actions.notSpam");
     case "move":
-      return `Spostata in ${op.label}`;
+      return t("actions.moved", { label: op.label });
     case "snooze":
-      return op.until ? `Rimandata a ${WHEN.format(op.until)}` : "Torna in arrivo";
+      return op.until ? t("actions.snoozed", { when: when(locale).format(op.until) }) : t("actions.unsnoozed");
     case "correct":
-      return "Correzione registrata";
+      return t("actions.corrected");
     default:
       return null;
   }
@@ -109,6 +113,8 @@ export function useMailActions(
   /** Called before the rows leave the list, to move the reader elsewhere. */
   onLeaving: (keys: ReadonlySet<string>) => void,
 ) {
+  const t = useT(mailClient);
+  const locale = useLocale();
   const { refreshCounts } = useMail();
   const { mutate, refresh } = list;
   const { patch, reload } = thread;
@@ -153,7 +159,7 @@ export function useMailActions(
         }
       } catch {
         rollback();
-        toast.error(OFFLINE);
+        toast.error(t("actions.offline"));
         // the rollback puts back a snapshot: another action that succeeded meanwhile comes back from the server
         refresh();
         return;
@@ -161,9 +167,9 @@ export function useMailActions(
 
       if (failed.length) {
         if (failed.length >= ids.length) rollback();
-        toast.error(failureText(failed, ids.length));
+        toast.error(failureText(failed, ids.length, locale));
       } else {
-        const message = confirmation(operation, targets.length);
+        const message = confirmation(operation, targets.length, locale);
         if (message) toast.success(message);
       }
       // reading and starring need no reload: what is on screen is already right
@@ -173,7 +179,7 @@ export function useMailActions(
       }
       refreshCounts();
     },
-    [scope, searching, mutate, refresh, patch, reload, refreshCounts, onLeaving],
+    [scope, searching, mutate, refresh, patch, reload, refreshCounts, onLeaving, t, locale],
   );
 }
 

@@ -8,8 +8,11 @@ import { MAIN_NAV, isActivePath, visibleNav, type NavItem, type ShellFeatures } 
 import { TicketBadge } from "./ticket-badge";
 import { NavPending } from "./nav-pending";
 import { NewIntakeFab } from "./new-intake-button";
+import { useT } from "@/i18n/client";
+import shellNav from "@/i18n/messages/shell-nav";
 
 function BarLink({ item, pathname, ticketBadge }: { item: NavItem; pathname: string; ticketBadge: number }) {
+  const t = useT(shellNav);
   const active = isActivePath(pathname, item.href);
   return (
     <Link
@@ -26,7 +29,7 @@ function BarLink({ item, pathname, ticketBadge }: { item: NavItem; pathname: str
         {item.badge === "mail" && <MailBadge className="absolute -top-1.5 left-3" />}
         {item.badge === "tickets" && <TicketBadge initial={ticketBadge} className="absolute -top-1.5 left-3" />}
       </span>
-      {item.shortLabel}
+      {t(item.shortLabelKey)}
     </Link>
   );
 }
@@ -36,13 +39,14 @@ const HIDDEN_ON = /^\/progetti\/nuovo$/;
 
 /** Mobile bottom bar: Oggi, Posta, [Assistenza], [+], Progetti, Calendario (MAIN_NAV order, the button in the middle). */
 export function BottomNav({ features }: { features: ShellFeatures }) {
+  const t = useT(shellNav);
   const pathname = usePathname();
   if (HIDDEN_ON.test(pathname)) return null;
   const items = visibleNav(MAIN_NAV, features);
   const half = Math.ceil(items.length / 2);
   return (
     <nav
-      aria-label="Navigazione principale"
+      aria-label={t("aria.mainNav")}
       className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
     >
       {items.slice(0, half).map((item) => (

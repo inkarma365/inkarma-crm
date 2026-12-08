@@ -6,9 +6,11 @@ import { ZodError } from "zod";
 import { getDb } from "@/db/client";
 import type { Settings } from "@/domain/defaults";
 import type { Role } from "@/domain/users";
+import type { Locale } from "@/i18n/locales";
+import { getLocale } from "@/i18n/server";
 import { auth } from "@/lib/auth";
 import { requireAdmin } from "@/lib/session";
-import { userMessage } from "@/server/errors";
+import { UserError, userMessage } from "@/server/errors";
 import { saveRules, type RuleInput } from "@/server/rules";
 import { updateSettings } from "@/server/settings";
 import {
@@ -17,18 +19,20 @@ import {
   createTeamUser,
   resetUserPassword,
   setUserActive,
+  setUserLocale,
   type TeamMember,
 } from "@/server/users";
 
 /** `path`: the first invalid field (dot-joined zod path), for inline errors. */
 export type SettingsResult<T = object> = ({ ok: true } & T) | { ok: false; error: string; path?: string };
 
-function fail(e: unknown, context: string): { ok: false; error: string; path?: string } {
-  const path = e instanceof ZodError ? e.issues[0]?.path.join(".") : undefined;
-  return { ok: false, error: userMessage(e, context), ...(path ? { path } : {}) };
+async function fail(e: unknown, context: string): Promise<{ ok: false; error: string; path?: string }> {
+  const path =
+    e instanceof ZodError ? e.issues[0]?.path.join(".") : e instanceof UserError && e.ref?.key === "users.emailTaken" ? "email" : undefined;
+  return { ok: false, error: userMessage(e, context, await getLocale()), ...(path ? { path } : {}) };
 }
 
-function save(patch: Parameters<typeof updateSettings>[1], context: string): SettingsResult {
+async function save(patch: Parameters<typeof updateSettings>[1], context: string): Promise<SettingsResult> {
   try {
     updateSettings(getDb(), patch);
   } catch (e) {
@@ -80,6 +84,7 @@ export async function createUserAction(input: {
   email: string;
   password: string;
   role: Role;
+  locale?: Locale;
 }): Promise<SettingsResult<{ member: TeamMember }>> {
   await requireAdmin();
   try {
@@ -120,5 +125,17 @@ export async function resetPasswordAction(userId: string, password: string): Pro
   } catch (e) {
     return fail(e, "users:password");
   }
+  return { ok: true };
+}
+
+/** Admin only: the interface language of another (or one's own) account. */
+export async function setUserLocaleAction(userId: string, locale: Locale): Promise<SettingsResult> {
+  await requireAdmin();
+  try {
+    setUserLocale(getDb(), { userId, locale });
+  } catch (e) {
+    return fail(e, "users:locale");
+  }
+  revalidatePath("/impostazioni/utenti");
   return { ok: true };
 }

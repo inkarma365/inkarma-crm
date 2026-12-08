@@ -11,6 +11,11 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import type { HealthCheckConfig, HealthSettings } from "@/domain/defaults";
 import { HEALTH_LIMITS, healthSettingsSchema, healthTargetSchema } from "@/domain/settings-validation";
+import { useLocale, useT } from "@/i18n/client";
+import type { Locale } from "@/i18n/locales";
+import messages from "@/i18n/messages/settings-monitoring";
+import shared from "@/i18n/messages/settings-shared";
+import { localizeZodIssue } from "@/i18n/zod";
 import type { CheckResult } from "@/server/health";
 import { SaveBar } from "./save-bar";
 import { SettingsCard } from "./section";
@@ -34,7 +39,6 @@ type Draft = {
 };
 type UserOption = { id: string; name: string; email: string; active: boolean };
 
-const KIND_LABEL: Record<HealthCheckConfig["kind"], string> = { https: "Sito web (HTTPS)", tcp: "Porta (TCP)", dns: "DNS" };
 const newId = () => crypto.randomUUID().replaceAll("-", "").slice(0, 10);
 const integerInput = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text) : NaN);
 
@@ -76,20 +80,33 @@ function move<T>(list: T[], from: number, to: number): T[] {
 const comparable = (d: Draft) => JSON.stringify({ ...d, alertUserIds: [...d.alertUserIds].sort() });
 
 /** First validation issue, prefixed with the server it belongs to ("Server 3: Indirizzo non valido"). */
-function issueText(error: { issues: { path: PropertyKey[]; message: string }[] }, draft: Draft, fallback: string): string {
+function issueText(
+  error: { issues: Parameters<typeof localizeZodIssue>[0][] },
+  draft: Draft,
+  fallback: string,
+  serverN: (n: number) => string,
+  locale: Locale,
+): string {
   const issue = error.issues[0];
   if (!issue) return fallback;
   const [root, index] = issue.path;
+  const message = localizeZodIssue(issue, locale);
   if (root === "targets" && typeof index === "number") {
-    const t = draft.targets[index];
-    return `${t?.label.trim() || `Server ${index + 1}`}: ${issue.message}`;
+    const target = draft.targets[index];
+    return `${target?.label.trim() || serverN(index + 1)}: ${message}`;
   }
-  return issue.message;
+  return message;
 }
 
+const LINK_MARK = "\u0001";
 const selectClass = "h-11 w-full rounded-md border border-input bg-transparent px-2 text-sm md:h-9";
 
 export function HealthEditor({ initial, users }: { initial: HealthSettings; users: UserOption[] }) {
+  const tm = useT(messages);
+  const ts = useT(shared);
+  const locale = useLocale();
+  const KIND_LABEL: Record<HealthCheckConfig["kind"], string> = { https: tm("health.kind.https"), tcp: tm("health.kind.tcp"), dns: tm("health.kind.dns") };
+  const serverN = (n: number) => tm("health.serverN", { n });
   const [saved, setSaved] = useState(() => toDraft(initial));
   const [draft, setDraft] = useState(saved);
   const [saving, save] = useTransition();
@@ -134,7 +151,7 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
   function addCheck(ti: number, kind: HealthCheckConfig["kind"]) {
     const check: CheckDraft = {
       id: newId(), kind, path: "/", expectStatus: "", tls: true,
-      port: kind === "tcp" ? "443" : "", label: kind === "tcp" ? "Porta" : "",
+      port: kind === "tcp" ? "443" : "", label: kind === "tcp" ? "Porta" : "", // i18n: data (the public name of the check on /health, in Italian)
     };
     patchTarget(ti, { checks: [...draft.targets[ti].checks, check] });
   }
@@ -148,7 +165,7 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
       alertOnRecovery: draft.alertOnRecovery,
     });
     if (!parsed.success) {
-      toast.error(issueText(parsed.error, draft, "Controlla le impostazioni"));
+      toast.error(issueText(parsed.error, draft, tm("health.checkSettings"), serverN, locale));
       return;
     }
     save(async () => {
@@ -158,7 +175,7 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
         return;
       }
       setSaved(draft);
-      toast.success("Impostazioni salvate");
+      toast.success(tm("common.saved"));
     });
   }
 
@@ -166,7 +183,7 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
     const target = draft.targets[index];
     const parsed = healthTargetSchema.safeParse(targetFromDraft(target));
     if (!parsed.success) {
-      toast.error(`${target.label.trim() || `Server ${index + 1}`}: ${parsed.error.issues[0]?.message ?? "controlla i dati"}`);
+      toast.error(`${target.label.trim() || serverN(index + 1)}: ${parsed.error.issues[0] ? localizeZodIssue(parsed.error.issues[0], locale) : tm("health.checkData")}`);
       return;
     }
     const probed = JSON.stringify(parsed.data);
@@ -182,7 +199,7 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
       const current = draftRef.current.targets.find((t) => t.id === target.id);
       const now = current ? healthTargetSchema.safeParse(targetFromDraft(current)) : null;
       if (!now?.success || JSON.stringify(now.data) !== probed) {
-        toast.info("Il server è cambiato durante la prova: premi di nuovo «Prova ora»");
+        toast.info(tm("health.changedDuringProbe"));
         return;
       }
       setResults((r) => ({ ...r, [target.id]: result.results }));
@@ -193,34 +210,35 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
     <div className="space-y-6">
       <SettingsCard
         id="health-targets"
-        title="Server controllati"
+        title={tm("health.targetsTitle")}
         description={
           <>
-            Compaiono nella pagina pubblica <a className="underline underline-offset-4" href="/health">/health</a>, senza accesso. Il nome
-            è pubblico; i messaggi di errore e gli indirizzi restano visibili solo a te.
+            {tm("health.targetsDescription", { link: LINK_MARK }).split(LINK_MARK)[0]}
+            <a className="underline underline-offset-4" href="/health">/health</a>
+            {tm("health.targetsDescription", { link: LINK_MARK }).split(LINK_MARK)[1]}
           </>
         }
         action={
           <Button id="health-add-target" type="button" variant="outline" className="min-h-11 md:min-h-8" disabled={saving || draft.targets.length >= HEALTH_LIMITS.targets} onClick={addTarget}>
-            <Plus aria-hidden /> Aggiungi server
+            <Plus aria-hidden /> {tm("health.addTarget")}
           </Button>
         }
       >
         <fieldset className="min-w-0 space-y-5" disabled={saving}>
-          {draft.targets.length === 0 && <p className="text-sm text-muted-foreground">Nessun server: aggiungine uno per iniziare i controlli.</p>}
+          {draft.targets.length === 0 && <p className="text-sm text-muted-foreground">{tm("health.noTargets")}</p>}
           {draft.targets.map((t, ti) => (
-            <section key={t.id} aria-label={t.label || `Server ${ti + 1}`} className="space-y-4 rounded-xl border p-4">
+            <section key={t.id} aria-label={t.label || serverN(ti + 1)} className="space-y-4 rounded-xl border p-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field>
-                  <FieldLabel htmlFor={`health-label-${t.id}`}>Nome pubblico</FieldLabel>
+                  <FieldLabel htmlFor={`health-label-${t.id}`}>{tm("health.publicName")}</FieldLabel>
                   <Input id={`health-label-${t.id}`} className="h-11 md:h-9" maxLength={60} placeholder="Posta (mail)" value={t.label}
                     onChange={(e) => patchTarget(ti, { label: e.target.value })} />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor={`health-host-${t.id}`}>Indirizzo del server</FieldLabel>
+                  <FieldLabel htmlFor={`health-host-${t.id}`}>{tm("health.host")}</FieldLabel>
                   <Input id={`health-host-${t.id}`} className="h-11 md:h-9" autoCapitalize="none" spellCheck={false} placeholder="server.example.com"
                     value={t.host} onChange={(e) => patchTarget(ti, { host: e.target.value })} />
-                  <FieldDescription>Solo il nome o l&apos;indirizzo IP, senza https:// né porta.</FieldDescription>
+                  <FieldDescription>{tm("health.hostHint")}</FieldDescription>
                 </Field>
               </div>
 
@@ -228,7 +246,7 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
                 {t.checks.map((c, ci) => (
                   <li key={c.id} className="grid gap-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_auto]">
                     <Field>
-                      <FieldLabel htmlFor={`health-kind-${c.id}`}>Tipo</FieldLabel>
+                      <FieldLabel htmlFor={`health-kind-${c.id}`}>{tm("health.type")}</FieldLabel>
                       <select id={`health-kind-${c.id}`} className={selectClass} value={c.kind}
                         onChange={(e) => patchCheck(ti, ci, { kind: e.target.value as CheckDraft["kind"], ...(e.target.value === "tcp" && !c.port ? { port: "443", label: c.label || "Porta" } : {}) })}>
                         {Object.entries(KIND_LABEL).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -238,13 +256,13 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
                       {c.kind === "https" && (
                         <>
                           <Field>
-                            <FieldLabel htmlFor={`health-path-${c.id}`}>Percorso</FieldLabel>
+                            <FieldLabel htmlFor={`health-path-${c.id}`}>{tm("health.path")}</FieldLabel>
                             <Input id={`health-path-${c.id}`} className="h-11 md:h-9" autoCapitalize="none" spellCheck={false} value={c.path}
                               onChange={(e) => patchCheck(ti, ci, { path: e.target.value })} />
                           </Field>
                           <Field>
-                            <FieldLabel htmlFor={`health-status-${c.id}`}>Risposta attesa</FieldLabel>
-                            <Input id={`health-status-${c.id}`} inputMode="numeric" className="h-11 md:h-9" placeholder="qualsiasi sotto 400" value={c.expectStatus}
+                            <FieldLabel htmlFor={`health-status-${c.id}`}>{tm("health.expectStatus")}</FieldLabel>
+                            <Input id={`health-status-${c.id}`} inputMode="numeric" className="h-11 md:h-9" placeholder={tm("health.expectStatusPlaceholder")} value={c.expectStatus}
                               onChange={(e) => patchCheck(ti, ci, { expectStatus: e.target.value })} />
                           </Field>
                         </>
@@ -252,33 +270,33 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
                       {c.kind === "tcp" && (
                         <>
                           <Field>
-                            <FieldLabel htmlFor={`health-name-${c.id}`}>Nome del controllo</FieldLabel>
+                            <FieldLabel htmlFor={`health-name-${c.id}`}>{tm("health.checkName")}</FieldLabel>
                             <Input id={`health-name-${c.id}`} className="h-11 md:h-9" maxLength={40} placeholder="SMTP" value={c.label}
                               onChange={(e) => patchCheck(ti, ci, { label: e.target.value })} />
                           </Field>
                           <Field>
-                            <FieldLabel htmlFor={`health-port-${c.id}`}>Porta</FieldLabel>
+                            <FieldLabel htmlFor={`health-port-${c.id}`}>{tm("health.port")}</FieldLabel>
                             <Input id={`health-port-${c.id}`} inputMode="numeric" className="h-11 md:h-9" value={c.port}
                               onChange={(e) => patchCheck(ti, ci, { port: e.target.value })} />
                           </Field>
                           <FieldLabel htmlFor={`health-tls-${c.id}`} className="min-h-11 font-normal sm:col-span-2">
                             <Checkbox id={`health-tls-${c.id}`} checked={c.tls} onCheckedChange={(v) => patchCheck(ti, ci, { tls: v === true })} />
-                            Connessione cifrata (TLS), legge anche la scadenza del certificato
+                            {tm("health.tls")}
                           </FieldLabel>
                         </>
                       )}
-                      {c.kind === "dns" && <p className="self-end pb-2 text-sm text-muted-foreground">Verifica che il nome si risolva in un indirizzo.</p>}
+                      {c.kind === "dns" && <p className="self-end pb-2 text-sm text-muted-foreground">{tm("health.dnsHint")}</p>}
                     </div>
                     <div className="flex items-end">
-                      <Button type="button" variant="ghost" size="icon" className="size-11 md:size-9" aria-label={`Sposta in alto il controllo ${KIND_LABEL[c.kind]} di ${t.label || "questo server"}`}
+                      <Button type="button" variant="ghost" size="icon" className="size-11 md:size-9" aria-label={tm("health.checkMoveUp", { kind: KIND_LABEL[c.kind], server: t.label || tm("health.thisServer") })}
                         disabled={ci === 0} onClick={() => moveCheck(ti, ci, ci - 1)}>
                         <ArrowUp aria-hidden />
                       </Button>
-                      <Button type="button" variant="ghost" size="icon" className="size-11 md:size-9" aria-label={`Sposta in basso il controllo ${KIND_LABEL[c.kind]} di ${t.label || "questo server"}`}
+                      <Button type="button" variant="ghost" size="icon" className="size-11 md:size-9" aria-label={tm("health.checkMoveDown", { kind: KIND_LABEL[c.kind], server: t.label || tm("health.thisServer") })}
                         disabled={ci === t.checks.length - 1} onClick={() => moveCheck(ti, ci, ci + 1)}>
                         <ArrowDown aria-hidden />
                       </Button>
-                      <Button type="button" variant="ghost" size="icon" className="size-11 md:size-9" aria-label={`Togli il controllo ${KIND_LABEL[c.kind]} di ${t.label || "questo server"}`}
+                      <Button type="button" variant="ghost" size="icon" className="size-11 md:size-9" aria-label={tm("health.checkRemove", { kind: KIND_LABEL[c.kind], server: t.label || tm("health.thisServer") })}
                         disabled={t.checks.length <= 1}
                         onClick={() => patchTarget(ti, { checks: t.checks.filter((_, j) => j !== ci) })}>
                         <Trash2 aria-hidden />
@@ -297,17 +315,17 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
                 ))}
                 <span className="grow" />
                 <Button type="button" variant="outline" className="min-h-11 md:min-h-8" disabled={probing} onClick={() => onProbe(ti)}>
-                  {probing && probeFor === t.id ? "Prova in corso…" : "Prova ora"}
+                  {probing && probeFor === t.id ? tm("health.probing") : tm("health.probe")}
                 </Button>
-                <Button type="button" variant="ghost" size="icon" className="size-11 md:size-8" aria-label={`Sposta in alto ${t.label || "il server"}`}
+                <Button type="button" variant="ghost" size="icon" className="size-11 md:size-8" aria-label={tm("health.targetMoveUp", { server: t.label || tm("health.theServer") })}
                   disabled={ti === 0} onClick={() => setDraft((d) => ({ ...d, targets: move(d.targets, ti, ti - 1) }))}>
                   <ArrowUp aria-hidden />
                 </Button>
-                <Button type="button" variant="ghost" size="icon" className="size-11 md:size-8" aria-label={`Sposta in basso ${t.label || "il server"}`}
+                <Button type="button" variant="ghost" size="icon" className="size-11 md:size-8" aria-label={tm("health.targetMoveDown", { server: t.label || tm("health.theServer") })}
                   disabled={ti === draft.targets.length - 1} onClick={() => setDraft((d) => ({ ...d, targets: move(d.targets, ti, ti + 1) }))}>
                   <ArrowDown aria-hidden />
                 </Button>
-                <Button type="button" variant="ghost" size="icon" className="size-11 md:size-8" aria-label={`Elimina ${t.label || "il server"}`}
+                <Button type="button" variant="ghost" size="icon" className="size-11 md:size-8" aria-label={tm("health.targetRemove", { server: t.label || tm("health.theServer") })}
                   onClick={() => removeTarget(ti)}>
                   <Trash2 aria-hidden />
                 </Button>
@@ -315,7 +333,7 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
 
               {results[t.id] && (
                 <div aria-live="polite" className="space-y-1 rounded-lg border p-3 text-sm" data-testid={`health-result-${t.id}`}>
-                  <p className="font-medium">Esito della prova</p>
+                  <p className="font-medium">{tm("health.resultTitle")}</p>
                   <ul className="space-y-1">
                     {results[t.id].map((r) => {
                       const check = t.checks.find((c) => c.id === r.checkKey);
@@ -323,9 +341,9 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
                         <li key={r.checkKey} className="flex flex-wrap items-center gap-x-2">
                           {r.ok ? <CircleCheck aria-hidden className="size-4 text-success" /> : <CircleAlert aria-hidden className="size-4 text-destructive" />}
                           <span className="font-medium">{check ? (check.kind === "tcp" ? check.label : KIND_LABEL[check.kind]) : r.checkKey}</span>
-                          <span>{r.ok ? "ok" : "non riuscito"}</span>
+                          <span>{r.ok ? tm("health.resultOk") : tm("health.resultFailed")}</span>
                           {r.latencyMs !== null && <span className="text-muted-foreground">{r.latencyMs} ms</span>}
-                          {r.certDaysLeft !== null && <span className="text-muted-foreground">certificato {r.certDaysLeft} giorni</span>}
+                          {r.certDaysLeft !== null && <span className="text-muted-foreground">{tm.plural("health.resultCert", r.certDaysLeft)}</span>}
                           {r.detail && <span className="break-all text-muted-foreground">{r.detail}</span>}
                         </li>
                       );
@@ -338,25 +356,25 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
         </fieldset>
       </SettingsCard>
 
-      <SettingsCard id="health-alerts" title="Frequenza e avvisi">
+      <SettingsCard id="health-alerts" title={tm("health.alertsTitle")}>
         <fieldset className="min-w-0 space-y-4" disabled={saving}>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field>
-              <FieldLabel htmlFor="health-every">Minuti tra un controllo e l&apos;altro</FieldLabel>
+              <FieldLabel htmlFor="health-every">{tm("health.every")}</FieldLabel>
               <Input id="health-every" inputMode="numeric" className="h-11 md:h-9" value={draft.checkEveryMinutes}
                 onChange={(e) => setDraft((d) => ({ ...d, checkEveryMinutes: e.target.value }))} />
-              <FieldDescription>Da 1 a 60.</FieldDescription>
+              <FieldDescription>{tm("health.everyHint")}</FieldDescription>
             </Field>
             <Field>
-              <FieldLabel htmlFor="health-failures">Controlli falliti di seguito</FieldLabel>
+              <FieldLabel htmlFor="health-failures">{tm("common.failuresInARow")}</FieldLabel>
               <Input id="health-failures" inputMode="numeric" className="h-11 md:h-9" value={draft.downAfterFailures}
                 onChange={(e) => setDraft((d) => ({ ...d, downAfterFailures: e.target.value }))} />
-              <FieldDescription>Da 1 a 12: con tutti i controlli falliti per questo numero di giri, il server risulta non raggiungibile e parte l&apos;avviso.</FieldDescription>
+              <FieldDescription>{tm("health.failuresHint")}</FieldDescription>
             </Field>
           </div>
           <fieldset>
-            <legend className="text-sm font-medium">Chi riceve gli avvisi</legend>
-            <FieldDescription>Se non selezioni nessuno, gli avvisi arrivano a tutti gli amministratori.</FieldDescription>
+            <legend className="text-sm font-medium">{tm("common.whoGetsAlerts")}</legend>
+            <FieldDescription>{tm("common.whoGetsAlertsHint")}</FieldDescription>
             <ul className="mt-2 grid gap-x-4 sm:grid-cols-2">
               {users.map((u) => {
                 const id = `health-alert-${u.id}`;
@@ -368,7 +386,7 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
                         alertUserIds: checked === true ? [...d.alertUserIds, u.id] : d.alertUserIds.filter((v) => v !== u.id),
                       }))} />
                       <span className="min-w-0 wrap-break-word">
-                        {u.name}{u.active ? "" : " (disattivato)"}
+                        {u.name}{u.active ? "" : tm("common.deactivated")}
                         <span className="block text-xs text-muted-foreground">{u.email}</span>
                       </span>
                     </FieldLabel>
@@ -379,9 +397,9 @@ export function HealthEditor({ initial, users }: { initial: HealthSettings; user
           </fieldset>
           <FieldLabel htmlFor="health-recovery" className="min-h-11">
             <Switch id="health-recovery" checked={draft.alertOnRecovery} onCheckedChange={(v) => setDraft((d) => ({ ...d, alertOnRecovery: v }))} />
-            Avvisa quando il server torna raggiungibile
+            {tm("health.recovery")}
           </FieldLabel>
-          <p className="text-sm text-muted-foreground">Ogni giorno, finché dura, arriva anche un avviso per i certificati che scadono entro 14 giorni.</p>
+          <p className="text-sm text-muted-foreground">{tm("health.certNote")}</p>
         </fieldset>
       </SettingsCard>
 

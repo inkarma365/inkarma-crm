@@ -1,3 +1,5 @@
+import fileMessages from "@/i18n/messages/server-files";
+import { userError } from "@/server/errors";
 // Chunked uploads (docs/domini-servizi/DESIGN-FILE.md §4): the browser sends a file in 8 MB pieces,
 // each piece is a separate short request (nginx and the Next proxy buffer a request body, so one
 // request per file would not do for big files and a dropped connection would lose everything).
@@ -12,8 +14,9 @@ import { Readable, Transform } from "node:stream";
 import type { ReadableStream as NodeWebStream } from "node:stream/web";
 import { pipeline } from "node:stream/promises";
 import { UserError } from "@/server/errors";
+import { ref } from "@/i18n/ref";
 import { freeName } from "./drive";
-import { DriveNotFoundError, joinDrivePath, normalizeDrivePath, sanitizeEntryName } from "./paths";
+import { driveNotFound, joinDrivePath, normalizeDrivePath, sanitizeEntryName } from "./paths";
 import { getDriver } from "./storage";
 import type { StorageId } from "./types";
 
@@ -28,7 +31,7 @@ const MAX_SESSIONS_PER_USER = 50;
 /** A completed-too-early upload: `missing` lists the piece numbers still to send. */
 export class UploadIncompleteError extends UserError {
   constructor(readonly missing: number[]) {
-    super(`Mancano ${missing.length} ${missing.length === 1 ? "pezzo" : "pezzi"} del file: riprova a caricarlo`);
+    super(`Mancano ${missing.length} ${missing.length === 1 ? "pezzo" : "pezzi"} del file: riprova a caricarlo`, ref(fileMessages, missing.length === 1 ? "uploadMissingOne" : "uploadMissingMany", { count: missing.length }));
     this.name = "UploadIncompleteError";
   }
 }
@@ -36,7 +39,7 @@ export class UploadIncompleteError extends UserError {
 /** The upload does not exist (expired, cancelled, server restarted) or belongs to someone else. */
 export class UploadNotFoundError extends UserError {
   constructor() {
-    super("Caricamento scaduto o non trovato: ricomincia");
+    super("Caricamento scaduto o non trovato: ricomincia", ref(fileMessages, "uploadNotFound"));
     this.name = "UploadNotFoundError";
   }
 }
@@ -87,7 +90,7 @@ function sessionOf(id: string, userId: string): Session {
 /** Size of the piece `index` of the upload, to compare with a declared Content-Length before reading. */
 export function expectedPieceSize(uploadId: string, userId: string, index: number): number {
   const s = sessionOf(uploadId, userId);
-  if (!Number.isInteger(index) || index < 0 || index >= s.totalChunks) throw new UserError("Numero del pezzo non valido");
+  if (!Number.isInteger(index) || index < 0 || index >= s.totalChunks) throw userError(fileMessages, "message40");
   return pieceSize(s, index);
 }
 
@@ -102,16 +105,16 @@ export async function createUpload(
   const dir = normalizeDrivePath(input.dir);
   const name = sanitizeEntryName(input.name);
   const size = input.size;
-  if (!Number.isSafeInteger(size) || size < 0) throw new UserError("Dimensione del file non valida");
+  if (!Number.isSafeInteger(size) || size < 0) throw userError(fileMessages, "message41");
   const max = maxUploadBytes();
   if (size > max) {
-    throw new UserError(`Il file supera il limite di ${Math.floor(max / (1024 * 1024)).toLocaleString("it-IT")} MB`);
+    throw userError(fileMessages, "fileLimit", { max: Math.floor(max / (1024 * 1024)).toLocaleString("it-IT") });
   }
   const mine = [...sessions().values()].filter((s) => s.userId === userId).length;
-  if (mine >= MAX_SESSIONS_PER_USER) throw new UserError("Troppi caricamenti in corso: attendi che finiscano");
+  if (mine >= MAX_SESSIONS_PER_USER) throw userError(fileMessages, "message42");
   const folder = await driver.stat(dir);
-  if (!folder) throw new DriveNotFoundError("La cartella di destinazione non esiste");
-  if (folder.type !== "dir") throw new UserError("La destinazione non è una cartella");
+  if (!folder) throw driveNotFound("drive.destinationMissing");
+  if (folder.type !== "dir") throw userError(fileMessages, "message43");
 
   const tmpDir = uploadsTmpDir();
   await mkdir(/*turbopackIgnore: true*/ tmpDir, { recursive: true });
@@ -119,7 +122,7 @@ export async function createUpload(
   const pending = [...sessions().values()].reduce((sum, s) => sum + (s.size - s.receivedBytes), 0);
   const needed = size * (input.storage === "locale" ? 2 : 1) + pending + DISK_MARGIN;
   const fs = await statfs(/*turbopackIgnore: true*/ tmpDir);
-  if (fs.bavail * fs.bsize < needed) throw new UserError("Spazio insufficiente sul disco del server per questo file");
+  if (fs.bavail * fs.bsize < needed) throw userError(fileMessages, "message44");
 
   const id = randomUUID();
   const file = path.join(/*turbopackIgnore: true*/ tmpDir, id);
@@ -154,17 +157,17 @@ export async function receiveChunk(
   body: ReadableStream<Uint8Array> | Readable | null,
 ): Promise<{ received: number; total: number }> {
   const s = sessionOf(uploadId, userId);
-  if (s.completing) throw new UserError("Il caricamento è già in fase di completamento");
+  if (s.completing) throw userError(fileMessages, "message45");
   const expected = expectedPieceSize(uploadId, userId, index);
-  if (s.inflight.has(index)) throw new UserError("Questo pezzo è già in arrivo");
-  if (!body) throw new UserError("Pezzo vuoto");
+  if (s.inflight.has(index)) throw userError(fileMessages, "message46");
+  if (!body) throw userError(fileMessages, "message47");
   s.inflight.add(index);
   let count = 0;
   let ok = false;
   const limiter = new Transform({
     transform(chunk: Buffer, _enc, cb) {
       count += chunk.length;
-      if (count > expected) cb(new UserError("Il pezzo è più grande del previsto"));
+      if (count > expected) cb(userError(fileMessages, "message48"));
       else cb(null, chunk);
     },
   });
@@ -175,7 +178,7 @@ export async function receiveChunk(
       limiter,
       createWriteStream(/*turbopackIgnore: true*/ s.file, { flags: "r+", start: index * UPLOAD_CHUNK_SIZE }),
     );
-    if (count !== expected) throw new UserError("Pezzo incompleto: riprova");
+    if (count !== expected) throw userError(fileMessages, "message49");
     ok = true;
     if (!s.received.has(index)) {
       s.received.add(index);
@@ -184,8 +187,8 @@ export async function receiveChunk(
     return { received: s.received.size, total: s.totalChunks };
   } catch (e) {
     if (e instanceof UserError) throw e;
-    if ((e as NodeJS.ErrnoException)?.code === "ENOSPC") throw new UserError("Spazio esaurito sul disco del server");
-    throw new UserError("Pezzo non ricevuto: riprova");
+    if ((e as NodeJS.ErrnoException)?.code === "ENOSPC") throw userError(fileMessages, "message50");
+    throw userError(fileMessages, "message51");
   } finally {
     s.inflight.delete(index);
     // a failed re-send may have partly overwritten a piece received before: it must come again
@@ -196,20 +199,20 @@ export async function receiveChunk(
 /** Assembles the upload into the storage under a free name; returns the final path. */
 export async function completeUpload(uploadId: string, userId: string): Promise<{ path: string; name: string }> {
   const s = sessionOf(uploadId, userId);
-  if (s.completing) throw new UserError("Il caricamento è già in fase di completamento");
+  if (s.completing) throw userError(fileMessages, "message45");
   const missing: number[] = [];
   for (let i = 0; i < s.totalChunks; i++) if (!s.received.has(i)) missing.push(i);
   if (missing.length) throw new UploadIncompleteError(missing);
-  if (s.inflight.size) throw new UserError("Alcuni pezzi sono ancora in arrivo");
+  if (s.inflight.size) throw userError(fileMessages, "message52");
   const onDisk = await stat(/*turbopackIgnore: true*/ s.file).catch(() => null);
   if (!onDisk || onDisk.size !== s.size) {
-    throw new UserError("Il file ricevuto non ha la dimensione attesa: ricomincia il caricamento");
+    throw userError(fileMessages, "message53");
   }
   s.completing = true;
   try {
     const driver = getDriver(s.storage);
     const dir = await driver.stat(s.dir);
-    if (dir?.type !== "dir") throw new DriveNotFoundError("La cartella di destinazione non esiste più");
+    if (dir?.type !== "dir") throw driveNotFound("drive.destinationGone");
     // Two uploads completing into the same folder could both find the same free name before either
     // writes it (and the local driver's rename overwrites): names being written are reserved here.
     const key = (p: string) => `${s.storage}\u0000${p}`;
@@ -245,7 +248,7 @@ export async function cancelUpload(uploadId: string, userId: string): Promise<vo
   const s = sessions().get(uploadId);
   if (!s) return;
   if (s.userId !== userId) throw new UploadNotFoundError();
-  if (s.completing) throw new UserError("Il caricamento è in fase di completamento");
+  if (s.completing) throw userError(fileMessages, "message54");
   sessions().delete(uploadId);
   await rm(/*turbopackIgnore: true*/ s.file, { force: true });
 }

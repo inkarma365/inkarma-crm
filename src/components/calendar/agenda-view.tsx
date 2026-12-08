@@ -4,6 +4,8 @@ import { CalendarPlus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { addDaysKey } from "@/domain/rome-time";
 import { dayLabel } from "@/domain/calendar";
+import { useLocale, useT } from "@/i18n/client";
+import calendarGrid from "@/i18n/messages/calendar-grid";
 import { cn } from "@/lib/utils";
 import type { CalendarEvent } from "@/server/events";
 import { EventRow } from "./event-item";
@@ -27,17 +29,20 @@ export function AgendaDay({
   /** Heading id prefix: unique when two lists of the same day are in the DOM (auto view). */
   idPrefix?: string;
 }) {
+  const t = useT(calendarGrid);
+  const locale = useLocale();
   const H = headingLevel === 2 ? "h2" : "h3";
-  const rel = dayKey === today ? "Oggi" : dayKey === addDaysKey(today, 1) ? "Domani" : null;
+  const isToday = dayKey === today;
+  const rel = isToday ? t("agenda.today") : dayKey === addDaysKey(today, 1) ? t("agenda.tomorrow") : null;
   return (
     <section aria-labelledby={`${idPrefix}-${dayKey}`} data-day={dayKey} className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <H id={`${idPrefix}-${dayKey}`} className="flex min-w-0 items-baseline gap-2 text-sm">
           {rel && (
-            <span className={cn("font-semibold", rel === "Oggi" ? "text-brand" : "text-foreground")}>{rel}</span>
+            <span className={cn("font-semibold", isToday ? "text-brand" : "text-foreground")}>{rel}</span>
           )}
           <span className={cn("truncate first-letter:uppercase", rel ? "text-muted-foreground" : "font-semibold")}>
-            {dayLabel(dayKey)}
+            {dayLabel(dayKey, "EEEE d MMMM", locale)}
           </span>
         </H>
         <Button
@@ -45,7 +50,7 @@ export function AgendaDay({
           variant="ghost"
           size="icon"
           className="size-11 shrink-0 text-muted-foreground md:size-8"
-          aria-label={`Nuovo appuntamento ${dayLabel(dayKey, "EEEE d MMMM")}`}
+          aria-label={t("agenda.newOn", { day: dayLabel(dayKey, "EEEE d MMMM", locale) })}
           onClick={() => onCreate(dayKey)}
         >
           <Plus aria-hidden />
@@ -60,7 +65,7 @@ export function AgendaDay({
           ))}
         </ul>
       ) : (
-        <p className="rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground">Nessun appuntamento</p>
+        <p className="rounded-lg border border-dashed px-3 py-3 text-sm text-muted-foreground">{t("agenda.empty")}</p>
       )}
     </section>
   );
@@ -89,6 +94,8 @@ export function AgendaView({
   allDays?: boolean;
   testId?: string;
 }) {
+  const t = useT(calendarGrid);
+  const locale = useLocale();
   const keys: string[] = [];
   if (allDays) for (let k = startKey; k < endKey; k = addDaysKey(k, 1)) keys.push(k);
   else {
@@ -101,11 +108,14 @@ export function AgendaView({
       <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-4 py-12 text-center">
         <CalendarPlus className="size-8 text-muted-foreground" aria-hidden />
         <p className="text-sm text-muted-foreground">
-          Nessun appuntamento dal {dayLabel(startKey, "d MMMM")} al {dayLabel(addDaysKey(endKey, -1), "d MMMM")}.
+          {t("agenda.emptyRange", {
+            from: dayLabel(startKey, "d MMMM", locale),
+            to: dayLabel(addDaysKey(endKey, -1), "d MMMM", locale),
+          })}
         </p>
         <Button type="button" variant="outline" className="h-11 md:h-9" onClick={() => onCreate(startKey)}>
           <Plus aria-hidden />
-          Nuovo appuntamento
+          {t("agenda.newAppointment")}
         </Button>
       </div>
     );

@@ -6,6 +6,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { centsToInput } from "@/domain/money";
+import { useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import customersDocuments from "@/i18n/messages/customers-documents";
 import { updateDocumentAction } from "./document-actions";
 import { DocumentFields, type DocumentFormValues } from "./document-fields";
 import type { DocumentRow } from "./document-list";
@@ -20,6 +23,8 @@ export function DocumentEditDialog({ doc, onClose }: { doc: DocumentRow | null; 
 }
 
 function EditForm({ doc, onDone }: { doc: DocumentRow; onDone: () => void }) {
+  const t = useT(customersDocuments);
+  const tc = useT(common);
   const [f, setF] = useState<DocumentFormValues>({
     category: doc.category,
     title: doc.title,
@@ -34,11 +39,11 @@ function EditForm({ doc, onDone }: { doc: DocumentRow; onDone: () => void }) {
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!f.title.trim()) return setError("Scrivi un titolo");
+    if (!f.title.trim()) return setError(t("titleMissing"));
     start(async () => {
       const r = await updateDocumentAction(doc.id, f);
       if (!r.ok) return setError(r.error);
-      toast.success("Documento aggiornato");
+      toast.success(t("edit.done"));
       onDone();
     });
   }
@@ -46,7 +51,7 @@ function EditForm({ doc, onDone }: { doc: DocumentRow; onDone: () => void }) {
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>Modifica documento</DialogTitle>
+        <DialogTitle>{t("edit.title")}</DialogTitle>
         <DialogDescription className="truncate">{doc.originalName}</DialogDescription>
       </DialogHeader>
       <DocumentFields value={f} onChange={setF} disabled={pending} />
@@ -58,12 +63,12 @@ function EditForm({ doc, onDone }: { doc: DocumentRow; onDone: () => void }) {
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className="h-11 md:h-9" disabled={pending}>
-            Annulla
+            {tc("cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className="h-11 md:h-9" disabled={pending}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          Salva
+          {tc("save")}
         </Button>
       </DialogFooter>
     </form>

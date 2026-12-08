@@ -12,8 +12,12 @@ import { mailAccount, mailFolder, mailMessage, mailRule, mailSubscription } from
 import { bestUnsubscribeMethod, parseListUnsubscribe } from "@/domain/mail/unsubscribe";
 import type { SubscriptionStatus, UnsubscribeMailto, UnsubscribeMethod, UnsubscribeMethods } from "@/domain/mail/types";
 import { MAIL_LIMITS } from "@/domain/mail/validation";
-import { UserError } from "@/server/errors";
-import { assertAccountAccess, type MailUser } from "./access";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { ref as messageRef } from "@/i18n/ref";
+import { tFor } from "@/i18n/translate";
+import { UserError, userError, userMessage } from "@/server/errors";
+import { errorRef, type ErrorRef } from "./refs";
+import { assertAccountAccess, userLocale, type MailUser } from "./access";
 import { getAccountCredentials } from "./accounts";
 import { assertPerson } from "./drafts";
 import { inChunks, mailActions, type ActionResult, type MailActionsPort } from "./rules-service";
@@ -21,10 +25,10 @@ import { composeMail, newMessageId } from "./send/compose";
 import { getSmtpPort, type SmtpPort } from "./send/smtp";
 import { oneClickUnsubscribe, type OneClickOptions } from "./unsubscribe-http";
 
-export const SPAM_REFUSAL =
-  "Disiscriverti da uno spam conferma che l'indirizzo è attivo: segnalalo come spam o bloccalo";
-export const SUBSCRIPTION_NOT_FOUND = "Iscrizione non trovata";
-const NO_METHOD = "Questo mittente non offre un modo per disiscriverti: bloccalo";
+// Italian texts shown in the list; the thrown errors and results also carry a ref to the same keys.
+const italian = tFor(mailErrors, "it");
+export const SPAM_REFUSAL = italian("unsubscribe.spamRefusal");
+export const SUBSCRIPTION_NOT_FOUND = italian("unsubscribe.notFound");
 
 export type SubscriptionRef = { accountId: string; key: string };
 
@@ -113,7 +117,7 @@ export function unsubscribeInfo(db: Db, user: MailUser, ref: SubscriptionRef): U
     .where(and(eq(mailSubscription.accountId, ref.accountId), eq(mailSubscription.key, ref.key)))
     .get();
   const latest = mail[0];
-  if (!latest && !subscription) throw new UserError(SUBSCRIPTION_NOT_FOUND);
+  if (!latest && !subscription) throw userError(mailErrors, "unsubscribe.notFound");
   const header = mail.find((m) => m.message.listUnsubscribe)?.message;
   const methods = header
     ? parseListUnsubscribe(header.listUnsubscribe, header.listUnsubscribePost)
@@ -143,6 +147,8 @@ export type UnsubscribeResult = {
   method: UnsubscribeMethod;
   /** Outcome to show in the row. */
   message: string;
+  /** The same outcome as a reference, for the user's language (`renderErrorRef`). */
+  messageRef?: ErrorRef;
   /** Page to open in a new tab (link method, or a way out when one-click fails). */
   openUrl?: string;
 };
@@ -158,17 +164,25 @@ export async function unsubscribe(
   const ref = { accountId: input.accountId, key: input.key };
   const info = unsubscribeInfo(db, user, ref);
   assertPerson(db, user);
-  if (info.refusal) throw new UserError(info.refusal);
+  if (info.refusal) throw userError(mailErrors, "unsubscribe.spamRefusal");
   const method = input.method ?? info.method;
   const offered = { one_click: info.methods.oneClickUrl, mailto: info.methods.mailto, link: info.methods.httpUrl };
-  if (!method || !offered[method]) throw new UserError(NO_METHOD);
+  if (!method || !offered[method]) throw userError(mailErrors, "unsubscribe.noMethod");
+  // the stored `error` stays Italian; what goes back is in the language of the user
+  const locale = userLocale(db, user.id);
+  const say = tFor(mailErrors, locale);
   if (method === "mailto") {
     if (input.mailtoTo !== undefined && input.mailtoTo.toLowerCase() !== info.mailto!.to.toLowerCase()) {
-      throw new UserError("Il mittente ha cambiato l'indirizzo di disiscrizione: ricarica la pagina e riprova");
+      throw userError(mailErrors, "unsubscribe.senderChanged");
     }
     const last = info.subscription;
     if (last?.status === "in_corso" && last.method === "mailto" && last.actedAt && now().getTime() - last.actedAt.getTime() < MAILTO_RESEND_MS) {
-      return { status: "in_corso", method, message: "Email di disiscrizione già inviata" };
+      return {
+        status: "in_corso",
+        method,
+        message: say("unsubscribe.mailAlreadySent"),
+        messageRef: errorRef(messageRef(mailErrors, "unsubscribe.mailAlreadySent")),
+      };
     }
   }
   const record = (status: SubscriptionStatus, error: string | null = null) =>
@@ -176,17 +190,28 @@ export async function unsubscribe(
 
   if (method === "link") {
     record("da_confermare");
-    return { status: "da_confermare", method, message: "Completa sul sito", openUrl: info.methods.httpUrl };
+    return {
+      status: "da_confermare",
+      method,
+      message: say("unsubscribe.completeOnSite"),
+      messageRef: errorRef(messageRef(mailErrors, "unsubscribe.completeOnSite")),
+      openUrl: info.methods.httpUrl,
+    };
   }
 
   try {
     if (method === "one_click") {
       await oneClickUnsubscribe(info.methods.oneClickUrl!, deps.oneClick);
       record("disiscritta");
-      return { status: "disiscritta", method, message: "Disiscritto" };
+      return {
+        status: "disiscritta",
+        method,
+        message: say("unsubscribe.done"),
+        messageRef: errorRef(messageRef(mailErrors, "unsubscribe.done")),
+      };
     }
     const account = db.select().from(mailAccount).where(eq(mailAccount.id, ref.accountId)).get()!;
-    if (!account.enabled) throw new UserError("La casella è disattivata: riattivala per inviare");
+    if (!account.enabled) throw userError(mailErrors, "drafts.accountDisabledSend");
     const content = info.mailto!;
     record("in_corso");
     const mail = await composeMail({
@@ -198,14 +223,25 @@ export async function unsubscribe(
       date: now(),
     });
     await (deps.smtp ?? getSmtpPort()).send(getAccountCredentials(db, account.id, { secretsKey: deps.secretsKey }), mail);
-    return { status: "in_corso", method, message: "Email di disiscrizione inviata" };
+    return {
+      status: "in_corso",
+      method,
+      message: say("unsubscribe.mailSent"),
+      messageRef: errorRef(messageRef(mailErrors, "unsubscribe.mailSent")),
+    };
   } catch (e) {
     if (!(e instanceof UserError)) {
       console.error(`[mail:unsubscribe] ${e instanceof Error ? `${e.name}: ${e.message}` : "errore sconosciuto"}`);
     }
-    const message = e instanceof UserError ? e.message : "Disiscrizione non riuscita. Riprova tra poco.";
-    record("errore", message);
-    return { status: "errore", method, message, openUrl: info.methods.httpUrl };
+    const failure = e instanceof UserError ? e : userError(mailErrors, "unsubscribe.failed");
+    record("errore", failure.message);
+    return {
+      status: "errore",
+      method,
+      message: userMessage(failure, "mail:unsubscribe", locale),
+      messageRef: errorRef(failure.ref),
+      openUrl: info.methods.httpUrl,
+    };
   }
 }
 
@@ -219,10 +255,10 @@ export function confirmUnsubscribe(
 ): void {
   const info = unsubscribeInfo(db, user, ref);
   const status = info.subscription?.status;
-  if (status !== "da_confermare" && status !== "errore") throw new UserError("Non c'è una disiscrizione da confermare");
+  if (status !== "da_confermare" && status !== "errore") throw userError(mailErrors, "unsubscribe.nothingToConfirm");
   save(db, ref, info, {
     status: done ? "disiscritta" : "errore",
-    error: done ? null : "Disiscrizione non completata sul sito",
+    error: done ? null : italian("unsubscribe.notCompleted"), // i18n: data (stored)
     method: info.subscription?.method ?? "link",
     actedAt: opts.now ?? new Date(),
     actedById: user.id,
@@ -282,7 +318,7 @@ export async function bulkCleanup(
   opts: { actions?: MailActionsPort } = {},
 ): Promise<ActionResult> {
   assertAccountAccess(db, user, input.accountId);
-  if (input.action !== "archive" && input.action !== "trash") throw new UserError("Operazione non valida");
+  if (input.action !== "archive" && input.action !== "trash") throw userError(mailErrors, "unsubscribe.invalidAction");
   // never from the bin: there «trash» would delete for good
   const leave = input.action === "archive" ? ["archive", "junk", "trash"] : ["trash"];
   const ids = listMail(db, input)

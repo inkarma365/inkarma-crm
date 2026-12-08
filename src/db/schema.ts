@@ -187,6 +187,8 @@ export const projectCategory = sqliteTable("project_category", {
   /** Slug generated from the label (`siti_web`). */
   id: text("id").primaryKey(),
   label: text("label").notNull(),
+  /** Croatian name, when set (otherwise `label`). */
+  labelHr: text("label_hr"),
   /** Palette key (`CATEGORY_COLORS` in domain/categories.ts). */
   color: text("color").notNull(),
   position: integer("position").notNull(),
@@ -203,6 +205,8 @@ export const projectService = sqliteTable(
       .notNull()
       .references(() => projectCategory.id),
     label: text("label").notNull(),
+    /** Croatian name, when set (otherwise `label`). */
+    labelHr: text("label_hr"),
     position: integer("position").notNull(),
     archivedAt: ts("archivedAt"),
     createdAt: ts("createdAt").notNull(),
@@ -589,6 +593,8 @@ export const user = sqliteTable("user", {
   notifyPush: integer("notify_push", { mode: "boolean" }).notNull().default(true),
   notifyEmail: integer("notify_email", { mode: "boolean" }).notNull().default(true),
   icalToken: text("ical_token"),
+  /** Interface language (`it` | `hr`), see src/i18n. */
+  locale: text("locale").notNull().default("it"),
 });
 
 export const session = sqliteTable(

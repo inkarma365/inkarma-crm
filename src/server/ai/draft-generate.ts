@@ -11,16 +11,20 @@ import { truncateUtf8 } from "@/domain/mail/text";
 import type { DraftKind, DraftOut, DraftTone } from "@/domain/mail/types";
 import { draftGenerateSchema, MAIL_LIMITS, type DraftGenerateInput } from "@/domain/mail/validation";
 import { romeDateKey } from "@/domain/rome-time";
-import { UserError } from "@/server/errors";
-import { assertAccountAccess, canAccessAccount, canManageMail, type MailUser } from "@/server/mail/access";
-import { createDraft, DRAFT_NOT_FOUND, findDraft, MESSAGE_NOT_FOUND, type DraftRow } from "@/server/mail/drafts";
+import type { Locale } from "@/i18n/locales";
+import ai from "@/i18n/messages/mailsrv-ai";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { tFor } from "@/i18n/translate";
+import { UserError, userError, userMessage } from "@/server/errors";
+import { assertAccountAccess, canAccessAccount, canManageMail, mailboxNeedsHr, type MailUser } from "@/server/mail/access";
+import { createDraft, findDraft, writeMeta, type DraftRow } from "@/server/mail/drafts";
 import { publishMailEvent } from "@/server/mail/events";
 import { getSettings } from "@/server/settings";
 import { customerSummary, ownAddresses, promptMessage, type MessageRow } from "./context";
 import { llmOf, type AiDeps } from "./deps";
 import { jsonStringFieldStream } from "./json-stream";
 import { kbForAccount } from "./kb";
-import { LlmError, ZERO_USAGE, type ChatMessage, type ChatRequest, type ChatResponse, type ChatUsage, type LlmPort } from "./openrouter";
+import { llmError, ZERO_USAGE, type ChatMessage, type ChatRequest, type ChatResponse, type ChatUsage, type LlmPort } from "./openrouter";
 import { buildDraftRequest, DRAFT_MESSAGES_MAX, parseDraft, SKILL_TOOLS } from "./prompts/draft";
 import { clip } from "./prompts/shared";
 import { skillsForAccount, type Skill } from "./skills";
@@ -33,10 +37,11 @@ const GENERATION_TIMEOUT_MS = 5 * 60_000;
 export const STALE_GENERATION_MS = 10 * 60_000;
 const SKILL_FILE_MAX = 100_000;
 
-export const AI_OFF = "L'assistente AI non è configurato";
-export const AI_OFF_FOR_ACCOUNT = "L'assistente AI è spento per questa casella";
-export const BUDGET_WARNING = "Budget mensile superato";
-const GENERIC = "La bozza non è riuscita: riprova";
+// Italian texts, for logs, stored diagnostics and comparisons; what is thrown carries the same key.
+const italian = tFor(ai, "it");
+export const AI_OFF = italian("off");
+export const AI_OFF_FOR_ACCOUNT = italian("offForAccount");
+export const BUDGET_WARNING = italian("budgetExceeded");
 
 export type DraftDone = {
   draftId: string;
@@ -44,6 +49,8 @@ export type DraftDone = {
   subject: string;
   body: string;
   notes: string[];
+  /** Only when someone with access to the mailbox reads Croatian: the same notes, or null. */
+  aiNotesHr?: string[] | null;
   model: string;
   costUsd: number;
 };
@@ -132,6 +139,7 @@ export function draftRequestFor(db: Db, spec: DraftSpec, now: Date): { request: 
     recipients: formatMailAddressList(spec.recipients),
     current: spec.current,
     today: romeDateKey(now),
+    withHr: mailboxNeedsHr(db, spec.account.id),
   });
   return { request, kbHash: kb.hash };
 }
@@ -143,27 +151,39 @@ export type Meter = { model: string; usage: ChatUsage };
 
 export const newMeter = (model: string): Meter => ({ model, usage: { ...ZERO_USAGE } });
 
-function runTool(name: string, rawArguments: string, skills: DraftSkills, loaded: Set<string>, onStep: (s: string) => void): string {
+/** What it returns is read by the model, not by a person: Italian like the prompt. */
+function runTool(
+  name: string,
+  rawArguments: string,
+  skills: DraftSkills,
+  loaded: Set<string>,
+  onStep: (s: string) => void,
+  locale: Locale,
+): string {
   let args: { name?: unknown; path?: unknown };
   try {
     args = JSON.parse(rawArguments || "{}") as typeof args;
   } catch {
+    // i18n: data (tool result for the model)
     return "Argomenti non validi.";
   }
   const skill = [...skills.onDemand, ...skills.always].find((s) => s.name === args.name);
+  // i18n: data (tool result for the model)
   if (!skill) return "Skill non trovata.";
   if (name === SKILL_TOOLS.load) {
-    if (!loaded.has(skill.name)) onStep(`Carico la skill ${skill.name}`);
+    if (!loaded.has(skill.name)) onStep(tFor(ai, locale)("step.loadingSkill", { name: skill.name }));
     loaded.add(skill.name);
     const files = skill.files.map((f) => f.path).join(", ");
     return `${skill.body}\n\n${files ? `File della skill: ${files}` : "La skill non ha altri file."}`;
   }
   if (name === SKILL_TOOLS.read) {
     const file = skill.files.find((f) => f.path === args.path);
+    // i18n: data (tool result for the model)
     if (!file) return "File non trovato.";
     loaded.add(skill.name);
     return clip(file.content, SKILL_FILE_MAX);
   }
+  // i18n: data (tool result for the model)
   return "Strumento sconosciuto.";
 }
 
@@ -180,7 +200,8 @@ export async function runDraftModel(
     signal,
     onStep = () => {},
     onDelta = () => {},
-  }: { meter: Meter; signal?: AbortSignal; onStep?: (step: string) => void; onDelta?: (text: string) => void },
+    locale = "it",
+  }: { meter: Meter; signal?: AbortSignal; onStep?: (step: string) => void; onDelta?: (text: string) => void; locale?: Locale },
 ): Promise<{ out: DraftOut; skillsUsed: string[] }> {
   const messages: ChatMessage[] = [...request.messages];
   const loaded = new Set<string>();
@@ -202,11 +223,11 @@ export async function runDraftModel(
       }
       const text = body(delta.text);
       if (!text) continue;
-      if (!writing) onStep("Scrivo la risposta");
+      if (!writing) onStep(tFor(ai, locale)("step.writing"));
       writing = true;
       onDelta(text);
     }
-    if (!response) throw new LlmError("risposta", "Il modello non ha risposto: riprova");
+    if (!response) throw llmError("risposta", "llm.noAnswer");
     meter.model = response.model;
     meter.usage = {
       promptTokens: meter.usage.promptTokens + response.usage.promptTokens,
@@ -222,19 +243,14 @@ export async function runDraftModel(
         ...(response.reasoningDetails ? { reasoning_details: response.reasoningDetails } : {}),
       });
       for (const call of response.toolCalls) {
-        const content = runTool(call.function.name, call.function.arguments, skills, loaded, onStep);
+        const content = runTool(call.function.name, call.function.arguments, skills, loaded, onStep, locale);
         messages.push({ role: "tool", tool_call_id: call.id, content });
       }
       continue;
     }
-    const out = parseDraft(response.content);
+    const out = parseDraft(response.content, { withHr: !!(request.response_format?.json_schema.schema as { properties?: Record<string, unknown> })?.properties?.notesHr });
     if (!out) {
-      throw new LlmError(
-        "risposta",
-        response.finishReason === "length"
-          ? "La risposta del modello è stata troncata: riprova o scegli un altro modello"
-          : "Il modello non ha scritto una bozza leggibile: riprova o scegli un altro modello",
-      );
+      throw llmError("risposta", response.finishReason === "length" ? "llm.truncated" : "llm.unreadableDraft");
     }
     return { out, skillsUsed: [...new Set([...skills.always.map((s) => s.name), ...loaded])] };
   }
@@ -269,16 +285,16 @@ function claimDraft(
     announce(row.accountId, row.id);
     return { row, previous: null };
   }
-  if (row.status === "generazione") throw new UserError("L'assistente sta già scrivendo questa bozza");
+  if (row.status === "generazione") throw userError(ai, "draft.alreadyWriting");
   if (!(WRITABLE as readonly string[]).includes(row.status)) {
-    throw new UserError("Questa bozza non si può più riscrivere: annulla l'invio o salvala di nuovo come bozza");
+    throw userError(ai, "draft.notRewritable");
   }
   const claimed = db
     .update(mailDraft)
     .set({ status: "generazione", updatedAt: now })
     .where(and(eq(mailDraft.id, row.id), eq(mailDraft.version, row.version), inArray(mailDraft.status, [...WRITABLE])))
     .run().changes;
-  if (!Number(claimed)) throw new UserError("La bozza è stata modificata altrove: ricarica");
+  if (!Number(claimed)) throw userError(mailErrors, "drafts.stale");
   announce(row.accountId, row.id);
   return { row, previous: row.status };
 }
@@ -325,7 +341,7 @@ function resolve(db: Db, user: MailUser, req: ReturnType<typeof draftGenerateSch
   let target: MessageRow | null = null;
   if (messageId) {
     target = db.select().from(mailMessage).where(eq(mailMessage.id, messageId)).get() ?? null;
-    if (!target || !canAccessAccount(db, user, target.accountId)) throw new UserError(MESSAGE_NOT_FOUND);
+    if (!target || !canAccessAccount(db, user, target.accountId)) throw userError(mailErrors, "message.notFound");
   } else if (draft?.threadId && kind !== "nuova") {
     // the original was deleted or moved: the latest message of the conversation stands in
     target =
@@ -336,9 +352,9 @@ function resolve(db: Db, user: MailUser, req: ReturnType<typeof draftGenerateSch
         .orderBy(desc(mailMessage.receivedAt))
         .get() ?? null;
   }
-  if (!draft && kind !== "nuova" && !target) throw new UserError(MESSAGE_NOT_FOUND);
+  if (!draft && kind !== "nuova" && !target) throw userError(mailErrors, "message.notFound");
   const accountId = draft?.accountId ?? target?.accountId ?? req.accountId;
-  if (!accountId) throw new UserError(DRAFT_NOT_FOUND);
+  if (!accountId) throw userError(mailErrors, "drafts.notFound");
   assertAccountAccess(db, user, accountId);
   const account = db.select().from(mailAccount).where(eq(mailAccount.id, accountId)).get()!;
   return { draft, target: kind === "nuova" ? null : target, account };
@@ -355,7 +371,7 @@ export function assertAiAllowed(db: Db, account: Account, target: MessageRow | n
     target && target.accountId !== account.id
       ? db.select({ aiEnabled: mailAccount.aiEnabled }).from(mailAccount).where(eq(mailAccount.id, target.accountId)).get()
       : account;
-  if (!account.aiEnabled || !source?.aiEnabled) throw new UserError(AI_OFF_FOR_ACCOUNT);
+  if (!account.aiEnabled || !source?.aiEnabled) throw userError(ai, "offForAccount");
 }
 
 /** The mailbox's skills; with `skillIds`, only those, in full. Operators choose among the mailbox's own. */
@@ -372,6 +388,8 @@ export type WriteOptions = {
   /** An automatic draft: nobody asked for it, nobody owns it. */
   automatic?: boolean;
   signal?: AbortSignal;
+  /** Language of the progress steps (default Italian). */
+  locale?: Locale;
 };
 
 /**
@@ -384,13 +402,13 @@ export async function writeDraft(
   input: DraftGenerateInput,
   deps: AiDeps,
   onEvent: (event: DraftEvent) => void,
-  { automatic = false, signal }: WriteOptions = {},
+  { automatic = false, signal, locale = "it" }: WriteOptions = {},
 ): Promise<DraftDone> {
   const req = draftGenerateSchema.parse(input);
   const { draft, target, account } = resolve(db, user, req);
   assertAiAllowed(db, account, target);
   const llm = llmOf(deps);
-  if (!llm) throw new UserError(AI_OFF);
+  if (!llm) throw userError(ai, "off");
 
   const settings = getSettings(db);
   const kind = draft?.kind ?? req.kind;
@@ -425,8 +443,8 @@ export async function writeDraft(
   let recorded = false;
 
   try {
-    onEvent({ type: "step", step: "Leggo la knowledge base", draftId: row.id });
-    if (budgetState(db, settings, deps.now()).exceeded) onEvent({ type: "step", step: BUDGET_WARNING });
+    onEvent({ type: "step", step: tFor(ai, locale)("step.reading"), draftId: row.id });
+    if (budgetState(db, settings, deps.now()).exceeded) onEvent({ type: "step", step: tFor(ai, locale)("budgetExceeded") });
     const { request, kbHash } = draftRequestFor(
       db,
       {
@@ -447,6 +465,7 @@ export async function writeDraft(
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       onStep: (step) => onEvent({ type: "step", step }),
       onDelta: (text) => onEvent({ type: "delta", text }),
+      locale,
     });
     const runId = run("ok", null);
     recorded = true;
@@ -475,7 +494,8 @@ export async function writeDraft(
       })
       .where(stillClaimed(row))
       .run().changes;
-    if (!Number(saved)) throw new UserError("La bozza è stata modificata o scartata mentre la scrivevo: ricarica");
+    if (!Number(saved)) throw userError(ai, "draft.changedWhileWriting");
+    writeMeta(db, row.id, { aiNotesHr: out.notesHr ?? null, aiNotesHrRunId: runId });
     announce(row.accountId, row.id);
     const done: DraftDone = {
       draftId: row.id,
@@ -483,6 +503,8 @@ export async function writeDraft(
       subject,
       body,
       notes: out.notes,
+      // lets the editor show them even if reloading the draft fails
+      ...(mailboxNeedsHr(db, account.id) ? { aiNotesHr: out.notesHr ?? null } : {}),
       model: meter.model,
       costUsd: meter.usage.costUsd,
     };
@@ -490,8 +512,8 @@ export async function writeDraft(
     return done;
   } catch (e) {
     const failure =
-      timeout.aborted && !signal?.aborted ? new LlmError("timeout", "Il modello ci sta mettendo troppo: riprova") : e;
-    if (!recorded) run("errore", failure instanceof UserError ? failure.message : GENERIC);
+      timeout.aborted && !signal?.aborted ? llmError("timeout", "llm.tooSlow") : e;
+    if (!recorded) run("errore", failure instanceof UserError ? failure.message : italian("draft.failed"));
     release(db, claim);
     throw failure;
   }
@@ -500,10 +522,10 @@ export async function writeDraft(
 const running = globalThis as { __crmAiGenerations?: Map<string, number> };
 
 /** The message for the user; unexpected errors are logged without any mail content. */
-export function draftErrorMessage(e: unknown): string {
-  if (e instanceof UserError) return e.message;
+export function draftErrorMessage(e: unknown, locale: Locale = "it"): string {
+  if (e instanceof UserError) return userMessage(e, "ai:bozza", locale);
   console.error("[ai:bozza]", e instanceof Error ? e.message : "errore");
-  return GENERIC;
+  return tFor(ai, locale)("draft.failed");
 }
 
 /**
@@ -516,18 +538,18 @@ export async function generateDraft(
   req: DraftGenerateInput,
   deps: AiDeps,
   onEvent: (event: DraftEvent) => void,
-  { signal }: { signal?: AbortSignal } = {},
+  { signal, locale = "it" }: { signal?: AbortSignal; locale?: Locale } = {},
 ): Promise<DraftDone | null> {
   const counts = (running.__crmAiGenerations ??= new Map());
   if ((counts.get(user.id) ?? 0) >= MAX_GENERATIONS_PER_USER) {
-    onEvent({ type: "error", message: "Stai già preparando due bozze: aspetta che finiscano" });
+    onEvent({ type: "error", message: tFor(ai, locale)("draft.tooMany") });
     return null;
   }
   counts.set(user.id, (counts.get(user.id) ?? 0) + 1);
   try {
-    return await writeDraft(db, user, req, deps, onEvent, { signal });
+    return await writeDraft(db, user, req, deps, onEvent, { signal, locale });
   } catch (e) {
-    onEvent({ type: "error", message: draftErrorMessage(e) });
+    onEvent({ type: "error", message: draftErrorMessage(e, locale) });
     return null;
   } finally {
     const left = (counts.get(user.id) ?? 1) - 1;

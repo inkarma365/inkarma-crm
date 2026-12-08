@@ -1,3 +1,4 @@
+import { recoveryMessage } from "@/i18n/notify-duration";
 import { randomUUID } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import type { LookupAddress } from "node:dns";
@@ -12,6 +13,8 @@ import type { Db } from "@/db/client";
 import { customer, domainCheck, domainName, user, type SiteStatus } from "@/db/schema";
 import { defaultMonitorUrl, displayDomainName } from "@/domain/domain-name";
 import type { Deps, NotifyPayload } from "@/server/deps";
+import notifyText from "@/i18n/messages/notify-text";
+import { tFor } from "@/i18n/translate";
 import { fireNotify } from "@/server/jobs";
 import { getSettings } from "@/server/settings";
 
@@ -39,6 +42,7 @@ const MAX_REDIRECTS = 5;
 const PORTS = new Set(["80", "443", "8080", "8443"]);
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
+// i18n: data (error wording stored in domain_check.error, Italian)
 export const ERROR_PAGE_MARKERS = [
   { scope: "small", pattern: /^Error establishing a database connection[.!]?$/im, error: "Errore del database (WordPress)" },
   { scope: "small", pattern: /^There has been a critical error on this website[.!]?$/im, error: "Errore critico (WordPress)" },
@@ -224,6 +228,7 @@ function classifyError(e: unknown): Pick<SiteCheck, "status" | "error"> {
   const code = error?.code ?? (e instanceof AggregateError ? e.errors[0]?.code : undefined);
   if (code && Object.hasOwn(CERT_ERRORS, code)) return { status: "errore", error: CERT_ERRORS[code] };
   if (code && Object.hasOwn(NETWORK_ERRORS, code)) return { status: "offline", error: NETWORK_ERRORS[code] };
+  // i18n: data (stored in domain_check.error, Italian)
   return { status: "offline", error: "Il sito non risponde" };
 }
 
@@ -273,6 +278,7 @@ export async function checkSite(url: string, opts: CheckSiteOptions = {}): Promi
           Object.assign(result, readCertificate(res));
           if (status >= 400) {
             const detail = HTTP_ERRORS[status];
+            // i18n: data (stored in domain_check.error, Italian)
             return { ...result, status: "errore", error: detail ? `Errore ${status} (${detail})` : `Errore ${status}` };
           }
           const error = errorPage(await readBody(res, controller.signal));
@@ -293,7 +299,8 @@ export async function checkSite(url: string, opts: CheckSiteOptions = {}): Promi
 type Domain = typeof domainName.$inferSelect;
 const monitorUrl = (domain: Domain) => domain.monitorUrl ?? defaultMonitorUrl(domain.name);
 
-function recoveryDuration(db: Pick<Db, "select">, domain: Domain, now: Date): string {
+/** How long the outage lasted, as raw data: the text is composed per recipient (`recoveryText`). */
+function recoveryDuration(db: Pick<Db, "select">, domain: Domain, now: Date): { minutes: number; atLeast: boolean } {
   // siteStatusSince can change from HTTP error to offline within the same outage.
   const failures = db.select({ at: domainCheck.at }).from(domainCheck)
     .where(and(eq(domainCheck.domainId, domain.id), ne(domainCheck.status, "online")))
@@ -301,9 +308,7 @@ function recoveryDuration(db: Pick<Db, "select">, domain: Domain, now: Date): st
   const first = failures.limit(1).offset(Math.max(0, domain.siteFailures - 1)).get();
   const start = first?.at ?? domain.siteStatusSince ?? now;
   const minutes = Math.max(0, Math.floor((now.getTime() - start.getTime()) / 60_000));
-  const duration = minutes < 1 ? "meno di un minuto"
-    : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
-  return !first && minutes >= 1 ? `almeno ${duration}` : duration;
+  return { minutes, atLeast: !first && minutes >= 1 };
 }
 
 /** "Controlla ora": checks one domain, records the check, updates the domain row and alerts. */
@@ -344,14 +349,22 @@ export async function checkDomainNow(
           )).all();
         const client = tx.select({ name: customer.name, companyName: customer.companyName, kind: customer.kind })
           .from(customer).where(eq(customer.id, row.customerId)).get();
-        const clientName = (client?.kind === "azienda" && client.companyName) || client?.name || "sconosciuto";
+        const clientName: string | null = (client?.kind === "azienda" && client.companyName) || client?.name || null;
         const domain = displayDomainName(row.name);
+        const outage = down ? null : recoveryDuration(tx, row, now);
         notice = {
           userIds: recipients.map(({ id }) => id),
-          title: down ? `Sito non raggiungibile: ${domain}` : `Sito tornato online: ${domain}`,
-          body: down
-            ? `${result.error ?? "Il sito non risponde"} · cliente ${clientName}`
-            : `Disservizio durato ${recoveryDuration(tx, row, now)} · cliente ${clientName}`,
+          text: (locale) => {
+            const t = tFor(notifyText, locale);
+            const clientText = t("site.client", { name: clientName ?? t("site.clientUnknown") });
+            return {
+              title: down ? t("site.downTitle", { domain }) : t("site.upTitle", { domain }),
+              // Stored check errors stay Italian; use a localized alert for Croatian recipients.
+              body: down
+                ? `${locale === "hr" && result.error ? `${t("site.downFallback")}: ${result.error}` : (result.error ?? t("site.downFallback"))} · ${clientText}`
+                : `${recoveryMessage(outage!.minutes, locale, outage!.atLeast ? "siteAtLeast" : "site")} · ${clientText}`,
+            };
+          },
           url: `/domini/${row.id}`,
           tag: `site-${row.id}`,
         };

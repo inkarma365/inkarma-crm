@@ -19,6 +19,7 @@ import {
   SELF_DEACTIVATE,
   SELF_ROLE,
   setUserActive,
+  setUserLocale,
 } from "@/server/users";
 import { createTestDb } from "../helpers/db";
 import { LATEST_NEWS } from "@/domain/news";
@@ -66,6 +67,18 @@ describe("users: create", () => {
     await expect(signIn("giulia@x.it", "Tempor-4567")).resolves.toBeInstanceOf(Headers);
     expect(listTeam(db).map((u) => u.email)).toContain("giulia@x.it");
     expect(lastSeenNews(db, m.id)).toBe(LATEST_NEWS); // starts up to date: no "Novità" window
+  });
+
+  it("stores the chosen language (default Italian) and lets an admin change it", async () => {
+    const { db, api } = await setup();
+    const it1 = await createTeamUser(db, api, { name: "Italiana", email: "it@x.it", password: "Tempor-4567", role: "user" });
+    expect(it1.locale).toBe("it");
+    const hr = await createTeamUser(db, api, { name: "Hrvatica", email: "hr@x.it", password: "Tempor-4567", role: "user", locale: "hr" });
+    expect(hr.locale).toBe("hr");
+    expect(db.select({ locale: user.locale }).from(user).where(eq(user.id, hr.id)).get()?.locale).toBe("hr");
+    expect(setUserLocale(db, { userId: it1.id, locale: "hr" }).locale).toBe("hr");
+    expect(() => setUserLocale(db, { userId: it1.id, locale: "en" as never })).toThrow();
+    expect(newUserSchema.safeParse({ name: "Xy", email: "x@y.it", password: "Tempor-4567", role: "user" }).data?.locale).toBe("it");
   });
 
   it("creates an admin when asked", async () => {

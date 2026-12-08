@@ -1,7 +1,7 @@
+import { listCategoriesHr } from "@/components/settings/categories-hr";
 import { RulesEditor, type RuleRow, type RuleUser } from "@/components/settings/rules-editor";
 import { getDb } from "@/db/client";
 import { requireAdmin } from "@/lib/session";
-import { listCategories } from "@/server/categories";
 import { listRules } from "@/server/rules";
 import { listTeam } from "@/server/users";
 
@@ -20,5 +20,5 @@ export default async function RegolePage() {
   const users: RuleUser[] = listTeam(db)
     .filter((u) => u.active || named.has(u.id))
     .map((u) => ({ id: u.id, name: u.name, active: u.active }));
-  return <RulesEditor initial={rules} users={users} catalog={listCategories(db, { includeArchived: true })} />;
+  return <RulesEditor initial={rules} users={users} catalog={listCategoriesHr(db, { includeArchived: true })} />;
 }

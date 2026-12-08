@@ -4,6 +4,8 @@ import { Loader2, MapPin, PenLine } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import type { AddressParts } from "@/domain/address";
+import { useT } from "@/i18n/client";
+import customersAddress from "@/i18n/messages/customers-address";
 import { cn } from "@/lib/utils";
 import { GoogleAttribution } from "./google-attribution";
 import { SuggestDisabledError, type AddressSuggestProvider } from "./places-suggest";
@@ -12,8 +14,6 @@ export type AddressSuggestion = { id: string; mainText: string; secondaryText: s
 
 export const SEARCH_MIN = 3;
 export const SEARCH_DEBOUNCE_MS = 300;
-const UNAVAILABLE = "Suggerimenti non disponibili. Inserisci l'indirizzo a mano.";
-const NOTHING = "Nessun indirizzo trovato. Controlla la via o inseriscilo a mano.";
 
 type Search = { kind: "idle" } | { kind: "loading" } | { kind: "done"; items: AddressSuggestion[] };
 
@@ -36,6 +36,7 @@ export function StreetCombobox({
   onBlur: () => void;
 }) {
   const uid = useId();
+  const t = useT(customersAddress);
   const listId = `${uid}-list`;
   const optionId = (i: number) => `${uid}-option-${i}`;
   const [search, setSearch] = useState<Search>({ kind: "idle" });
@@ -109,7 +110,7 @@ export function StreetCombobox({
           if (controller.signal.aborted) return;
           setFailed(false);
           setSearch({ kind: "done", items: found });
-          setAnnounce(found.length === 0 ? NOTHING : found.length === 1 ? "1 indirizzo trovato." : `${found.length} indirizzi trovati.`);
+          setAnnounce(found.length === 0 ? t("combobox.nothing") : t.plural("combobox.found", found.length));
         } catch (e) {
           if (controller.signal.aborted) return;
           close();
@@ -135,7 +136,7 @@ export function StreetCombobox({
     try {
       const address = await suggest.resolve(item, controller.signal);
       if (controller.signal.aborted) return;
-      setAnnounce(`Indirizzo scelto: ${[[address.street, address.number].filter(Boolean).join(" "), address.city].filter(Boolean).join(", ")}.`);
+      setAnnounce(t("combobox.chosen", { address: [[address.street, address.number].filter(Boolean).join(" "), address.city].filter(Boolean).join(", ") }));
       onPick(address);
     } catch {
       if (!controller.signal.aborted) setFailed(true);
@@ -189,11 +190,11 @@ export function StreetCombobox({
             {search.kind === "loading" && (
               <p className="flex items-center gap-2 px-3 py-2 text-sm text-muted-foreground">
                 <Loader2 className="size-4 animate-spin" aria-hidden />
-                Cerco…
+                {t("combobox.loading")}
               </p>
             )}
-            {search.kind === "done" && items.length === 0 && <p className="px-3 py-2 text-sm text-muted-foreground">{NOTHING}</p>}
-            <ul id={listId} role="listbox" aria-label="Indirizzi suggeriti" className="max-h-64 overflow-y-auto p-1">
+            {search.kind === "done" && items.length === 0 && <p className="px-3 py-2 text-sm text-muted-foreground">{t("combobox.nothing")}</p>}
+            <ul id={listId} role="listbox" aria-label={t("combobox.listLabel")} className="max-h-64 overflow-y-auto p-1">
               {items.map((s, i) => (
                 <Option key={s.id} {...optionProps(i)} onChoose={() => void choose(i)}>
                   <MapPin className="size-4 shrink-0 text-muted-foreground" aria-hidden />
@@ -206,7 +207,7 @@ export function StreetCombobox({
               {search.kind === "done" && (
                 <Option {...optionProps(items.length)} onChoose={() => void choose(items.length)}>
                   <PenLine className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-                  Inserisci a mano
+                  {t("combobox.manual")}
                 </Option>
               )}
             </ul>
@@ -214,7 +215,7 @@ export function StreetCombobox({
           </div>
         )}
       </div>
-      {failed && !off && <p className="text-xs text-muted-foreground">{UNAVAILABLE}</p>}
+      {failed && !off && <p className="text-xs text-muted-foreground">{t("combobox.unavailable")}</p>}
       <p className="sr-only" aria-live="polite">
         {announce}
       </p>

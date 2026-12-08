@@ -1,6 +1,9 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { Readable } from "node:stream";
+import { getLocale } from "@/i18n/server";
+import { tFor } from "@/i18n/translate";
+import ticketsApi from "@/i18n/messages/tickets-api";
 import { getDb } from "@/db/client";
 import { getSessionUser } from "@/lib/session";
 import { json } from "@/server/files/http";
@@ -34,16 +37,17 @@ function disposition(name: string, inline: boolean): string {
  * on a raster image or a PDF.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ ticketId: string; fileId: string }> }) {
+  const t = tFor(ticketsApi, await getLocale().catch(() => "it" as const));
   const user = await getSessionUser();
-  if (!user) return json(401, { error: "Non autenticato" });
+  if (!user) return json(401, { error: t("unauthenticated") });
   const { ticketId, fileId } = await params;
-  const notFound = () => json(404, { error: "File non trovato" });
+  const notFound = () => json(404, { error: t("fileNotFound") });
   if (!isUploadId(ticketId) || !isUploadId(fileId)) return notFound();
   const db = getDb();
   try {
     assertTicketStaff(db, user);
   } catch {
-    return json(403, { error: "Non hai accesso all'assistenza" });
+    return json(403, { error: t("noAccess") });
   }
   try {
     const upload = findTicketUpload(db, user, ticketId, fileId);
@@ -63,6 +67,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ ticketId
     });
   } catch (e) {
     console.error("[assistenza/allegati]", e instanceof Error ? `${e.name}: ${e.message}` : "errore sconosciuto");
-    return json(500, { error: "Operazione non riuscita. Riprova tra poco." });
+    return json(500, { error: t("failed") });
   }
 }

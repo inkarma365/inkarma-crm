@@ -2,25 +2,22 @@ import { ArrowLeft, Send, Share2 } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CopyLinkButton } from "@/components/files/copy-link-button";
-import { formatCount, shareStatus } from "@/components/files/format";
+import { shareStatus } from "@/components/files/format";
 import { ShareKindBadge, ShareStatusBadge } from "@/components/files/share-badges";
 import { PageHeader } from "@/components/shell/page-header";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getDb } from "@/db/client";
+import type { Locale } from "@/i18n/locales";
+import { getLocale, getT } from "@/i18n/server";
+import filesFormat from "@/i18n/messages/files-format";
+import filesShares from "@/i18n/messages/files-shares";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { requireUser } from "@/lib/session";
 import { listShares, type ShareListItem } from "@/server/files/shares";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "Condivisioni e trasferimenti · inKarma CRM" };
-
 type Status = "attivi" | "scaduti" | "tutti";
-const STATUS_TABS: { id: Status; label: string }[] = [
-  { id: "attivi", label: "Attive" },
-  { id: "scaduti", label: "Scadute" },
-  { id: "tutti", label: "Tutte" },
-];
 
 const href = (status: Status, mine: boolean) => {
   const q = new URLSearchParams();
@@ -30,46 +27,59 @@ const href = (status: Status, mine: boolean) => {
   return s ? `/file/condivisioni?${s}` : "/file/condivisioni";
 };
 
-function Expiry({ s }: { s: ShareListItem }) {
-  return <>{s.expiresAt ? formatDate(s.expiresAt) : "Nessuna"}</>;
+function Expiry({ s, locale, none }: { s: ShareListItem; locale: Locale; none: string }) {
+  return <>{s.expiresAt ? formatDate(s.expiresAt, locale) : none}</>;
 }
 
-function Downloads({ s }: { s: ShareListItem }) {
-  if (s.downloadCount === 0) return <span className="text-muted-foreground">Nessuno</span>;
+function Downloads({ s, locale, none, countLabel }: { s: ShareListItem; locale: Locale; none: string; countLabel: (n: number) => string }) {
+  if (s.downloadCount === 0) return <span className="text-muted-foreground">{none}</span>;
   return (
     <span>
-      {formatCount(s.downloadCount, "download", "download")}
-      {s.lastDownloadAt && <span className="text-muted-foreground"> · {formatDateTime(s.lastDownloadAt)}</span>}
+      {countLabel(s.downloadCount)}
+      {s.lastDownloadAt && <span className="text-muted-foreground"> · {formatDateTime(s.lastDownloadAt, locale)}</span>}
     </span>
   );
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getT(filesShares))("meta.list") };
 }
 
 /** Every link and transfer: filter active / expired / all, mine or everyone's. */
 export default async function CondivisioniPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireUser();
+  const t = await getT(filesShares);
+  const tf = await getT(filesFormat);
+  const locale = await getLocale();
   const sp = await searchParams;
   const status: Status = sp.stato === "scaduti" || sp.stato === "tutti" ? sp.stato : "attivi";
   const mine = sp.chi === "mie";
   const now = new Date();
   const rows = listShares(getDb(), { status, createdById: mine ? user.id : undefined, now });
+  const statusTabs: { id: Status; label: string }[] = [
+    { id: "attivi", label: t("list.tabActive") },
+    { id: "scaduti", label: t("list.tabExpired") },
+    { id: "tutti", label: t("list.tabAll") },
+  ];
+  const countDownloads = (n: number) => tf.plural("count.download", n);
 
   return (
     <>
       <PageHeader
-        title="Condivisioni e trasferimenti"
-        description="Chi ha ricevuto i tuoi link e chi ha già scaricato."
+        title={t("list.title")}
+        description={t("list.description")}
         actions={
           <>
             <Button asChild variant="ghost" className="h-11 md:h-9">
               <Link href="/file">
                 <ArrowLeft aria-hidden />
-                <span className="max-sm:sr-only">Torna ai file</span>
+                <span className="max-sm:sr-only">{t("list.back")}</span>
               </Link>
             </Button>
             <Button asChild className="h-11 md:h-9">
               <Link href="/file/trasferimento">
                 <Send aria-hidden />
-                <span className="max-sm:sr-only">Nuovo trasferimento</span>
+                <span className="max-sm:sr-only">{t("list.newTransfer")}</span>
               </Link>
             </Button>
           </>
@@ -77,18 +87,18 @@ export default async function CondivisioniPage({ searchParams }: { searchParams:
       />
 
       <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <nav aria-label="Stato" className="flex gap-1 rounded-lg bg-muted p-1">
-          {STATUS_TABS.map((t) => (
+        <nav aria-label={t("list.statusNav")} className="flex gap-1 rounded-lg bg-muted p-1">
+          {statusTabs.map((tab) => (
             <Link
-              key={t.id}
-              href={href(t.id, mine)}
-              aria-current={status === t.id ? "page" : undefined}
+              key={tab.id}
+              href={href(tab.id, mine)}
+              aria-current={status === tab.id ? "page" : undefined}
               className={cn(
                 "flex min-h-11 items-center rounded-md px-3 text-sm font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none md:min-h-8",
-                status === t.id ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
+                status === tab.id ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {t.label}
+              {tab.label}
             </Link>
           ))}
         </nav>
@@ -97,7 +107,7 @@ export default async function CondivisioniPage({ searchParams }: { searchParams:
           aria-pressed={mine}
           className={cn("flex min-h-11 items-center rounded-md border px-3 text-sm focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none md:min-h-8", mine ? "border-primary bg-primary/5 font-medium" : "text-muted-foreground hover:text-foreground")}
         >
-          Solo le mie
+          {t("list.mineOnly")}
         </Link>
       </div>
 
@@ -106,12 +116,12 @@ export default async function CondivisioniPage({ searchParams }: { searchParams:
           <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <Share2 className="size-6" aria-hidden />
           </span>
-          <p className="font-medium">{status === "attivi" ? "Nessuna condivisione attiva" : status === "scaduti" ? "Nessuna condivisione scaduta" : "Nessuna condivisione"}</p>
-          <p className="max-w-sm text-sm text-muted-foreground">Condividi un file dall&apos;elenco dei file oppure manda un nuovo trasferimento.</p>
+          <p className="font-medium">{status === "attivi" ? t("list.emptyActive") : status === "scaduti" ? t("list.emptyExpired") : t("list.emptyAll")}</p>
+          <p className="max-w-sm text-sm text-muted-foreground">{t("list.emptyText")}</p>
         </div>
       ) : (
         <>
-          <ul className="divide-y rounded-lg border md:hidden" aria-label="Condivisioni">
+          <ul className="divide-y rounded-lg border md:hidden" aria-label={t("list.mobileAria")}>
             {rows.map((s) => (
               <li key={s.id} className="flex items-start gap-1 pr-1">
                 <Link href={`/file/condivisioni/${s.id}`} className="block min-w-0 flex-1 space-y-1 px-3 py-3 active:bg-muted/60">
@@ -121,11 +131,11 @@ export default async function CondivisioniPage({ searchParams }: { searchParams:
                     <ShareKindBadge kind={s.kind} />
                   </span>
                   <span className="block text-sm text-muted-foreground">
-                    Scade: <Expiry s={s} /> · <Downloads s={s} />
+                    {t("list.expires")} <Expiry s={s} locale={locale} none={t("list.none")} /> · <Downloads s={s} locale={locale} none={t("list.noDownloads")} countLabel={countDownloads} />
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">{[s.createdByName, s.customerName].filter(Boolean).join(" · ")}</span>
                 </Link>
-                <CopyLinkButton shareId={s.id} iconOnly label={`Copia il link di ${s.title}`} variant="ghost" disabled={shareStatus(s, now) !== "attivo"} />
+                <CopyLinkButton shareId={s.id} iconOnly label={t("list.copyOf", { title: s.title })} variant="ghost" disabled={shareStatus(s, now) !== "attivo"} />
               </li>
             ))}
           </ul>
@@ -133,14 +143,14 @@ export default async function CondivisioniPage({ searchParams }: { searchParams:
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead>Titolo</TableHead>
-                  <TableHead>Stato</TableHead>
-                  <TableHead>Scadenza</TableHead>
-                  <TableHead>Download</TableHead>
-                  <TableHead>Destinatari</TableHead>
-                  <TableHead>Creato da</TableHead>
+                  <TableHead>{t("list.colTitle")}</TableHead>
+                  <TableHead>{t("list.colStatus")}</TableHead>
+                  <TableHead>{t("list.colExpiry")}</TableHead>
+                  <TableHead>{t("list.colDownload")}</TableHead>
+                  <TableHead>{t("list.colRecipients")}</TableHead>
+                  <TableHead>{t("list.colCreatedBy")}</TableHead>
                   <TableHead className="w-12">
-                    <span className="sr-only">Azioni</span>
+                    <span className="sr-only">{t("list.colActions")}</span>
                   </TableHead>
                 </TableRow>
               </TableHeader>
@@ -160,15 +170,15 @@ export default async function CondivisioniPage({ searchParams }: { searchParams:
                       <ShareStatusBadge status={shareStatus(s, now)} />
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
-                      <Expiry s={s} />
+                      <Expiry s={s} locale={locale} none={t("list.none")} />
                     </TableCell>
                     <TableCell>
-                      <Downloads s={s} />
+                      <Downloads s={s} locale={locale} none={t("list.noDownloads")} countLabel={countDownloads} />
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{s.recipientCount === 0 ? "Solo link" : formatCount(s.recipientCount, "persona", "persone")}</TableCell>
+                    <TableCell className="text-muted-foreground">{s.recipientCount === 0 ? t("list.linkOnly") : tf.plural("count.recipient", s.recipientCount)}</TableCell>
                     <TableCell className="max-w-40 truncate text-muted-foreground">{s.createdByName ?? "—"}</TableCell>
                     <TableCell className="text-right">
-                      <CopyLinkButton shareId={s.id} iconOnly label={`Copia il link di ${s.title}`} variant="ghost" disabled={shareStatus(s, now) !== "attivo"} />
+                      <CopyLinkButton shareId={s.id} iconOnly label={t("list.copyOf", { title: s.title })} variant="ghost" disabled={shareStatus(s, now) !== "attivo"} />
                     </TableCell>
                   </TableRow>
                 ))}

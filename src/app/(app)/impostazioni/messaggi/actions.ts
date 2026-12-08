@@ -1,5 +1,8 @@
 "use server";
 
+import { getLocale } from "@/i18n/server";
+import settingsShared from "@/i18n/messages/settings-shared";
+import { vmsg } from "@/lib/zod-it";
 import { getDb } from "@/db/client";
 import { BODY_MAX, SUBJECT_MAX } from "@/domain/settings-validation";
 import { z } from "@/lib/zod-it";
@@ -10,8 +13,8 @@ import { userMessage } from "@/server/errors";
 
 const draftSchema = z
   .strictObject({
-    subject: z.string().max(SUBJECT_MAX, "L'oggetto è troppo lungo").optional(),
-    body: z.string().max(BODY_MAX, "Il testo è troppo lungo").optional(),
+    subject: z.string().max(SUBJECT_MAX, vmsg(settingsShared, "actions.subjectTooLong")).optional(),
+    body: z.string().max(BODY_MAX, vmsg(settingsShared, "actions.bodyTooLong")).optional(),
   })
   .optional();
 
@@ -29,7 +32,7 @@ export async function previewEmailAction(kind: string, draft?: unknown): Promise
     const mail = previewEmail(getDb(), kind, getDeps().baseUrl, draftSchema.parse(draft));
     return { ok: true, subject: mail.subject, html: mail.html, text: mail.text };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "email:preview") };
+    return { ok: false, error: userMessage(e, "email:preview", await getLocale()) };
   }
 }
 
@@ -40,6 +43,6 @@ export async function sendTestEmailAction(kind: string, draft?: unknown): Promis
     const { to } = await sendTestEmail(getDb(), getDeps(), { key: kind, draft: draftSchema.parse(draft), user: admin });
     return { ok: true, to };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "email:test") };
+    return { ok: false, error: userMessage(e, "email:test", await getLocale()) };
   }
 }

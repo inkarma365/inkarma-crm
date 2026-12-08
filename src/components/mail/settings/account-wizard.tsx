@@ -12,13 +12,16 @@ import { isEmailAddress } from "@/domain/mail/addresses";
 import { MAILBOX_COLORS } from "@/domain/mail/colors";
 import type { MailboxColor } from "@/domain/mail/types";
 import { cn } from "@/lib/utils";
+import accounts from "@/i18n/messages/mailset-accounts";
+import common from "@/i18n/messages/common";
+import { useT } from "@/i18n/client";
 import { CONTROL, FormError, FormField } from "./fields";
 import { AccessFields, IdentityFields, type IdentityDraft, type Person } from "./identity-fields";
 import { ACCOUNT_PRESETS, presetServers, type AccountPreset } from "./logic";
 import { ConnectionTester, serverValues, ServerFields, type ServerDraft } from "./server-fields";
 import { useAction } from "./use-action";
 
-const STEPS = ["Indirizzo e password", "Server", "Identità e scopo"] as const;
+const STEPS = ["address", "server", "identity"] as const;
 
 const asDraft = (preset: AccountPreset, presetHost: string, username: string): ServerDraft => {
   const s = presetServers(preset, presetHost);
@@ -36,6 +39,8 @@ export function AccountWizard({
   usedColors: MailboxColor[];
 }) {
   const router = useRouter();
+  const t = useT(accounts);
+  const tc = useT(common);
   const [step, setStep] = useState(0);
   const [preset, setPreset] = useState<AccountPreset>(presetHost ? "mailcow" : "altro");
   const [email, setEmail] = useState("");
@@ -68,17 +73,17 @@ export function AccountWizard({
 
   function next() {
     if (step === 0) {
-      if (!isEmailAddress(email.trim().toLowerCase())) return setError("Scrivi un indirizzo email valido");
-      if (!password) return setError("Inserisci la password");
+      if (!isEmailAddress(email.trim().toLowerCase())) return setError(t("wizard.errorEmail"));
+      if (!password) return setError(t("wizard.errorPassword"));
       if (!server.username) setServer((s) => ({ ...s, username: email.trim() }));
       return go(1);
     }
     if (step === 1) {
       const v = serverValues(server);
-      if (!v.imapHost || !v.smtpHost || !v.username) return setError("Compila server e nome utente");
+      if (!v.imapHost || !v.smtpHost || !v.username) return setError(t("wizard.errorServer"));
       return go(2);
     }
-    if (!identity.name.trim()) return setError("Dai un nome alla casella");
+    if (!identity.name.trim()) return setError(t("wizard.errorName"));
     const { monogram, ...rest } = identity;
     run(
       () =>
@@ -93,7 +98,7 @@ export function AccountWizard({
           access,
         ),
       {
-        success: "Casella aggiunta",
+        success: t("wizard.created"),
         refresh: false,
         then: ({ id }) => {
           setDone(true);
@@ -105,16 +110,16 @@ export function AccountWizard({
   }
 
   return (
-    <SettingsCard id="nuova-casella" title="Aggiungi casella">
+    <SettingsCard id="nuova-casella" title={t("wizard.title")}>
       <UnsavedGuard dirty={!done && (email !== "" || password !== "")} />
-      <ol className="mb-5 flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label="Passi">
-        {STEPS.map((label, i) => (
-          <li key={label} aria-current={i === step ? "step" : undefined} className={cn("flex items-center gap-1.5", i === step ? "font-semibold" : "text-muted-foreground")}>
+      <ol className="mb-5 flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label={t("wizard.stepsLabel")}>
+        {STEPS.map((key, i) => (
+          <li key={key} aria-current={i === step ? "step" : undefined} className={cn("flex items-center gap-1.5", i === step ? "font-semibold" : "text-muted-foreground")}>
             <span aria-hidden className="grid size-5 place-items-center rounded-full border text-xs tabular-nums">
               {i < step ? <Check className="size-3" /> : i + 1}
             </span>
-            {label}
-            {i < step && <span className="sr-only">(fatto)</span>}
+            {t(`wizard.steps.${key}`)}
+            {i < step && <span className="sr-only">{t("wizard.stepDone")}</span>}
           </li>
         ))}
       </ol>
@@ -128,13 +133,13 @@ export function AccountWizard({
         }}
       >
         <h3 ref={heading} tabIndex={-1} className="font-semibold outline-none">
-          Passo {step + 1} di 3 · {STEPS[step]}
+          {t("wizard.stepOf", { step: step + 1, title: t(`wizard.steps.${STEPS[step]}`) })}
         </h3>
 
         {step === 0 && (
           <>
             <fieldset>
-              <legend className="mb-1.5 text-sm font-medium">Dov&apos;è la casella</legend>
+              <legend className="mb-1.5 text-sm font-medium">{t("wizard.where")}</legend>
               <div className="flex flex-wrap gap-2">
                 {ACCOUNT_PRESETS.map((p) => (
                   <label
@@ -154,26 +159,26 @@ export function AccountWizard({
                         setServer((s) => asDraft(p.key, presetHost, s.username));
                       }}
                     />
-                    {p.label}
+                    {t(`wizard.presets.${p.key}`)}
                   </label>
                 ))}
               </div>
               {preset === "mailcow" && !presetHost && (
                 <p className="mt-2 text-sm text-muted-foreground">
-                  Il server predefinito non è impostato: scrivilo al passo 2, oppure salvalo in Caselle › Opzioni della posta.
+                  {t("wizard.noPresetHost")}
                 </p>
               )}
               {preset === "gmail" && (
                 <p className="mt-2 text-sm text-muted-foreground">
-                  Con Gmail serve una «password per le app», non la password dell&apos;account.
+                  {t("wizard.gmailHint")}
                 </p>
               )}
             </fieldset>
             <div className="grid gap-3 sm:grid-cols-2">
-              <FormField label="Indirizzo email">
+              <FormField label={t("wizard.email")}>
                 {(id) => <Input id={id} className={CONTROL} type="email" autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="info@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />}
               </FormField>
-              <FormField label="Password" hint="Salvata cifrata: non torna mai nel browser.">
+              <FormField label={t("wizard.password")} hint={t("wizard.passwordHint")}>
                 {(id, d) => <Input id={id} aria-describedby={d} className={CONTROL} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />}
               </FormField>
             </div>
@@ -198,13 +203,13 @@ export function AccountWizard({
         <div className="flex flex-wrap justify-between gap-2">
           {step > 0 ? (
             <Button type="button" variant="ghost" className="h-11 md:h-8" onClick={() => go(step - 1)} disabled={pending}>
-              Indietro
+              {tc("back")}
             </Button>
           ) : (
             <span />
           )}
           <Button type="submit" className="h-11 md:h-8" disabled={pending}>
-            {step === 2 ? "Crea casella" : "Avanti"}
+            {step === 2 ? t("wizard.create") : tc("next")}
           </Button>
         </div>
       </form>

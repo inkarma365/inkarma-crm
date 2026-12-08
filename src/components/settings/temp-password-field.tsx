@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { generatePassword } from "@/domain/users";
+import { useT } from "@/i18n/client";
+import shared from "@/i18n/messages/settings-shared";
 
 /**
  * Visible temporary password with "Genera" and "Copia" (the admin hands it over in person).
@@ -23,12 +25,13 @@ export function TempPasswordField({
   invalid?: boolean;
   readOnly?: boolean;
 }) {
+  const t = useT(shared);
   async function copy() {
     try {
       await navigator.clipboard.writeText(value);
-      toast.success("Password copiata");
+      toast.success(t("tempPassword.copied"));
     } catch {
-      toast.error("Copia non riuscita: seleziona e copia a mano");
+      toast.error(t("tempPassword.copyFailed"));
     }
   }
   return (
@@ -49,8 +52,8 @@ export function TempPasswordField({
           type="button"
           variant="outline"
           className="size-11 md:size-9"
-          aria-label="Genera un'altra password"
-          title="Genera un'altra password"
+          aria-label={t("tempPassword.regenerate")}
+          title={t("tempPassword.regenerate")}
           onClick={() => onChange?.(generatePassword())}
         >
           <RefreshCw aria-hidden />
@@ -60,8 +63,8 @@ export function TempPasswordField({
         type="button"
         variant="outline"
         className="size-11 md:size-9"
-        aria-label="Copia password"
-        title="Copia password"
+        aria-label={t("tempPassword.copy")}
+        title={t("tempPassword.copy")}
         disabled={!value}
         onClick={copy}
       >

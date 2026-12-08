@@ -7,10 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { addNoteAction } from "@/app/(app)/progetti/[id]/actions";
+import { useT } from "@/i18n/client";
+import jobsDetail from "@/i18n/messages/jobs-detail";
 
 /** Internal note composer (Ctrl/⌘+Enter to add). Notes are never shown to the customer. */
 export function NoteComposer({ jobId }: { jobId: string }) {
   const hydrated = useHydrated();
+  const t = useT(jobsDetail);
   const [body, setBody] = useState("");
   const [pending, start] = useTransition();
 
@@ -33,8 +36,8 @@ export function NoteComposer({ jobId }: { jobId: string }) {
       }}
     >
       <Textarea
-        aria-label="Nuova nota"
-        placeholder="Scrivi una nota interna…"
+        aria-label={t("notes.label")}
+        placeholder={t("notes.placeholder")}
         value={body}
         onChange={(e) => setBody(e.target.value)}
         onKeyDown={(e) => {
@@ -47,10 +50,10 @@ export function NoteComposer({ jobId }: { jobId: string }) {
         className="min-h-20 resize-y"
       />
       <div className="flex items-center justify-between gap-3">
-        <p className="text-xs text-muted-foreground">Visibile solo al team.</p>
+        <p className="text-xs text-muted-foreground">{t("notes.internal")}</p>
         <Button type="submit" className="h-11 md:h-9" disabled={!hydrated || pending || !body.trim()}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          Aggiungi nota
+          {t("notes.add")}
         </Button>
       </div>
     </form>

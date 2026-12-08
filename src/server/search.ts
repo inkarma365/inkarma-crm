@@ -1,3 +1,4 @@
+import type { Locale } from "@/i18n/locales";
 import { and, asc, desc, eq, inArray, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { customer, domainName, job } from "@/db/schema";
@@ -44,7 +45,7 @@ const CLOSED: Status[] = ["chiuso", "annullato"];
  * `openOnly`: only non-terminal jobs, filtered in SQL before the cap (a customer with many closed
  * projects must not hide the open one), e.g. the job picker of "+ Attività".
  */
-export function searchAll(db: Db, rawQ: string, opts: { openOnly?: boolean } = {}): SearchResult {
+export function searchAll(db: Db, rawQ: string, opts: { openOnly?: boolean; locale?: Locale } = {}): SearchResult {
   const open = opts.openOnly ? notInArray(job.status, CLOSED) : undefined;
   const q = (rawQ ?? "").trim().slice(0, 100);
   if (q.length < 2) return { jobs: [], customers: [] };
@@ -107,7 +108,7 @@ export function searchAll(db: Db, rawQ: string, opts: { openOnly?: boolean } = {
     .where(inArray(job.id, jobIds))
     .all();
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const catalogs = loadJobCatalogs(db, jobIds);
+  const catalogs = loadJobCatalogs(db, jobIds, opts.locale);
   const jobs = jobIds.map((id) => ({ ...byId.get(id)!, categories: catalogs.get(id)?.categories ?? [] }));
   return { jobs, customers, ...(domains && { domains }) };
 }

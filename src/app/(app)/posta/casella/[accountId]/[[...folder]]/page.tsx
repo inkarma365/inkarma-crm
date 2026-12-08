@@ -1,8 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { MailScreen, type MailSearchParams } from "@/components/mail/client/mail-screen";
+import mailDesk from "@/i18n/messages/mail-desk";
+import { getT } from "@/i18n/server";
 
-export const metadata: Metadata = { title: "Posta · inKarma CRM" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getT(mailDesk))("meta.mail") };
+}
 
 type Props = { params: Promise<{ accountId: string; folder?: string[] }>; searchParams: Promise<MailSearchParams> };
 

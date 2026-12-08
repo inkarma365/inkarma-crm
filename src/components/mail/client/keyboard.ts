@@ -28,38 +28,48 @@ export type MailCommand =
   | "goApprove"
   | "escape";
 
-export const SHORTCUT_HELP: { group: string; items: { keys: string[]; label: string }[] }[] = [
+/**
+ * The help list: `group` and `label` are keys of the `shortcuts` section of the `mail-client` catalog
+ * (the dialog translates them); the key «poi» and «Invio» are words, translated when drawn.
+ */
+export type ShortcutGroup = "move" | "onEmail" | "write";
+export type ShortcutLabel =
+  | "next" | "prev" | "open" | "back" | "search" | "goInbox" | "goApprove"
+  | "archive" | "trash" | "star" | "select" | "spam"
+  | "compose" | "reply" | "replyAll" | "forward" | "assistant" | "help";
+
+export const SHORTCUT_HELP: { group: ShortcutGroup; items: { keys: string[]; label: ShortcutLabel }[] }[] = [
   {
-    group: "Muoversi",
+    group: "move",
     items: [
-      { keys: ["j"], label: "Email successiva" },
-      { keys: ["k"], label: "Email precedente" },
-      { keys: ["o", "Invio"], label: "Apri l'email" },
-      { keys: ["u"], label: "Torna alla lista" },
-      { keys: ["/"], label: "Cerca" },
-      { keys: ["g", "poi", "i"], label: "Vai a tutte le caselle" },
-      { keys: ["g", "poi", "a"], label: "Vai a Da approvare" },
+      { keys: ["j"], label: "next" },
+      { keys: ["k"], label: "prev" },
+      { keys: ["o", "Invio"], label: "open" },
+      { keys: ["u"], label: "back" },
+      { keys: ["/"], label: "search" },
+      { keys: ["g", "poi", "i"], label: "goInbox" },
+      { keys: ["g", "poi", "a"], label: "goApprove" },
     ],
   },
   {
-    group: "Sull'email",
+    group: "onEmail",
     items: [
-      { keys: ["e"], label: "Archivia" },
-      { keys: ["#"], label: "Elimina" },
-      { keys: ["s"], label: "Stella" },
-      { keys: ["x"], label: "Seleziona" },
-      { keys: ["!"], label: "Segnala come spam" },
+      { keys: ["e"], label: "archive" },
+      { keys: ["#"], label: "trash" },
+      { keys: ["s"], label: "star" },
+      { keys: ["x"], label: "select" },
+      { keys: ["!"], label: "spam" },
     ],
   },
   {
-    group: "Scrivere",
+    group: "write",
     items: [
-      { keys: ["c"], label: "Nuova email" },
-      { keys: ["r"], label: "Rispondi" },
-      { keys: ["a"], label: "Rispondi a tutti" },
-      { keys: ["f"], label: "Inoltra" },
-      { keys: ["i"], label: "Prepara la risposta con l'assistente" },
-      { keys: ["?"], label: "Questo elenco" },
+      { keys: ["c"], label: "compose" },
+      { keys: ["r"], label: "reply" },
+      { keys: ["a"], label: "replyAll" },
+      { keys: ["f"], label: "forward" },
+      { keys: ["i"], label: "assistant" },
+      { keys: ["?"], label: "help" },
     ],
   },
 ];
@@ -112,7 +122,8 @@ type ElementLike = { tagName?: string; isContentEditable?: boolean; closest?: (s
 
 const WRITING = "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox'], [role='combobox']";
 // the last one: the composer windows at the bottom right, whose buttons must not archive anything
-const OVERLAY = "[role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'], [aria-label^='Scrittura:']";
+// (the window also carries `data-mail-compose`, because its aria-label follows the language)
+const OVERLAY = "[role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'], [aria-label^='Scrittura:'], [data-mail-compose]";
 
 /** True when the key belongs to what has the focus: a field, a dialog, a menu, or a button's Enter. */
 export function ignoresShortcuts(target: unknown, key: string): boolean {

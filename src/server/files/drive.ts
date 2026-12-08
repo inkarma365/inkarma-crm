@@ -1,7 +1,8 @@
+import fileMessages from "@/i18n/messages/server-files";
+import { userError } from "@/server/errors";
 // Actions of the file browser on a storage (called by F3's server actions, which check the session):
 // every input is treated as untrusted. Agent F1.
-import { UserError } from "@/server/errors";
-import { baseName, DriveNotFoundError, joinDrivePath, normalizeDrivePath, parentDrivePath, sanitizeEntryName } from "./paths";
+import { baseName, DriveNotFoundError, driveNotFound, joinDrivePath, normalizeDrivePath, parentDrivePath, sanitizeEntryName } from "./paths";
 import { getDriver } from "./storage";
 import type { StorageDriver, StorageId } from "./types";
 
@@ -26,22 +27,22 @@ export async function freeName(
     const candidate = sanitizeEntryName(`${stem} (${n})${ext}`);
     if (await free(candidate)) return candidate;
   }
-  throw new UserError("Troppi file con lo stesso nome");
+  throw userError(fileMessages, "message55");
 }
 
 /** Normalized, deduplicated paths without those inside another selected folder. Refuses the root. */
 function selection(paths: string[]): string[] {
-  if (!Array.isArray(paths) || paths.length === 0) throw new UserError("Nessun elemento selezionato");
-  if (paths.length > 5000) throw new UserError("Troppi elementi selezionati");
+  if (!Array.isArray(paths) || paths.length === 0) throw userError(fileMessages, "message56");
+  if (paths.length > 5000) throw userError(fileMessages, "message57");
   const norm = [...new Set(paths.map(normalizeDrivePath))].sort();
-  if (norm.includes("")) throw new UserError("Non si può modificare la cartella principale");
+  if (norm.includes("")) throw userError(fileMessages, "message58");
   return norm.filter((p, i) => !norm.slice(0, i).some((q) => p.startsWith(`${q}/`)));
 }
 
-async function requireDir(driver: StorageDriver, path: string, message = "La cartella non esiste"): Promise<void> {
+async function requireDir(driver: StorageDriver, path: string, missing: "drive.folderMissing" | "drive.destinationMissing" = "drive.folderMissing"): Promise<void> {
   const st = await driver.stat(path);
-  if (!st) throw new DriveNotFoundError(message);
-  if (st.type !== "dir") throw new UserError("Non è una cartella");
+  if (!st) throw driveNotFound(missing);
+  if (st.type !== "dir") throw userError(fileMessages, "message29");
 }
 
 /** Creates `name` inside `parent`; returns its path. */
@@ -51,7 +52,7 @@ export async function makeDir(storage: StorageId, parent: string, name: string):
   const clean = sanitizeEntryName(name);
   await requireDir(driver, dir);
   const target = joinDrivePath(dir, clean);
-  if (await driver.stat(target)) throw new UserError("Esiste già un elemento con questo nome");
+  if (await driver.stat(target)) throw userError(fileMessages, "message25");
   await driver.mkdir(target);
   return target;
 }
@@ -60,12 +61,12 @@ export async function makeDir(storage: StorageId, parent: string, name: string):
 export async function renameEntry(storage: StorageId, path: string, newName: string): Promise<string> {
   const driver = getDriver(storage);
   const from = normalizeDrivePath(path);
-  if (!from) throw new UserError("Non si può rinominare la cartella principale");
+  if (!from) throw userError(fileMessages, "message59");
   const clean = sanitizeEntryName(newName);
   if (clean === baseName(from)) return from;
   const to = joinDrivePath(parentDrivePath(from), clean);
   if (!(await driver.stat(from))) throw new DriveNotFoundError();
-  if (await driver.stat(to)) throw new UserError("Esiste già un elemento con questo nome");
+  if (await driver.stat(to)) throw userError(fileMessages, "message25");
   await driver.move(from, to);
   return to;
 }
@@ -79,22 +80,22 @@ export async function moveEntries(storage: StorageId, paths: string[], destDir: 
   const driver = getDriver(storage);
   const dest = normalizeDrivePath(destDir);
   const items = selection(paths);
-  await requireDir(driver, dest, "La cartella di destinazione non esiste");
+  await requireDir(driver, dest, "drive.destinationMissing");
   const plan: { from: string; to: string }[] = [];
   const clashes: string[] = [];
   for (const from of items) {
     if (dest === from || dest.startsWith(`${from}/`)) {
-      throw new UserError("Non si può spostare una cartella dentro sé stessa");
+      throw userError(fileMessages, "message34");
     }
     if (parentDrivePath(from) === dest) continue; // already there
     const to = joinDrivePath(dest, baseName(from));
-    if (!(await driver.stat(from))) throw new DriveNotFoundError(`«${baseName(from)}» non esiste più`);
+    if (!(await driver.stat(from))) throw driveNotFound("drive.entryGone", { name: baseName(from) });
     if (await driver.stat(to)) clashes.push(baseName(from));
     else plan.push({ from, to });
   }
   if (clashes.length) {
     const shown = clashes.slice(0, 5).map((c) => `«${c}»`).join(", ");
-    throw new UserError(`Nella cartella di destinazione esistono già: ${shown}${clashes.length > 5 ? " e altri" : ""}`);
+    throw userError(fileMessages, clashes.length > 5 ? "clashesMore" : "clashes", { names: shown });
   }
   for (const m of plan) await driver.move(m.from, m.to);
   return plan.map((m) => m.to);

@@ -4,8 +4,10 @@ import { customer, domainCheck, domainName, service, type SiteStatus } from "@/d
 import { effectiveExpiryKey } from "@/domain/domain-expiry";
 import { defaultMonitorUrl, normalizeDomainName } from "@/domain/domain-name";
 import { daysBetweenKeys, isDateKey } from "@/domain/rome-time";
-import { UserError } from "@/server/errors";
+import { UserError, userError } from "@/server/errors";
 import { z } from "@/lib/zod-it";
+import msg from "@/i18n/messages/server-core";
+import { vmsg } from "@/i18n/zod";
 
 export type DomainRow = typeof domainName.$inferSelect;
 
@@ -13,12 +15,12 @@ export type DomainRow = typeof domainName.$inferSelect;
 export const customerLabel = (c: { kind: string; name: string; companyName: string | null }) =>
   c.kind === "azienda" && c.companyName ? c.companyName : c.name;
 
-const INVALID_NAME = "Dominio non valido: scrivi ad esempio esempio.it";
+const INVALID_NAME = vmsg(msg, "domains.invalidName");
 
 const httpUrl = z
   .string()
   .trim()
-  .max(500, "L'indirizzo è troppo lungo (massimo 500 caratteri)")
+  .max(500, vmsg(msg, "domains.urlTooLong"))
   .refine((v) => {
     try {
       const u = new URL(v);
@@ -26,7 +28,7 @@ const httpUrl = z
     } catch {
       return false;
     }
-  }, "Indirizzo da controllare non valido: scrivi ad esempio https://esempio.it/");
+  }, vmsg(msg, "domains.monitorUrlInvalid"));
 
 export const domainInput = z.object({
   name: z
@@ -38,14 +40,14 @@ export const domainInput = z.object({
       if (!n) ctx.issues.push({ code: "custom", message: INVALID_NAME, input: v });
       return n ?? "";
     }),
-  customerId: z.string().trim().min(1, "Scegli il cliente"),
+  customerId: z.string().trim().min(1, vmsg(msg, "domains.customerRequired")),
   managedByUs: z.boolean().default(true),
   /** Cents; null = not set. The action converts the typed euros with parseEuro. */
   renewalPriceCents: z
     .number()
-    .int("Importo non valido")
-    .min(0, "L'importo non può essere negativo")
-    .max(100_000_000, "Importo troppo alto")
+    .int(vmsg(msg, "validation.amountInvalid"))
+    .min(0, vmsg(msg, "validation.amountNegative"))
+    .max(100_000_000, vmsg(msg, "validation.amountTooHigh"))
     .nullable()
     .default(null),
   reminderEnabled: z.boolean().default(true),
@@ -54,7 +56,7 @@ export const domainInput = z.object({
     .string()
     .trim()
     .default("")
-    .refine((v) => v === "" || isDateKey(v), "Data di scadenza non valida")
+    .refine((v) => v === "" || isDateKey(v), vmsg(msg, "domains.expiryInvalid"))
     .transform((v) => (v === "" ? null : v)),
   monitorEnabled: z.boolean().default(true),
   monitorUrl: z
@@ -64,7 +66,7 @@ export const domainInput = z.object({
   notes: z
     .string()
     .trim()
-    .max(2000, "Le note sono troppo lunghe (massimo 2000 caratteri)")
+    .max(2000, vmsg(msg, "validation.notesTooLong"))
     .default("")
     .transform((v) => (v === "" ? null : v)),
 });
@@ -78,12 +80,14 @@ function duplicateError(db: Db, name: string): UserError {
     .innerJoin(customer, eq(customer.id, domainName.customerId))
     .where(eq(domainName.name, name))
     .get();
-  return new UserError(`Il dominio ${name} è già registrato per il cliente ${owner ? customerLabel(owner) : "sconosciuto"}`);
+  return owner
+    ? userError(msg, "domains.duplicate", { name, owner: customerLabel(owner) })
+    : userError(msg, "domains.duplicateUnknown", { name });
 }
 
 function assertCustomer(db: Db, customerId: string) {
   if (!db.select({ id: customer.id }).from(customer).where(eq(customer.id, customerId)).get()) {
-    throw new UserError("Cliente non trovato");
+    throw userError(msg, "notFound.customer");
   }
 }
 
@@ -126,7 +130,7 @@ const SITE_RESET = {
 export function updateDomain(db: Db, id: string, input: DomainInput, now: Date = new Date()): DomainRow {
   const i = domainInput.parse(input);
   const prev = db.select().from(domainName).where(eq(domainName.id, id)).get();
-  if (!prev) throw new UserError("Dominio non trovato");
+  if (!prev) throw userError(msg, "notFound.domain");
   assertCustomer(db, i.customerId);
   if (db.select({ id: domainName.id }).from(domainName).where(and(eq(domainName.name, i.name), ne(domainName.id, id))).get()) {
     throw duplicateError(db, i.name);
@@ -135,9 +139,9 @@ export function updateDomain(db: Db, id: string, input: DomainInput, now: Date =
     const linked = db.select({ id: service.id }).from(service)
       .where(and(eq(service.domainId, id), ne(service.customerId, i.customerId))).all().length;
     if (linked > 0) {
-      throw new UserError(
-        `Il dominio è collegato a ${linked === 1 ? "un servizio" : `${linked} servizi`} del cliente attuale: scollegali o eliminali prima di cambiare cliente`,
-      );
+      throw linked === 1
+        ? userError(msg, "domains.linkedOne")
+        : userError(msg, "domains.linkedMany", { count: linked });
     }
   }
   const renamed = prev.name !== i.name;
@@ -170,7 +174,7 @@ export function updateDomain(db: Db, id: string, input: DomainInput, now: Date =
       .where(eq(domainName.id, id))
       .returning()
       .get();
-    if (!row) throw new UserError("Dominio non trovato");
+    if (!row) throw userError(msg, "notFound.domain");
     if (renamed) db.delete(domainCheck).where(eq(domainCheck.domainId, id)).run();
     return row;
   } catch (e) {

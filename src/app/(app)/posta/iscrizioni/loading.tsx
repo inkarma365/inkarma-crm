@@ -1,10 +1,13 @@
+import { getT } from "@/i18n/server";
+import messages from "@/i18n/messages/mailset-navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 
-export default function Loading() {
+export default async function Loading() {
+  const t = await getT(messages);
   return (
     <div className="space-y-4" aria-busy="true">
       <p className="sr-only" role="status">
-        Carico le iscrizioni
+        {t("subscriptionsLoading")}
       </p>
       <Skeleton className="h-8 w-48" />
       <Skeleton className="h-6 w-full max-w-xl" />

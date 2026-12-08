@@ -34,3 +34,15 @@ describe("daysSince (Europe/Rome calendar days, T9 M5)", () => {
     expect(daysSince(new Date("2026-12-03T09:00:00Z"), new Date("2026-12-02T09:00:00Z"))).toBe(0);
   });
 });
+
+describe("format: optional locale", () => {
+  it("keeps Italian by default and formats Croatian on request", async () => {
+    const { formatDate, formatEuro, formatWhen } = await import("@/lib/format");
+    const d = new Date("2026-12-02T09:00:00Z");
+    expect(formatDate(d)).toBe("02/12/2026");
+    expect(formatDate(d, "it")).toBe("02/12/2026");
+    expect(formatDate(d, "hr")).toBe("2. 12. 2026.");
+    expect(formatWhen(d, "hr")).toBe("2. 12. 2026. u 10:00");
+    expect(euro(125050)).toBe("1.250,50 €");
+  });
+});

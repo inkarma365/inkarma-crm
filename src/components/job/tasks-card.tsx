@@ -15,16 +15,24 @@ import { addDaysKey } from "@/domain/rome-time";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { cn } from "@/lib/utils";
 import type { JobTask } from "@/server/tasks";
+import { useLocale, useT } from "@/i18n/client";
+import type { Locale } from "@/i18n/locales";
+import jobsDetail from "@/i18n/messages/jobs-detail";
+import type { Translator } from "@/i18n/translate";
 
 export type JobTaskView = JobTask & { canAct: boolean };
 
-function dueText(key: string, today: string): string {
-  if (key === today) return "oggi";
-  if (key === addDaysKey(today, 1)) return "domani";
-  return shortDayLabel(key, today);
+type TaskT = Translator<typeof jobsDetail.it>;
+
+function dueText(key: string, today: string, t: TaskT, locale: Locale): string {
+  if (key === today) return t("tasks.today");
+  if (key === addDaysKey(today, 1)) return t("tasks.tomorrow");
+  return shortDayLabel(key, today, locale);
 }
 
 function OpenTask({ t, today, closed }: { t: JobTaskView; today: string; closed: boolean }) {
+  const tt = useT(jobsDetail);
+  const locale = useLocale();
   const id = useId();
   const hydrated = useHydrated();
   const { done, pending, complete } = useCompleteTask(t.id, t.title);
@@ -51,8 +59,8 @@ function OpenTask({ t, today, closed }: { t: JobTaskView; today: string; closed:
           {t.dueDate && (
             <span className={cn(overdue && "font-medium text-red-700 dark:text-red-300", t.dueDate === today && "font-medium text-amber-800 dark:text-amber-300")}>
               {" · "}
-              {overdue ? "scaduta il " : "entro "}
-              {dueText(t.dueDate, today)}
+              {overdue ? tt("tasks.overdue") : tt("tasks.due")}
+              {dueText(t.dueDate, today, tt, locale)}
             </span>
           )}
         </p>
@@ -64,7 +72,7 @@ function OpenTask({ t, today, closed }: { t: JobTaskView; today: string; closed:
             variant="ghost"
             size="icon"
             className="size-11 shrink-0 text-muted-foreground md:size-8"
-            aria-label={`Elimina ${t.title}`}
+            aria-label={tt("tasks.delete", { title: t.title })}
             disabled={!hydrated || deleting || done}
             onClick={() => setConfirm(true)}
           >
@@ -77,7 +85,7 @@ function OpenTask({ t, today, closed }: { t: JobTaskView; today: string; closed:
             onConfirm={() =>
               startDelete(async () => {
                 const r = await deleteTaskAction(t.id);
-                if (r.ok) toast.success("Attività eliminata");
+                if (r.ok) toast.success(tt("tasks.deleted"));
                 else toast.error(r.error);
               })
             }
@@ -89,6 +97,7 @@ function OpenTask({ t, today, closed }: { t: JobTaskView; today: string; closed:
 }
 
 function DoneTask({ t, closed }: { t: JobTaskView; closed: boolean }) {
+  const tt = useT(jobsDetail);
   const id = useId();
   const hydrated = useHydrated();
   const [pending, start] = useTransition();
@@ -103,7 +112,7 @@ function DoneTask({ t, closed }: { t: JobTaskView; closed: boolean }) {
             v === false &&
             start(async () => {
               const r = await reopenTaskAction(t.id);
-              if (r.ok) toast.success("Attività riaperta");
+              if (r.ok) toast.success(tt("tasks.reopened"));
               else toast.error(r.error);
             })
           }
@@ -116,7 +125,8 @@ function DoneTask({ t, closed }: { t: JobTaskView; closed: boolean }) {
           {t.title}
         </label>
         <p id={`${id}-by`} className="mt-0.5 text-xs text-muted-foreground">
-          Completata{t.doneByName ? ` da ${t.doneByName}` : ""}
+          {tt("tasks.done")}
+          {t.doneByName ? tt("tasks.doneBy", { name: t.doneByName }) : ""}
         </p>
       </div>
     </li>
@@ -124,6 +134,8 @@ function DoneTask({ t, closed }: { t: JobTaskView; closed: boolean }) {
 }
 
 function AddTaskForm({ jobId, users, meId }: { jobId: string; users: TaskUser[]; meId: string }) {
+  const tt = useT(jobsDetail);
+  const locale = useLocale();
   const hydrated = useHydrated();
   const inputId = useId();
   const errorId = useId();
@@ -136,7 +148,7 @@ function AddTaskForm({ jobId, users, meId }: { jobId: string; users: TaskUser[];
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) {
-      setError("Scrivi cosa c'è da fare");
+      setError(tt("tasks.titleRequired"));
       document.getElementById(inputId)?.focus();
       return;
     }
@@ -147,7 +159,7 @@ function AddTaskForm({ jobId, users, meId }: { jobId: string; users: TaskUser[];
         setError(r.error);
         return;
       }
-      addedToast(users, meId, assigneeId);
+      addedToast(users, meId, assigneeId, locale);
       setTitle("");
       setDue({ choice: "nessuna", date: "" });
     });
@@ -157,8 +169,8 @@ function AddTaskForm({ jobId, users, meId }: { jobId: string; users: TaskUser[];
     <form onSubmit={submit} className="space-y-3 border-t pt-3" noValidate data-hydrated={hydrated}>
       <Input
         id={inputId}
-        aria-label="Nuova attività"
-        placeholder="Aggiungi un'attività…"
+        aria-label={tt("tasks.newLabel")}
+        placeholder={tt("tasks.placeholder")}
         value={title}
         maxLength={TASK_TITLE_MAX}
         autoComplete="off"
@@ -176,7 +188,8 @@ function AddTaskForm({ jobId, users, meId }: { jobId: string; users: TaskUser[];
         </div>
         <Button type="submit" variant="outline" className="h-11 shrink-0 md:h-8" disabled={!hydrated || pending}>
           {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Plus aria-hidden />}
-          Aggiungi<span className="sr-only"> attività</span>
+          {tt("tasks.add")}
+          <span className="sr-only">{tt("tasks.addSr")}</span>
         </Button>
       </div>
       {error && (
@@ -208,23 +221,24 @@ export function TasksCard({
   today: string;
   closed: boolean;
 }) {
+  const tt = useT(jobsDetail);
   const open = tasks.filter((t) => !t.doneAt);
   const done = tasks.filter((t) => t.doneAt);
   return (
     <div className="space-y-3">
       {open.length > 0 ? (
-        <ul className="-ml-3 space-y-0.5" aria-label="Attività aperte">
+        <ul className="-ml-3 space-y-0.5" aria-label={tt("tasks.openList")}>
           {open.map((t) => (
             <OpenTask key={t.id} t={t} today={today} closed={closed} />
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">{done.length > 0 ? "Tutte completate." : "Nessuna attività."}</p>
+        <p className="text-sm text-muted-foreground">{done.length > 0 ? tt("tasks.allDone") : tt("tasks.none")}</p>
       )}
       {done.length > 0 && (
         <div className="space-y-1">
-          <h3 className="text-xs font-medium text-muted-foreground">Completate ({done.length})</h3>
-          <ul className="-ml-3 space-y-0.5" aria-label="Attività completate">
+          <h3 className="text-xs font-medium text-muted-foreground">{tt("tasks.doneCount", { count: done.length })}</h3>
+          <ul className="-ml-3 space-y-0.5" aria-label={tt("tasks.doneList")}>
             {done.map((t) => (
               <DoneTask key={t.id} t={t} closed={closed} />
             ))}
@@ -232,7 +246,7 @@ export function TasksCard({
         </div>
       )}
       {closed ? (
-        <p className="text-xs text-muted-foreground">Progetto chiuso: le attività non si modificano.</p>
+        <p className="text-xs text-muted-foreground">{tt("tasks.closed")}</p>
       ) : (
         <AddTaskForm jobId={jobId} users={users} meId={meId} />
       )}

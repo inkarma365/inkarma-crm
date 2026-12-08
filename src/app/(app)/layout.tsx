@@ -10,7 +10,10 @@ import { SearchBarButton, SearchProvider } from "@/components/shell/search-comma
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { getDb } from "@/db/client";
-import { LATEST_NEWS, unseenNews } from "@/domain/news";
+import { LATEST_NEWS } from "@/domain/news";
+import { localizedNews } from "@/i18n/news-hr";
+import { getLocale, getT } from "@/i18n/server";
+import shellNav from "@/i18n/messages/shell-nav";
 import { getSettings } from "@/server/settings";
 import { requireUser } from "@/lib/session";
 import { lastSeenNews } from "@/server/news";
@@ -28,7 +31,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   // the Assistenza item exists only for those who may work on it; its counter starts from the server
   const tickets = canUseTickets(getDb(), user);
   const features = { tickets, ticketBadge: tickets ? badgeCount(getDb(), user) : 0 };
-  const news = unseenNews(lastSeenNews(getDb(), user.id), user.role);
+  // releases the account has not read yet, in its language (Italian text when there is no translation)
+  const lastSeen = lastSeenNews(getDb(), user.id);
+  const news = localizedNews(user.role, await getLocale()).filter((r) => r.n > lastSeen);
+  const t = await getT(shellNav);
   const defaultOpen = (await cookies()).get("sidebar_state")?.value !== "false";
   return (
     <TooltipProvider>
@@ -37,7 +43,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           href="#contenuto"
           className="sr-only z-50 rounded-md bg-background px-4 py-3 text-sm font-medium shadow-lg ring-2 ring-ring focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
         >
-          Vai al contenuto
+          {t("aria.skip")}
         </a>
         <SidebarProvider defaultOpen={defaultOpen}>
           <AppSidebar user={shellUser} links={links} features={features} />

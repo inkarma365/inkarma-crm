@@ -2,6 +2,7 @@
 // F1 implements the drivers, F2 the shares, F3 the UI. Change only with the orchestrator.
 import type { Readable } from "node:stream";
 import type { StorageId } from "@/db/schema";
+import type { Locale } from "@/i18n/locales";
 
 export type { StorageId };
 
@@ -34,8 +35,8 @@ export type SpaceInfo = { usedBytes: number | null; freeBytes: number | null };
 export interface StorageDriver {
   readonly id: StorageId;
   readonly label: string;
-  /** Cheap reachability check for the UI ("Hetzner non raggiungibile: …"). */
-  check(): Promise<{ ok: true } | { ok: false; error: string }>;
+  /** Cheap reachability check for the UI ("Hetzner non raggiungibile: …"); `error` is in `locale` (Italian by default). */
+  check(locale?: Locale): Promise<{ ok: true } | { ok: false; error: string }>;
   list(path: string): Promise<DriveEntry[]>;
   stat(path: string): Promise<DriveEntry | null>;
   read(path: string, range?: ByteRange): Promise<Readable>;

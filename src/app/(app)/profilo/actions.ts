@@ -2,6 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db/client";
+import { getLocale, getT } from "@/i18n/server";
+import shellCalendar from "@/i18n/messages/shell-calendar";
+import shellPwa from "@/i18n/messages/shell-pwa";
+import { tFor } from "@/i18n/translate";
 import { requireUser } from "@/lib/session";
 import { getDeps } from "@/server/deps";
 import { userMessage } from "@/server/errors";
@@ -30,21 +34,23 @@ export async function updateNotificationPrefsAction(
     revalidatePath("/profilo");
     return { ok: true, prefs };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "updateNotificationPrefs") };
+    return { ok: false, error: userMessage(e, "updateNotificationPrefs", await getLocale()) };
   }
 }
 
 /** Test push to every device of the current user (even when "Notifiche push" is off: explicit request). */
 export async function sendTestPushAction(): Promise<{ ok: true; sent: number } | Fail> {
   const user = await requireUser();
+  // the test goes to the recipient's own devices, so it reads in the recipient's language
+  const t = tFor(shellPwa, user.locale);
   const out = await pushToUser(
     getDb(),
     user.id,
-    { title: "Notifiche attive", body: "Questa è una notifica di prova di inKarma CRM.", url: "/profilo", tag: "test" },
+    { title: t("push.testTitle"), body: t("push.testBody"), url: "/profilo", tag: "test" },
     sendPush,
   );
   if (out.sent === 0) {
-    return { ok: false, error: "Notifica non inviata: riattiva le notifiche su questo dispositivo e riprova." };
+    return { ok: false, error: t("push.testNotSent") };
   }
   return { ok: true, sent: out.sent };
 }
@@ -57,7 +63,7 @@ export async function disconnectGoogleCalendarAction(): Promise<{ ok: true } | F
     revalidatePath("/profilo");
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "disconnectGoogleCalendar") };
+    return { ok: false, error: userMessage(e, "disconnectGoogleCalendar", await getLocale()) };
   }
 }
 
@@ -73,7 +79,7 @@ export async function updateGoogleRemindersAction(input: {
     revalidatePath("/profilo");
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "updateGoogleReminders") };
+    return { ok: false, error: userMessage(e, "updateGoogleReminders", await getLocale()) };
   }
 }
 
@@ -82,12 +88,12 @@ export async function syncGoogleCalendarNowAction(): Promise<{ ok: true; status:
   const user = await requireUser();
   try {
     const client = getGoogleCalendarClient();
-    if (!client) return { ok: false, error: "Google Calendar non è configurato" };
+    if (!client) return { ok: false, error: (await getT(shellCalendar))("google.notConfiguredAction") };
     const db = getDb();
     await syncGoogleCalendarUser(db, user.id, getDeps(), client);
     revalidatePath("/profilo");
     return { ok: true, status: getGoogleCalendarStatus(db, user.id) };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "syncGoogleCalendarNow") };
+    return { ok: false, error: userMessage(e, "syncGoogleCalendarNow", await getLocale()) };
   }
 }

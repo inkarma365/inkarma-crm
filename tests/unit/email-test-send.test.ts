@@ -77,7 +77,7 @@ describe("email actions", () => {
 
   it("an admin gets the preview and the test; a bad draft or kind is an error result", async () => {
     const { requireAdmin } = await import("@/lib/session");
-    vi.mocked(requireAdmin).mockResolvedValue({ ...admin, name: "Admin", role: "admin" });
+    vi.mocked(requireAdmin).mockResolvedValue({ ...admin, name: "Admin", role: "admin", locale: "it" });
     const { previewEmailAction, sendTestEmailAction } = await import("@/app/(app)/impostazioni/messaggi/actions");
     const p = await previewEmailAction("quote", { body: "Solo {{importo}}" });
     expect(p).toMatchObject({ ok: true, subject: expect.stringContaining("Proposta per") });

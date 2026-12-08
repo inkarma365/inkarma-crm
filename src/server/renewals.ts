@@ -3,6 +3,9 @@ import type { Db } from "@/db/client";
 import { customer, domainName, service, type BillingPeriod, type RenewalItemKind, type ServiceKind } from "@/db/schema";
 import { effectiveExpiryKey } from "@/domain/domain-expiry";
 import { displayDomainName } from "@/domain/domain-name";
+import storedMessages from "@/i18n/messages/server-stored";
+import type { Locale } from "@/i18n/locales";
+import { tFor } from "@/i18n/translate";
 
 /**
  * Something a customer must pay to renew: a managed domain (expiry from WHOIS / manual date) or an
@@ -34,6 +37,8 @@ export type RenewalFilter = {
   fromKey?: string;
   toKey?: string;
   customerId?: string;
+  /** Language of the built labels, for the operator UI. Emails to customers keep the Italian default. */
+  locale?: Locale;
 };
 
 const customerLabel = (c: { kind: string; name: string; companyName: string | null }) =>
@@ -59,7 +64,7 @@ export function listRenewals(db: Db, f: RenewalFilter = {}): RenewalItem[] {
       customerId: c.id,
       customerLabel: customerLabel(c),
       customerEmail: c.email,
-      label: `Dominio ${displayDomainName(d.name)}`,
+      label: tFor(storedMessages, f.locale ?? "it")("renewal.domain", { name: displayDomainName(d.name) }),
       dueDate: due,
       amountCents: d.renewalPriceCents,
       period: "annuale",

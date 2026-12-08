@@ -6,14 +6,16 @@
  * change is committed. Errors reach the screen as Italian messages, never raw.
  */
 import { revalidatePath } from "next/cache";
+import { getLocale } from "@/i18n/server";
+import ticketsActions from "@/i18n/messages/tickets-actions";
 import { getDb, type Db } from "@/db/client";
 import { requireUser, type SessionUser } from "@/lib/session";
 import type { DraftTone } from "@/domain/mail/types";
 import type { TicketCategory, TicketPriority, TicketStatus } from "@/domain/tickets/types";
 import { getDeps } from "@/server/deps";
-import { UserError, userMessage } from "@/server/errors";
+import { userError, userMessage } from "@/server/errors";
 import { STALE_DRAFT, discardDraft, getDraft, updateDraft } from "@/server/mail/drafts";
-import { findTicket, notifyTicket, TICKET_NOT_FOUND, type TicketNotice } from "@/server/tickets/core";
+import { findTicket, notifyTicket, type TicketNotice } from "@/server/tickets/core";
 import { generateTicketDraft, retriageTicket } from "@/server/tickets/ai";
 import { assertTicketDraft, cancelTicketReply, openReplyDraft, retryTicketReply, sendTicketReply, stripReplyFooter, ticketReplyFooter, type ReplyAfter } from "@/server/tickets/replies";
 import {
@@ -39,8 +41,9 @@ async function run<T extends object>(context: string, fn: (db: Db, user: Session
     const out = await fn(getDb(), user);
     return { ok: true, ...out };
   } catch (e) {
-    const error = userMessage(e, context);
-    return { ok: false, error, ...(error === STALE_DRAFT ? { stale: true } : {}) };
+    const stale = e instanceof Error && e.message === STALE_DRAFT;
+    const error = userMessage(e, context, await getLocale());
+    return { ok: false, error, ...(stale ? { stale: true } : {}) };
   }
 }
 
@@ -87,9 +90,9 @@ export async function addNoteAction(ticket: string, body: string): Promise<Done>
 export async function mergeAction(ticket: string, target: string): Promise<Done<{ code: string }>> {
   return run("assistenza/unisci", async (db, user) => {
     const code = target.trim().replace(/^#/, "");
-    if (!code) throw new UserError("Scrivi il codice della richiesta (es. T-1004)");
+    if (!code) throw userError(ticketsActions, "codeMissing");
     const found = findTicket(db, code);
-    if (!found) throw new UserError("Non trovo quella richiesta");
+    if (!found) throw userError(ticketsActions, "codeUnknown");
     const { target: t } = await mergeTickets(db, user, ticket, found.id);
     refresh(ticket);
     return { code: `T-${t.number}` };
@@ -99,9 +102,9 @@ export async function mergeAction(ticket: string, target: string): Promise<Done<
 export async function mergePreviewAction(ticket: string, target: string): Promise<Done<{ preview: MergePreview }>> {
   return run("assistenza/anteprima-unione", (db, user) => {
     const code = target.trim().replace(/^#/, "");
-    if (!code) throw new UserError("Scrivi il codice della richiesta (es. T-1004)");
+    if (!code) throw userError(ticketsActions, "codeMissing");
     const found = findTicket(db, code);
-    if (!found) throw new UserError("Non trovo quella richiesta");
+    if (!found) throw userError(ticketsActions, "codeUnknown");
     return { preview: mergePreview(db, user, ticket, found.id) };
   });
 }
@@ -142,8 +145,8 @@ export async function bulkAction(ids: string[], action: BulkAction): Promise<Don
 export async function retriageAction(ticket: string): Promise<Done> {
   return run("assistenza/rianalizza", (db, user) => {
     const t = findTicket(db, ticket);
-    if (!t) throw new UserError(TICKET_NOT_FOUND);
-    if (t.status === "da_confermare") throw new UserError("In attesa di conferma del cliente");
+    if (!t) throw userError(ticketsActions, "notFound");
+    if (t.status === "da_confermare") throw userError(ticketsActions, "unconfirmed");
     retriageTicket(db, user, t.id);
     refresh(ticket);
     return {};
@@ -154,7 +157,7 @@ export async function retriageAction(ticket: string): Promise<Done> {
 
 function dto(db: Db, user: SessionUser, ticketId: string, draftId: string): ReplyDraftDto {
   const t = findTicket(db, ticketId);
-  if (!t) throw new UserError(TICKET_NOT_FOUND);
+  if (!t) throw userError(ticketsActions, "notFound");
   return toReplyDraft(t, getDraft(db, user, draftId));
 }
 
@@ -191,7 +194,7 @@ export async function sendReplyAction(input: { ticket: string; draftId: string; 
     assertTicketDraft(db, user, input.ticket, input.draftId);
     const t0 = findTicket(db, input.ticket)!;
     const clean = stripReplyFooter(input.text);
-    if (!clean) throw new UserError("Scrivi il testo della risposta");
+    if (!clean) throw userError(ticketsActions, "replyEmpty");
     const saved = updateDraft(db, user, input.draftId, input.version, { body: `${clean}\n\n${ticketReplyFooter(t0)}` });
     const r = sendTicketReply(db, user, { ticketId: t0.id, draftId: input.draftId, version: saved.version, after: input.after });
     refresh(input.ticket);

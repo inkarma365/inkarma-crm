@@ -3,8 +3,9 @@ import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { brandAsset } from "@/db/schema";
 import { readImageInfo, type ImageInfo } from "@/domain/image-header";
-import { UserError } from "@/server/errors";
+import { UserError, userError } from "@/server/errors";
 import type { Deps } from "@/server/deps";
+import msg from "@/i18n/messages/server-core";
 
 export const LOGO_MAX_BYTES = 1024 * 1024;
 export const LOGO_MIN_SIDE = 64;
@@ -55,24 +56,24 @@ export function getBrandLogo(db: Db): BrandLogo | null {
 
 /** Throws a UserError (Italian) when the file is not an acceptable logo. */
 export function validateLogo(bytes: Uint8Array): ImageInfo {
-  if (bytes.length === 0) throw new UserError("Il file è vuoto");
-  if (bytes.length > LOGO_MAX_BYTES) throw new UserError("Il logo supera 1 MB: riducine le dimensioni e riprova");
+  if (bytes.length === 0) throw userError(msg, "file.empty");
+  if (bytes.length > LOGO_MAX_BYTES) throw userError(msg, "brandLogo.tooBig");
   const head = new TextDecoder("utf-8").decode(bytes.subarray(0, 512)).trimStart().toLowerCase();
   if (head.startsWith("<svg") || head.startsWith("<?xml")) {
-    throw new UserError("Carica un PNG (meglio con sfondo trasparente) o un JPEG: l'SVG non è supportato da PDF ed email");
+    throw userError(msg, "brandLogo.svg");
   }
   const info = readImageInfo(bytes);
-  if (!info) throw new UserError("Formato non valido: carica un PNG (meglio con sfondo trasparente) o un JPEG");
-  if (info.unsupported) throw new UserError("Salva il logo come PNG non interlacciato o JPEG RGB");
+  if (!info) throw userError(msg, "brandLogo.format");
+  if (info.unsupported) throw userError(msg, "brandLogo.unsupported");
   if (Math.min(info.width, info.height) < LOGO_MIN_SIDE) {
-    throw new UserError(`Il logo è troppo piccolo: il lato minimo è ${LOGO_MIN_SIDE} px`);
+    throw userError(msg, "brandLogo.small", { side: LOGO_MIN_SIDE });
   }
   if (Math.max(info.width, info.height) > LOGO_MAX_SIDE) {
-    throw new UserError(`Il logo è troppo grande: il lato massimo è ${LOGO_MAX_SIDE} px`);
+    throw userError(msg, "brandLogo.large", { side: LOGO_MAX_SIDE });
   }
   const ratio = info.width / info.height;
   if (ratio < LOGO_MIN_RATIO || ratio > LOGO_MAX_RATIO) {
-    throw new UserError("Le proporzioni non vanno bene: usa un logo orizzontale o quadrato");
+    throw userError(msg, "brandLogo.ratio");
   }
   return info;
 }

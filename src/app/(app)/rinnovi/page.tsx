@@ -5,14 +5,19 @@ import { RenewButton } from "@/components/service/renew-button";
 import { formatKey, monthLabel } from "@/components/service/types";
 import { PageHeader } from "@/components/shell/page-header";
 import { getDb } from "@/db/client";
-import { daysUntil, PERIOD_LABELS } from "@/domain/billing-period";
+import { daysUntil } from "@/domain/billing-period";
 import { romeDateKey } from "@/domain/rome-time";
+import { getLocale, getT } from "@/i18n/server";
+import calendarRenewals from "@/i18n/messages/calendar-renewals";
+import labels from "@/i18n/messages/labels";
 import { formatDate, formatEuro } from "@/lib/format";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { renewalsOverview, type RenewalRow } from "@/server/services";
 
-export const metadata: Metadata = { title: "Rinnovi · inKarma CRM" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getT(calendarRenewals))("pageTitle") };
+}
 
 const RANGES = [30, 60, 90, 365] as const;
 
@@ -26,42 +31,47 @@ function Kpi({ label, value, hint, warn }: { label: string; value: string; hint?
   );
 }
 
-function Flags({ r }: { r: RenewalRow }) {
+async function Flags({ r }: { r: RenewalRow }) {
+  const t = await getT(calendarRenewals);
+  const locale = await getLocale();
   const flag = "inline-flex items-center gap-1 text-xs";
   return (
     <span className="flex flex-wrap gap-x-3 gap-y-0.5">
       {!r.reminderEnabled && (
         <span className={cn(flag, "text-muted-foreground")}>
-          <BellOff className="size-3" aria-hidden /> Promemoria disattivato
+          <BellOff className="size-3" aria-hidden /> {t("flag.reminderOff")}
         </span>
       )}
       {!r.customerEmail && (
         <span className={cn(flag, "font-medium text-amber-800 dark:text-amber-400")}>
-          <MailX className="size-3" aria-hidden /> Cliente senza email
+          <MailX className="size-3" aria-hidden /> {t("flag.noEmail")}
         </span>
       )}
       {r.reminder?.status === "inviata" && r.reminder.at && (
         <span className={cn(flag, "text-muted-foreground")}>
-          <Send className="size-3" aria-hidden /> Promemoria inviato il {formatDate(r.reminder.at)}
+          <Send className="size-3" aria-hidden /> {t("flag.sent", { date: formatDate(r.reminder.at, locale) })}
         </span>
       )}
       {r.reminder?.status === "errore" && (
         <span className={cn(flag, "text-destructive")}>
-          <AlertTriangle className="size-3" aria-hidden /> Promemoria non partito
+          <AlertTriangle className="size-3" aria-hidden /> {t("flag.failed")}
         </span>
       )}
     </span>
   );
 }
 
-function Row({ r, todayKey }: { r: RenewalRow; todayKey: string }) {
+async function Row({ r, todayKey }: { r: RenewalRow; todayKey: string }) {
+  const t = await getT(calendarRenewals);
+  const tl = await getT(labels);
+  const locale = await getLocale();
   const days = daysUntil(todayKey, r.dueDate);
   const late = days < 0;
   return (
     <li className="grid gap-x-4 gap-y-1 px-4 py-3 md:grid-cols-[7rem_1fr_auto_auto] md:items-center">
       <p className={cn("text-sm font-medium whitespace-nowrap", late && "text-red-700 dark:text-red-400")}>
-        {formatKey(r.dueDate)}
-        {late && <span className="block text-xs font-normal">scaduto da {-days} {-days === 1 ? "giorno" : "giorni"}</span>}
+        {formatKey(r.dueDate, locale)}
+        {late && <span className="block text-xs font-normal">{t.plural("row.overdue", -days)}</span>}
       </p>
       <div className="min-w-0 space-y-0.5">
         <p className="break-words">
@@ -80,8 +90,8 @@ function Row({ r, todayKey }: { r: RenewalRow; todayKey: string }) {
         <Flags r={r} />
       </div>
       <p className="text-sm whitespace-nowrap md:text-right">
-        {r.amountCents != null ? <span className="font-medium">{formatEuro(r.amountCents)}</span> : <span className="text-muted-foreground">Importo non indicato</span>}
-        <span className="text-muted-foreground"> · {PERIOD_LABELS[r.period].toLowerCase()}</span>
+        {r.amountCents != null ? <span className="font-medium">{formatEuro(r.amountCents, locale)}</span> : <span className="text-muted-foreground">{t("row.noAmount")}</span>}
+        <span className="text-muted-foreground"> · {tl(`services.period.${r.period}` as const).toLowerCase()}</span>
       </p>
       <div className="md:w-32 md:text-right">
         {r.kind === "servizio" && r.renewTo && (
@@ -95,29 +105,31 @@ function Row({ r, todayKey }: { r: RenewalRow; todayKey: string }) {
 /** What expires and how much comes in: overdue items first, then the next N days grouped by month. */
 export default async function RinnoviPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireUser();
+  const t = await getT(calendarRenewals);
+  const locale = await getLocale();
   const sp = await searchParams;
   const asked = Number(typeof sp.giorni === "string" ? sp.giorni : "");
   const days = (RANGES as readonly number[]).includes(asked) ? asked : 30;
   const todayKey = romeDateKey(new Date());
-  const { overdue, months, kpi } = renewalsOverview(getDb(), { days, todayKey });
+  const { overdue, months, kpi } = renewalsOverview(getDb(), { days, todayKey, locale });
   const upcomingCount = months.reduce((n, m) => n + m.items.length, 0);
 
   return (
     <>
-      <PageHeader title="Rinnovi" description="Servizi e domini che scadono, su tutti i clienti. Gli importi sono IVA esclusa." />
+      <PageHeader title={t("heading")} description={t("description")} />
 
       <div className="mb-6 grid gap-3 sm:grid-cols-3">
-        <Kpi label="Ricavi ricorrenti l'anno" value={formatEuro(kpi.annualRecurringCents)} hint="Servizi attivi e domini gestiti" />
-        <Kpi label={`In scadenza nei prossimi ${days} giorni`} value={formatEuro(kpi.dueInPeriodCents)} hint={`${upcomingCount} ${upcomingCount === 1 ? "voce" : "voci"}`} />
+        <Kpi label={t("kpi.recurring")} value={formatEuro(kpi.annualRecurringCents, locale)} hint={t("kpi.recurringHint")} />
+        <Kpi label={t("kpi.due", { days })} value={formatEuro(kpi.dueInPeriodCents, locale)} hint={t.plural("items", upcomingCount)} />
         <Kpi
-          label="Clienti senza email"
+          label={t("kpi.withoutEmail")}
           value={String(kpi.withoutEmailCount)}
-          hint={kpi.withoutEmailCount ? "Il promemoria non può partire" : "Tutti raggiungibili"}
+          hint={kpi.withoutEmailCount ? t("kpi.withoutEmailHint") : t("kpi.allReachable")}
           warn={kpi.withoutEmailCount > 0}
         />
       </div>
 
-      <nav aria-label="Periodo" className="mb-6 flex flex-wrap gap-2">
+      <nav aria-label={t("period")} className="mb-6 flex flex-wrap gap-2">
         {RANGES.map((n) => (
           <Link
             key={n}
@@ -128,7 +140,7 @@ export default async function RinnoviPage({ searchParams }: { searchParams: Prom
               n === days ? "border-foreground bg-foreground font-medium text-background" : "hover:bg-muted",
             )}
           >
-            {n === 365 ? "1 anno" : `${n} giorni`}
+            {n === 365 ? t("range.year") : t("range.days", { count: n })}
           </Link>
         ))}
       </nav>
@@ -137,7 +149,7 @@ export default async function RinnoviPage({ searchParams }: { searchParams: Prom
         <section aria-labelledby="scaduti" className="mb-6">
           <h2 id="scaduti" className="mb-2 flex items-center gap-2 font-semibold text-red-700 dark:text-red-400">
             <AlertTriangle className="size-4" aria-hidden />
-            Scaduti <span className="font-normal">· {overdue.length} {overdue.length === 1 ? "voce" : "voci"}</span>
+            {t("overdue")} <span className="font-normal">· {t.plural("items", overdue.length)}</span>
           </h2>
           <ul className="divide-y rounded-lg border border-red-600/40 bg-red-500/5">
             {overdue.map((r) => (
@@ -150,9 +162,9 @@ export default async function RinnoviPage({ searchParams }: { searchParams: Prom
       {months.map((m) => (
         <section key={m.monthKey} aria-labelledby={`m-${m.monthKey}`} className="mb-6">
           <h2 id={`m-${m.monthKey}`} className="mb-2 font-semibold">
-            {monthLabel(m.monthKey)}{" "}
+            {monthLabel(m.monthKey, locale)}{" "}
             <span className="font-normal text-muted-foreground">
-              · {m.items.length} {m.items.length === 1 ? "voce" : "voci"} · {formatEuro(m.totalCents)}
+              · {t.plural("items", m.items.length)} · {formatEuro(m.totalCents, locale)}
             </span>
           </h2>
           <ul className="divide-y rounded-lg border">
@@ -168,10 +180,8 @@ export default async function RinnoviPage({ searchParams }: { searchParams: Prom
           <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <CalendarCheck className="size-6" aria-hidden />
           </span>
-          <p className="font-medium">Nessun rinnovo in vista</p>
-          <p className="max-w-sm text-sm text-muted-foreground">
-            Nei prossimi {days} giorni non scade nulla. I servizi si aggiungono dalla scheda del cliente, i domini dalla pagina Domini.
-          </p>
+          <p className="font-medium">{t("empty.title")}</p>
+          <p className="max-w-sm text-sm text-muted-foreground">{t("empty.text", { days })}</p>
         </div>
       )}
     </>

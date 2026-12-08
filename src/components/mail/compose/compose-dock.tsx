@@ -4,6 +4,9 @@ import { Maximize2, Minimize2, Minus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { useLocale, useT } from "@/i18n/client";
+import mailCompose from "@/i18n/messages/mail-compose";
+import { tFor } from "@/i18n/translate";
 import { cn } from "@/lib/utils";
 import { Composer, isUntouched, type OpenedDraft } from "./composer";
 import { closeWindow, composeHref, openWindow, updateWindow, type ComposeRequest, type DockWindow } from "./dock-logic";
@@ -26,6 +29,7 @@ const headerButton =
  * while reading; on a phone the request goes to the full page `/posta/scrivi`.
  */
 export function ComposeDockHost() {
+  const locale = useLocale();
   const router = useRouter();
   const [windows, setWindows] = useState<DockWindow[]>([]);
   const windowsRef = useRef(windows);
@@ -49,9 +53,10 @@ export function ComposeDockHost() {
     else if (state.draft.status === "bozza" || state.draft.status === "da_approvare") {
       const { id, kind } = state.draft;
       // a new email is in no list: keep a way back to it
-      toast("Bozza salvata", offerReopen ? { action: { label: "Riapri", onClick: () => openCompose({ kind, draftId: id }) } } : {});
+      const t = tFor(mailCompose, locale);
+      toast(t("dock.saved"), offerReopen ? { action: { label: t("dock.reopen"), onClick: () => openCompose({ kind, draftId: id }) } } : {});
     }
-  }, []);
+  }, [locale]);
 
   /**
    * Saves what the window still holds before it goes. A failed save keeps the window open (the text
@@ -65,13 +70,16 @@ export function ComposeDockHost() {
     if (!state.conflict && (await entry.session.save())) return true;
     refused.current.add(key);
     const after = entry.session.getSnapshot();
+    const t = tFor(mailCompose, locale);
     toast.error(
       after.conflict
-        ? "La bozza è stata cambiata altrove: scegli quale versione tenere. Chiudi di nuovo per lasciare le tue modifiche."
-        : `Bozza non salvata${after.saveError ? `: ${after.saveError}` : ""}. Chiudi di nuovo per lasciare le modifiche.`,
+        ? t("dock.closeConflict")
+        : after.saveError
+          ? t("dock.closeFailedWhy", { error: after.saveError })
+          : t("dock.closeFailed"),
     );
     return false;
-  }, []);
+  }, [locale]);
 
   const close = useCallback(
     async (key: string) => {
@@ -150,17 +158,19 @@ function ComposeWindow({
   onOpened: (entry: OpenedDraft) => void;
   getSession: () => OpenedDraft | undefined;
 }) {
+  const t = useT(mailCompose);
   const [entry, setEntry] = useState<OpenedDraft | undefined>(() => getSession());
   const subject = useSyncExternalStore(
     entry?.session.subscribe ?? noSubscription,
     () => entry?.session.getSnapshot().fields?.subject ?? "",
     () => "",
   );
-  const title = subject.trim() || "Nuova email";
+  const title = subject.trim() || t("kind.nuova");
 
   return (
     <section
-      aria-label={`Scrittura: ${title}`}
+      aria-label={t("dock.windowAria", { title })}
+      data-mail-compose
       className={cn(
         "pointer-events-auto flex min-w-0 flex-col overflow-hidden rounded-t-xl border bg-background shadow-xl",
         w.minimised
@@ -188,7 +198,7 @@ function ComposeWindow({
         <button
           type="button"
           className={headerButton}
-          aria-label={w.minimised ? "Riapri la finestra" : "Riduci a icona"}
+          aria-label={w.minimised ? t("dock.reopenWindow") : t("dock.minimise")}
           onClick={() => onChange({ minimised: !w.minimised })}
         >
           <Minus aria-hidden className="size-4" />
@@ -197,13 +207,13 @@ function ComposeWindow({
           <button
             type="button"
             className={headerButton}
-            aria-label={w.expanded ? "Rimpicciolisci" : "Ingrandisci"}
+            aria-label={w.expanded ? t("dock.shrink") : t("dock.expand")}
             onClick={() => onChange({ expanded: !w.expanded })}
           >
             {w.expanded ? <Minimize2 aria-hidden className="size-4" /> : <Maximize2 aria-hidden className="size-4" />}
           </button>
         )}
-        <button type="button" className={headerButton} aria-label="Chiudi" onClick={onClose}>
+        <button type="button" className={headerButton} aria-label={t("dock.close")} onClick={onClose}>
           <X aria-hidden className="size-4" />
         </button>
       </header>

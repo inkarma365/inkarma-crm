@@ -10,7 +10,8 @@ import type { Deps } from "@/server/deps";
 import { brandWithLogo } from "@/server/email/brand";
 import { renewalEmail } from "@/server/email/content";
 import { sendCustomerEmail } from "@/server/email/send";
-import { UserError } from "@/server/errors";
+import { userError } from "@/server/errors";
+import fileMessages from "@/i18n/messages/server-files";
 import { SMTP_MISSING } from "@/server/mailer";
 import { listRenewals, type RenewalItem } from "@/server/renewals";
 import { getSettings } from "@/server/settings";
@@ -25,8 +26,6 @@ const MAX_ATTEMPTS = 3;
 const HOUR_MS = 60 * 60 * 1000;
 const INTERRUPTED = "Invio interrotto: verifica se l'email è partita prima di reinviarla";
 const SEND_FAILED = "Invio del promemoria non riuscito";
-const NO_EMAIL = "Aggiungi l'email del cliente prima di inviare il promemoria";
-const NO_ITEMS = "Nessuna voce di questo promemoria è ancora da rinnovare per questa scadenza";
 
 const groupKey = ({ customerId, dueDate, leadDays }: ReminderGroupKey) =>
   JSON.stringify([customerId, dueDate, leadDays]);
@@ -204,7 +203,7 @@ function claimRetry(db: Db, id: string, now: Date, manual: boolean, settings: Re
     const where = and(eq(renewalReminder.id, id), allowed);
     const row = t.select().from(renewalReminder).where(where).get();
     if (!row) {
-      if (manual) throw new UserError("Questo promemoria non può essere inviato di nuovo");
+      if (manual) throw userError(fileMessages, "reminderRetry");
       return null;
     }
 
@@ -218,7 +217,7 @@ function claimRetry(db: Db, id: string, now: Date, manual: boolean, settings: Re
     // nearer stage get that stage's own reminder, never a second email in the same run.
     const items = manual ? enabled : enabled.filter((item) => currentStage(item, settings, today) === row.leadDays);
     if (!items.length) {
-      if (manual) throw new UserError(NO_ITEMS);
+      if (manual) throw userError(fileMessages, "reminderItems");
       if (enabled.length) {
         t.update(renewalReminder).set({ attempts: MAX_ATTEMPTS, error: SUPERSEDED })
           .where(and(where, eq(renewalReminder.attempts, row.attempts))).run();
@@ -227,7 +226,7 @@ function claimRetry(db: Db, id: string, now: Date, manual: boolean, settings: Re
     }
 
     const to = items[0].customerEmail?.trim() || null;
-    if (manual && !to) throw new UserError(NO_EMAIL);
+    if (manual && !to) throw userError(fileMessages, "reminderEmail");
     const claimed = t.update(renewalReminder).set({
       to,
       items: snapshotItems(items),
@@ -317,9 +316,9 @@ export async function runRenewalReminders(db: Db, deps: Deps): Promise<ReminderR
 export async function resendReminder(db: Db, reminderId: string, deps: Deps, byUserId: string): Promise<void> {
   const settings = getSettings(db);
   const claim = claimRetry(db, reminderId, deps.now(), true, settings.renewals);
-  if (!claim) throw new UserError("Questo promemoria non può essere inviato di nuovo");
+  if (!claim) throw userError(fileMessages, "reminderRetry");
 
   const result = await deliver(db, deps, settings, claim);
   console.info("[renewal-reminders] manual resend", { byUserId, reminderId, outcome: result.outcome });
-  if (result.error) throw new UserError(result.error);
+  if (result.error) throw userError(fileMessages, result.error === SMTP_MISSING ? "smtpMissing" : "reminderFailed");
 }

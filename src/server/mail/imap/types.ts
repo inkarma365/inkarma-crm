@@ -10,10 +10,13 @@
 import type { Readable } from "node:stream";
 import type { MailHeaders } from "@/domain/mail/heuristics";
 import type { Address, AttachmentMeta, SpecialUse } from "@/domain/mail/types";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { ref, type MessageRef } from "@/i18n/ref";
 import { UserError } from "@/server/errors";
 
 export type ImapErrorKind = "auth" | "unreachable" | "certificate" | "altro";
 
+// i18n: data (Italian sentences of the stored sync state; the thrown error also carries a ref, see mailsrv-errors `imap.*`)
 export const IMAP_ERROR_MESSAGES: Record<ImapErrorKind, string> = {
   auth: "Password rifiutata dal server",
   unreachable: "Server IMAP non raggiungibile",
@@ -26,8 +29,9 @@ export class ImapError extends UserError {
   constructor(
     readonly kind: ImapErrorKind,
     message: string = IMAP_ERROR_MESSAGES[kind],
+    reference?: MessageRef,
   ) {
-    super(message);
+    super(message, reference ?? (message === IMAP_ERROR_MESSAGES[kind] ? ref(mailErrors, `imap.${kind}`) : undefined));
     this.name = "ImapError";
   }
 }

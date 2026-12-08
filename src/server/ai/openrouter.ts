@@ -3,6 +3,9 @@
  * Request fields keep OpenRouter's names (snake_case) and are sent as they are, except `timeoutMs`
  * and `signal`. Prompts and answers are never logged: only model, status and duration.
  */
+import ai from "@/i18n/messages/mailsrv-ai";
+import { ref, renderRef, type MessageRef } from "@/i18n/ref";
+import type { Params, TextKey } from "@/i18n/translate";
 import { publicBaseUrl } from "@/server/deps";
 import { UserError } from "@/server/errors";
 import { fakeLlm } from "./fake-llm";
@@ -74,10 +77,17 @@ export class LlmError extends UserError {
     readonly kind: LlmErrorKind,
     message: string,
     readonly status: number | null = null,
+    reference?: MessageRef,
   ) {
-    super(message);
+    super(message, reference);
     this.name = "LlmError";
   }
+}
+
+/** An `LlmError` from a catalog key: Italian `message`, translatable through `ref`. */
+export function llmError(kind: LlmErrorKind, key: TextKey<typeof ai.it>, status: number | null = null, params?: Params): LlmError {
+  const reference = ref(ai, key, params);
+  return new LlmError(kind, renderRef(reference, "it"), status, reference);
 }
 
 export const ZERO_USAGE: ChatUsage = { promptTokens: 0, completionTokens: 0, cachedTokens: 0, costUsd: 0 };
@@ -100,29 +110,25 @@ export type OpenRouterOptions = {
 function errorFor(status: number, model: string, providerMessage = ""): LlmError {
   // 403 is also the provider's moderation refusing this one input: that is about the email, not the key
   if (status === 403 && /moderat|flagged/i.test(providerMessage)) {
-    return new LlmError("risposta", `Il modello ${model} ha rifiutato questo contenuto: scegline un altro o scrivi a mano`, status);
+    return llmError("risposta", "llm.refusedContent", status, { model });
   }
-  if (status === 401 || status === 403) return new LlmError("chiave", "Chiave OpenRouter non valida", status);
-  if (status === 402) return new LlmError("credito", "Credito OpenRouter esaurito", status);
-  if (status === 408 || status === 524) return new LlmError("timeout", "Il modello non ha risposto in tempo: riprova", status);
+  if (status === 401 || status === 403) return llmError("chiave", "llm.badKey", status);
+  if (status === 402) return llmError("credito", "llm.noCredit", status);
+  if (status === 408 || status === 524) return llmError("timeout", "llm.timeout", status);
   if (status === 413 || (status === 400 && /context.{0,20}(length|window)|too (long|large)|maximum.{0,20}tokens/i.test(providerMessage))) {
-    return new LlmError("lunghezza", `La richiesta è troppo lunga per il modello ${model}: scegli un modello con più contesto`, status);
+    return llmError("lunghezza", "llm.tooLong", status, { model });
   }
   if (status === 404 && /data.{0,10}polic|no endpoints/i.test(providerMessage)) {
-    return new LlmError(
-      "modello",
-      `Nessun fornitore del modello ${model} accetta di non conservare i dati inviati: scegline un altro`,
-      status,
-    );
+    return llmError("modello", "llm.noPrivateProvider", status, { model });
   }
-  if (status === 404) return new LlmError("modello", `Il modello ${model} non è più disponibile: scegline un altro`, status);
+  if (status === 404) return llmError("modello", "llm.modelGone", status, { model });
   if (status === 400) {
-    return new LlmError("modello", `OpenRouter ha rifiutato la richiesta per il modello ${model}: prova con un altro modello`, status);
+    return llmError("modello", "llm.badRequest", status, { model });
   }
   if (status === 429) {
-    return new LlmError("limite", "Troppe richieste a OpenRouter: riprova tra poco", status);
+    return llmError("limite", "llm.rateLimit", status);
   }
-  return new LlmError("server", "OpenRouter non risponde: riprova tra poco", status);
+  return llmError("server", "llm.serverDown", status);
 }
 
 /** `Retry-After` in milliseconds (seconds or HTTP date), null when absent or unreadable. */
@@ -205,9 +211,9 @@ function deadline(signal: AbortSignal | undefined, idleMs: number, totalMs: numb
     /** What an exception thrown while this deadline was running means. */
     classify(e: unknown): LlmError {
       if (e instanceof LlmError) return e;
-      if (signal?.aborted) return new LlmError("annullata", "Richiesta annullata");
-      if (timedOut) return new LlmError("timeout", "Il modello non ha risposto in tempo: riprova");
-      return new LlmError("rete", "Impossibile contattare OpenRouter: riprova tra poco");
+      if (signal?.aborted) return llmError("annullata", "llm.cancelled");
+      if (timedOut) return llmError("timeout", "llm.timeout");
+      return llmError("rete", "llm.network");
     },
     clear() {
       clearTimeout(idle);
@@ -274,7 +280,7 @@ export function createOpenRouterClient(options: OpenRouterOptions): LlmPort {
       limit.clear();
       if (!retryable || attempt >= RETRIES || request.signal?.aborted) throw errorFor(res.status, request.model, detail);
       await sleep(Math.min(after ?? 1000 * 3 ** attempt, MAX_RETRY_WAIT_MS));
-      if (request.signal?.aborted) throw new LlmError("annullata", "Richiesta annullata");
+      if (request.signal?.aborted) throw llmError("annullata", "llm.cancelled");
     }
   }
 
@@ -292,7 +298,7 @@ export function createOpenRouterClient(options: OpenRouterOptions): LlmPort {
       const failed = embeddedError(raw, request.model);
       if (failed) throw failed;
       const choice = raw.choices?.[0];
-      if (!choice?.message) throw new LlmError("risposta", "Il modello non ha risposto: riprova");
+      if (!choice?.message) throw llmError("risposta", "llm.noAnswer");
       return {
         model: raw.model ?? request.model,
         content: choice.message.content ?? "",
@@ -356,7 +362,7 @@ export function createOpenRouterClient(options: OpenRouterOptions): LlmPort {
       };
 
       try {
-        if (!reader) throw new LlmError("risposta", "Il modello non ha risposto: riprova");
+        if (!reader) throw llmError("risposta", "llm.noAnswer");
         while (!complete) {
           let chunk: Awaited<ReturnType<typeof reader.read>>;
           try {
@@ -375,7 +381,7 @@ export function createOpenRouterClient(options: OpenRouterOptions): LlmPort {
           if (chunk.done) break;
         }
         // a connection cut halfway through is not an answer
-        if (!complete && !finishReason) throw new LlmError("rete", "La risposta di OpenRouter si è interrotta: riprova");
+        if (!complete && !finishReason) throw llmError("rete", "llm.interrupted");
         yield {
           type: "done",
           response: {

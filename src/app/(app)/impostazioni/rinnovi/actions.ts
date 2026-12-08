@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { SettingsResult } from "@/app/(app)/impostazioni/actions";
 import { getDb } from "@/db/client";
+import { getLocale } from "@/i18n/server";
 import { monitoringSettingsSchema, renewalSettingsSchema, renewalTemplateSchema } from "@/domain/settings-validation";
 import { requireAdmin } from "@/lib/session";
 import { getDeps } from "@/server/deps";
@@ -18,7 +19,7 @@ export async function saveRenewalsAction(input: unknown): Promise<SettingsResult
   try {
     updateSettings(getDb(), formSchema.parse(input));
   } catch (e) {
-    return { ok: false, error: userMessage(e, "settings:renewals") };
+    return { ok: false, error: userMessage(e, "settings:renewals", await getLocale()) };
   }
   revalidatePath("/impostazioni/rinnovi");
   return { ok: true };
@@ -31,7 +32,7 @@ export async function sendRenewalsExampleAction(input: unknown): Promise<Setting
     const draft = renewalTemplateSchema.parse(input);
     await sendTestEmail(getDb(), getDeps(), { key: "renewal", draft, user: admin });
   } catch (e) {
-    return { ok: false, error: userMessage(e, "settings:renewals-example") };
+    return { ok: false, error: userMessage(e, "settings:renewals-example", await getLocale()) };
   }
   return { ok: true };
 }

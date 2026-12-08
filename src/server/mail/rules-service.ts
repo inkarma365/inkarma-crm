@@ -11,13 +11,15 @@ import { isEmailAddress, normalizeEmail } from "@/domain/mail/addresses";
 import { matchRules } from "@/domain/mail/rules";
 import { CATEGORIES, CATEGORY_LABELS, SPECIAL_USES, type Category, type RuleConditions, type SpecialUse } from "@/domain/mail/types";
 import { MAIL_LIMITS, ruleSchema, type RuleInput } from "@/domain/mail/validation";
-import { UserError } from "@/server/errors";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { tFor } from "@/i18n/translate";
+import { userError } from "@/server/errors";
 import { accessibleAccountIds, assertAccountAccess, assertMailAdmin, canManageMail, type MailUser } from "./access";
 import { publishMailEvent } from "./events";
 
 export type MailRuleRow = typeof mailRule.$inferSelect;
 
-export const RULE_NOT_FOUND = "Regola non trovata";
+export const RULE_NOT_FOUND = tFor(mailErrors, "it")("rules.notFound");
 
 /** The mailbox actions of src/server/mail/actions.ts that rules and clean-ups use. */
 export type ActionResult = { ok: string[]; failed: { id: string; error: string }[] };
@@ -59,19 +61,19 @@ export function listRules(db: Db, user: MailUser): MailRuleRow[] {
 
 function findRule(db: Db, id: string): MailRuleRow {
   const row = db.select().from(mailRule).where(eq(mailRule.id, id)).get();
-  if (!row) throw new UserError(RULE_NOT_FOUND);
+  if (!row) throw userError(mailErrors, "rules.notFound");
   return row;
 }
 
 function parseRule(db: Db, input: RuleInput) {
   const data = ruleSchema.parse(input);
   if (data.accountId && !db.select({ id: mailAccount.id }).from(mailAccount).where(eq(mailAccount.id, data.accountId)).get()) {
-    throw new UserError("Casella non trovata");
+    throw userError(mailErrors, "access.accountNotFound");
   }
   const moveTo = data.actions.moveTo;
   if (moveTo && !(SPECIAL_USES as readonly string[]).includes(moveTo)) {
     const folder = db.select({ accountId: mailFolder.accountId }).from(mailFolder).where(eq(mailFolder.id, moveTo)).get();
-    if (!folder || folder.accountId !== data.accountId) throw new UserError("Scegli la cartella di destinazione");
+    if (!folder || folder.accountId !== data.accountId) throw userError(mailErrors, "rules.pickFolder");
   }
   return data;
 }
@@ -119,7 +121,7 @@ export function reorderRules(db: Db, admin: MailUser, ids: string[]): void {
   assertMailAdmin(admin);
   const known = new Set(db.select({ id: mailRule.id }).from(mailRule).all().map((r) => r.id));
   if (ids.length !== known.size || new Set(ids).size !== ids.length || !ids.every((id) => known.has(id))) {
-    throw new UserError("L'elenco delle regole è cambiato: ricarica la pagina");
+    throw userError(mailErrors, "rules.listChanged");
   }
   db.transaction((tx) => {
     ids.forEach((id, i) => tx.update(mailRule).set({ sortOrder: i }).where(eq(mailRule.id, id)).run());
@@ -135,7 +137,7 @@ export function createRuleFromSuggestion(
 ): MailRuleRow {
   assertMailAdmin(admin);
   const from = normalizeEmail(suggestion.fromAddress);
-  if (!isEmailAddress(from) || !CATEGORIES.includes(suggestion.category)) throw new UserError("Suggerimento non valido");
+  if (!isEmailAddress(from) || !CATEGORIES.includes(suggestion.category)) throw userError(mailErrors, "rules.invalidSuggestion");
   const twin = db
     .select()
     .from(mailRule)

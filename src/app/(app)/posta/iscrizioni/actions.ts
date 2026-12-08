@@ -5,10 +5,12 @@ import type { ActionState } from "@/components/mail/settings/logic";
 import type { Cleanup } from "@/components/mail/subscriptions/logic";
 import { getDb, type Db } from "@/db/client";
 import { UNSUBSCRIBE_METHODS, type UnsubscribeMethod } from "@/domain/mail/types";
+import { getLocale } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
 import { z } from "@/lib/zod-it";
 import { userMessage } from "@/server/errors";
 import type { MailUser } from "@/server/mail/access";
+import { renderErrorRef } from "@/server/mail/refs";
 import {
   blockSender,
   bulkCleanup,
@@ -30,7 +32,7 @@ async function attempt<T extends object = object>(context: string, fn: (user: Ma
     revalidatePath("/posta", "layout");
     return { ok: true, ...data };
   } catch (e) {
-    return { ok: false, error: userMessage(e, context) };
+    return { ok: false, error: userMessage(e, context, await getLocale()) };
   }
 }
 
@@ -54,9 +56,10 @@ export async function unsubscribeAction(
       mailtoTo: z.string().max(320).optional().parse(options.mailtoTo),
     });
     const failed = result.status === "errore";
-    if (failed || !cleanup) return { failed, message: result.message };
+    const message = renderErrorRef(result.messageRef, result.message, await getLocale());
+    if (failed || !cleanup) return { failed, message };
     const done = await bulkCleanup(db, user, { ...target, action: cleanup });
-    return { failed, message: result.message, cleanup: { ok: done.ok.length, failed: done.failed.length } };
+    return { failed, message, cleanup: { ok: done.ok.length, failed: done.failed.length } };
   });
 }
 

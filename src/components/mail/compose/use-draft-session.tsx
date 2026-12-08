@@ -3,6 +3,10 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { UnsavedGuard } from "@/components/shell/unsaved-guard";
+import { useT } from "@/i18n/client";
+import type { Locale } from "@/i18n/locales";
+import mailCompose from "@/i18n/messages/mail-compose";
+import { tFor } from "@/i18n/translate";
 import { announceDrafts, draftApi } from "./api";
 import { COUNTDOWN_MAX_MS } from "./approval-strip";
 import { DraftSession, type GenerationTarget, type SessionEvent, type SessionState } from "./session";
@@ -13,14 +17,17 @@ export function createDraftSession(options: {
   now?: number;
   target?: GenerationTarget;
   onEvent?: (event: SessionEvent, draft: DraftView | null) => void;
+  /** The language of the viewer (default Italian). */
+  locale?: Locale;
 }): DraftSession {
+  const t = tFor(mailCompose, options.locale ?? "it");
   return new DraftSession({
     ...options,
     api: draftApi,
     onEvent: (event, draft) => {
       if (event !== "saved") announceDrafts();
-      if (event === "sent") toast.success(`Inviata${draft?.subject ? `: ${draft.subject}` : ""}`);
-      if (event === "failed") toast.error(draft?.error ?? "Invio non riuscito");
+      if (event === "sent") toast.success(draft?.subject ? t("toast.sentWith", { subject: draft.subject }) : t("toast.sent"));
+      if (event === "failed") toast.error(draft?.error ?? t("toast.failed"));
       options.onEvent?.(event, draft);
     },
   });
@@ -28,6 +35,7 @@ export function createDraftSession(options: {
 
 /** Keeps a session alive while its screen is mounted, and keeps «Annulla» within reach afterwards. */
 export function useDraftSession(session: DraftSession): SessionState {
+  const t = useT(mailCompose);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
 
   useEffect(() => {
@@ -40,20 +48,20 @@ export function useDraftSession(session: DraftSession): SessionState {
         const { draft } = session.getSnapshot();
         const remaining = session.remainingMs();
         if (draft?.status !== "programmata" || remaining <= 0 || remaining > COUNTDOWN_MAX_MS) return;
-        toast(`Invio tra pochi secondi${draft.subject ? `: ${draft.subject}` : ""}`, {
+        toast(draft.subject ? t("toast.soonWith", { subject: draft.subject }) : t("toast.soon"), {
           duration: remaining,
           action: {
-            label: "Annulla invio",
+            label: t("toast.cancelSend"),
             onClick: () =>
               void session.cancelSend().then((ok) => {
-                if (ok) toast("Invio annullato: l'email è tornata in bozza");
-                else toast.error(session.getSnapshot().error ?? "Non è più possibile annullare");
+                if (ok) toast(t("toast.cancelled"));
+                else toast.error(session.getSnapshot().error ?? t("toast.cannotCancel"));
               }),
           },
         });
       }, 0);
     };
-  }, [session]);
+  }, [session, t]);
 
   return state;
 }

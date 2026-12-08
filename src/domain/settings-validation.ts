@@ -1,36 +1,62 @@
 import { z } from "zod";
+import { vmsg } from "../i18n/zod.ts";
+import msgs from "../i18n/messages/server-settings-validation.ts";
+import type { Params, TextKey } from "../i18n/translate.ts";
 import { MODEL_SLUG } from "./mail/types";
 import { isTime } from "./rome-time";
 import { TICKET_ANTIBOT_LEVELS, TICKET_CATEGORIES, TICKET_LIMITS } from "./tickets/types";
 
+const m = (key: TextKey<typeof msgs.it>, params?: Params) => vmsg(msgs, key, params);
+
 /** Placeholders available in status/quote messages (filled by `jobMessageContext` in server/status.ts). */
 export const MESSAGE_VARS = [
+ 
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "cliente", label: "Nome del cliente (o ragione sociale)" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "codice", label: "Codice progetto" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "progetto", label: "Nome del progetto" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "tipo", label: "Servizi del progetto (vuoto se nessuno)" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "linea", label: "Categorie del progetto (Siti web, Marketing…)" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "link", label: "Link della pagina del preventivo (negli altri messaggi: del progetto)" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "link_progetto", label: "Link alla pagina del progetto" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "azienda", label: "Nome dell'azienda" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "importo", label: "Importo della proposta (azienda: «… + IVA», privato: «… IVA inclusa»)" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "preventivo", label: "Descrizione della proposta" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "stato", label: "Stato del progetto" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "consegna", label: "Consegna prevista (vuoto se non indicata)" },
 ] as const;
 
 export const RENEWAL_VARS = [
+ 
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "cliente", label: "Nome del cliente (o ragione sociale)" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "azienda", label: "Nome dell'azienda" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "scadenza", label: "Data di scadenza" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "giorni", label: "Giorni mancanti alla scadenza" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "elenco", label: "Voci in scadenza e relativi importi" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "totale", label: "Totale degli importi noti" },
 ] as const;
 
 export const RENEWAL_KEYS = RENEWAL_VARS.map((v) => v.key);
 
 /** Placeholders available in the conditions printed on the project sheet. */
+// i18n: data (variable labels: translated in the settings catalogs)
 export const CONDITION_VARS = [{ key: "ragioneSociale", label: "Ragione sociale dell'azienda" }] as const;
 
 export const MESSAGE_KEYS: string[] = MESSAGE_VARS.map((v) => v.key);
@@ -57,7 +83,7 @@ export function unknownPlaceholders(text: string, allowed: readonly string[]): s
 }
 
 /** The placeholder of the repair-shop CRM this one descends from: refused with its own message. */
-export const REMOVED_PLACEHOLDER_MESSAGE = "Il segnaposto {{dispositivo}} non esiste più: usa {{progetto}}";
+export const REMOVED_PLACEHOLDER_MESSAGE = m("placeholder.removed");
 
 /** Italian message for unknown placeholders, or null when all are known. */
 export function placeholderError(text: string, allowed: readonly string[]): string | null {
@@ -65,34 +91,34 @@ export function placeholderError(text: string, allowed: readonly string[]): stri
   if (bad.length === 0) return null;
   if (bad.includes("dispositivo")) return REMOVED_PLACEHOLDER_MESSAGE;
   const list = bad.map((b) => `{{${b}}}`).join(", ");
-  return bad.length === 1 ? `Variabile sconosciuta: ${list}` : `Variabili sconosciute: ${list}`;
+  return bad.length === 1 ? m("placeholder.unknownOne", { list }) : m("placeholder.unknownMany", { list });
 }
 
 /** A string field that may only use the given placeholders. */
 export function templateText(allowed: readonly string[], max: number) {
   return z
     .string()
-    .max(max, `Testo troppo lungo (massimo ${max} caratteri)`)
+    .max(max, m("text.tooLong", { max }))
     .superRefine((v, ctx) => {
       const msg = placeholderError(v, allowed);
       if (msg) ctx.addIssue({ code: "custom", message: msg });
     });
 }
 
-const trimmed = (max = 200) => z.string().trim().max(max, `Massimo ${max} caratteri`);
+const trimmed = (max = 200) => z.string().trim().max(max, m("max", { max }));
 const optionalEmail = (msg: string) =>
   trimmed().refine((v) => v === "" || z.email().safeParse(v).success, msg);
 
 /** Company fields: light validation, shared by the form (client) and `updateSettings` (server). */
 export const companyFields = {
-  name: trimmed(120).min(1, "Inserisci il nome dell'azienda"),
+  name: trimmed(120).min(1, m("company.nameRequired")),
   legalName: trimmed(200),
-  vat: trimmed().refine((v) => /^\d{11}$/.test(v), "La partita IVA deve avere 11 cifre"),
+  vat: trimmed().refine((v) => /^\d{11}$/.test(v), m("company.vatDigits")),
   rea: trimmed(60),
   address: trimmed(300),
   phone: trimmed(60),
-  email: optionalEmail("Email non valida"),
-  pec: optionalEmail("PEC non valida"),
+  email: optionalEmail(m("emailInvalid")),
+  pec: optionalEmail(m("company.pecInvalid")),
   website: trimmed().refine((v) => {
     if (v === "") return true;
     try {
@@ -101,7 +127,7 @@ export const companyFields = {
     } catch {
       return false;
     }
-  }, "Indirizzo web non valido (es. https://inkarma.it)"),
+  }, m("company.websiteInvalid")),
   privacyUrl: trimmed(300).refine((v) => {
     if (v === "") return true;
     try {
@@ -110,12 +136,13 @@ export const companyFields = {
     } catch {
       return false;
     }
-  }, "Indirizzo non valido: deve iniziare con https://"),
+  }, m("company.privacyUrlInvalid")),
 };
 
 export const companySchema = z.object(companyFields);
 
 export const COMPANY_LABELS: Record<keyof typeof companyFields, string> = {
+  // i18n: data (company labels: translated in the labels catalog)
   name: "Nome commerciale",
   legalName: "Ragione sociale",
   vat: "Partita IVA",
@@ -130,37 +157,37 @@ export const COMPANY_LABELS: Record<keyof typeof companyFields, string> = {
 
 export const daysField = (k: keyof typeof DAYS_LIMITS) =>
   z
-    .number({ error: "Inserisci un numero di giorni" })
-    .int("Inserisci un numero intero di giorni")
-    .min(DAYS_LIMITS[k].min, `Almeno ${DAYS_LIMITS[k].min} giorno`)
-    .max(DAYS_LIMITS[k].max, `Al massimo ${DAYS_LIMITS[k].max} giorni`);
+    .number({ error: m("days.number") })
+    .int(m("days.integer"))
+    .min(DAYS_LIMITS[k].min, m("days.min", { min: DAYS_LIMITS[k].min }))
+    .max(DAYS_LIMITS[k].max, m("days.max", { max: DAYS_LIMITS[k].max }));
 
 const integerBetween = (min: number, max: number) =>
-  z.number({ error: "Inserisci un numero" })
-    .int("Inserisci un numero intero")
-    .min(min, `Inserisci un numero da ${min} a ${max}`)
-    .max(max, `Inserisci un numero da ${min} a ${max}`);
+  z.number({ error: m("number.required") })
+    .int(m("number.integer"))
+    .min(min, m("number.range", { min, max }))
+    .max(max, m("number.range", { min, max }));
 
 export const renewalTemplateSchema = z.strictObject({
-  subject: templateText(RENEWAL_KEYS, SUBJECT_MAX).refine((text) => text.trim() !== "", "Inserisci l'oggetto"),
-  body: templateText(RENEWAL_KEYS, BODY_MAX).refine((text) => text.trim() !== "", "Inserisci il testo dell'email"),
+  subject: templateText(RENEWAL_KEYS, SUBJECT_MAX).refine((text) => text.trim() !== "", m("renewal.subject")),
+  body: templateText(RENEWAL_KEYS, BODY_MAX).refine((text) => text.trim() !== "", m("renewal.body")),
 });
 
 export const renewalSettingsSchema = renewalTemplateSchema.extend({
-  enabled: z.boolean({ error: "Indica se inviare i promemoria" }),
-  leadDays: z.array(integerBetween(1, 120), { error: "Inserisci i giorni di preavviso" })
-    .min(1, "Inserisci almeno un preavviso")
-    .max(3, "Inserisci al massimo tre preavvisi")
-    .refine((days) => new Set(days).size === days.length, "Inserisci giorni di preavviso diversi tra loro"),
+  enabled: z.boolean({ error: m("renewal.enabled") }),
+  leadDays: z.array(integerBetween(1, 120), { error: m("renewal.leadDays") })
+    .min(1, m("renewal.leadMin"))
+    .max(3, m("renewal.leadMax"))
+    .refine((days) => new Set(days).size === days.length, m("renewal.leadDistinct")),
   shortPeriodLeadDays: integerBetween(1, 30),
   sendHour: integerBetween(0, 23),
-  bccCompany: z.boolean({ error: "Indica se inviare una copia all'azienda" }),
+  bccCompany: z.boolean({ error: m("renewal.bcc") }),
 });
 
 export const monitoringSettingsSchema = z.strictObject({
-  alertUserIds: z.array(z.string().min(1, "Utente non valido"), { error: "Seleziona i destinatari degli avvisi" }),
+  alertUserIds: z.array(z.string().min(1, m("userInvalid")), { error: m("alertRecipients") }),
   downAfterFailures: integerBetween(1, 12),
-  alertOnRecovery: z.boolean({ error: "Indica se inviare un avviso al ritorno online" }),
+  alertOnRecovery: z.boolean({ error: m("monitoring.recovery") }),
 });
 
 // ── Server health (Impostazioni › Stato server) ──────────────────────────────────────────────
@@ -181,75 +208,75 @@ export function isIpLiteral(host: string): boolean {
   return IPV4.test(host) || IPV6.test(host);
 }
 
-const healthId = z.string({ error: "Identificativo non valido" }).regex(/^[a-z0-9_-]{1,40}$/i, "Identificativo non valido");
+const healthId = z.string({ error: m("health.id") }).regex(/^[a-z0-9_-]{1,40}$/i, m("health.id"));
 
 const healthCheckSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     id: healthId,
     kind: z.literal("https"),
-    path: z.string({ error: "Inserisci il percorso" }).trim().max(200, "Percorso troppo lungo")
-      .regex(/^\/[^\s#]*$/, "Il percorso deve iniziare con / e non contenere spazi"),
+    path: z.string({ error: m("health.path") }).trim().max(200, m("health.pathLong"))
+      .regex(/^\/[^\s#]*$/, m("health.pathFormat")),
     expectStatus: integerBetween(100, 599).optional(),
   }),
   z.strictObject({
     id: healthId,
     kind: z.literal("tcp"),
     port: integerBetween(1, 65535),
-    tls: z.boolean({ error: "Indica se la connessione è cifrata" }),
-    label: z.string({ error: "Inserisci il nome del controllo" }).trim().min(1, "Inserisci il nome del controllo").max(40, "Massimo 40 caratteri"),
+    tls: z.boolean({ error: m("health.tls") }),
+    label: z.string({ error: m("health.checkName") }).trim().min(1, m("health.checkName")).max(40, m("max", { max: 40 })),
   }),
   z.strictObject({ id: healthId, kind: z.literal("dns") }),
 ]);
 
 const healthTargetSchema = z.strictObject({
   id: healthId,
-  label: z.string({ error: "Inserisci il nome del server" }).trim().min(1, "Inserisci il nome del server").max(60, "Massimo 60 caratteri"),
-  host: z.string({ error: "Inserisci l'indirizzo del server" }).trim()
-    .refine(isHealthHost, "Indirizzo non valido: scrivi solo il nome del server (es. server.example.com) o un indirizzo IP"),
-  checks: z.array(healthCheckSchema, { error: "Controlli non validi" })
-    .min(1, "Aggiungi almeno un controllo")
-    .max(HEALTH_LIMITS.checksPerTarget, `Al massimo ${HEALTH_LIMITS.checksPerTarget} controlli per server`)
-    .refine((checks) => new Set(checks.map((c) => c.id)).size === checks.length, "Controlli duplicati"),
+  label: z.string({ error: m("health.serverName") }).trim().min(1, m("health.serverName")).max(60, m("max", { max: 60 })),
+  host: z.string({ error: m("health.serverHost") }).trim()
+    .refine(isHealthHost, m("health.hostInvalid")),
+  checks: z.array(healthCheckSchema, { error: m("health.checksInvalid") })
+    .min(1, m("health.checkMin"))
+    .max(HEALTH_LIMITS.checksPerTarget, m("health.checkMax", { max: HEALTH_LIMITS.checksPerTarget }))
+    .refine((checks) => new Set(checks.map((c) => c.id)).size === checks.length, m("health.checkDup")),
 });
 
 export { healthTargetSchema };
 
 export const healthSettingsSchema = z.strictObject({
-  targets: z.array(healthTargetSchema, { error: "Server non validi" })
-    .max(HEALTH_LIMITS.targets, `Al massimo ${HEALTH_LIMITS.targets} server`)
-    .refine((targets) => new Set(targets.map((t) => t.id)).size === targets.length, "Server duplicati"),
+  targets: z.array(healthTargetSchema, { error: m("health.serversInvalid") })
+    .max(HEALTH_LIMITS.targets, m("health.serversMax", { max: HEALTH_LIMITS.targets }))
+    .refine((targets) => new Set(targets.map((t) => t.id)).size === targets.length, m("health.serversDup")),
   checkEveryMinutes: integerBetween(1, 60),
   downAfterFailures: integerBetween(1, 12),
-  alertUserIds: z.array(z.string().min(1, "Utente non valido"), { error: "Seleziona i destinatari degli avvisi" }),
-  alertOnRecovery: z.boolean({ error: "Indica se inviare un avviso al ritorno in linea" }),
+  alertUserIds: z.array(z.string().min(1, m("userInvalid")), { error: m("alertRecipients") }),
+  alertOnRecovery: z.boolean({ error: m("health.recovery") }),
 });
 
 // ── Posta (Posta › Impostazioni) ─────────────────────────────────────────────────────────────
 
 export const BASE_INSTRUCTIONS_MAX = 8_000;
 
-const modelSetting = z.string({ error: "Scegli un modello" }).trim().max(200, "Nome del modello troppo lungo")
-  .regex(MODEL_SLUG, "Modello non valido: scrivi «produttore/modello»");
+const modelSetting = z.string({ error: m("ai.modelRequired") }).trim().max(200, m("ai.modelLong"))
+  .regex(MODEL_SLUG, m("ai.modelInvalid"));
 
 export const aiSettingsSchema = z.strictObject({
   defaultDraftModel: modelSetting,
   defaultTriageModel: modelSetting,
-  monthlyBudgetUsd: z.number({ error: "Inserisci il budget mensile" })
-    .min(0, "Il budget non può essere negativo")
-    .max(10_000, "Il budget massimo è 10.000 dollari"),
+  monthlyBudgetUsd: z.number({ error: m("ai.budgetRequired") })
+    .min(0, m("ai.budgetNegative"))
+    .max(10_000, m("ai.budgetMax")),
   triageBackfillDays: integerBetween(0, 30),
-  baseInstructions: z.string({ error: "Scrivi le istruzioni di base" })
-    .max(BASE_INSTRUCTIONS_MAX, `Testo troppo lungo (massimo ${BASE_INSTRUCTIONS_MAX} caratteri)`)
-    .refine((v) => v.trim() !== "", "Scrivi le istruzioni di base"),
+  baseInstructions: z.string({ error: m("ai.instructions") })
+    .max(BASE_INSTRUCTIONS_MAX, m("text.tooLong", { max: BASE_INSTRUCTIONS_MAX }))
+    .refine((v) => v.trim() !== "", m("ai.instructions")),
 });
 
 export const mailSettingsSchema = z.strictObject({
   undoSeconds: integerBetween(0, 30),
-  showSummaries: z.boolean({ error: "Indica se mostrare i riassunti" }),
+  showSummaries: z.boolean({ error: m("mail.summaries") }),
   followUpDays: integerBetween(1, 60),
   maxAttachmentsMb: integerBetween(1, 25),
-  presetHost: z.string({ error: "Indirizzo non valido" }).trim()
-    .refine((v) => v === "" || isHealthHost(v), "Indirizzo non valido: scrivi solo il nome del server (es. mail.example.com)"),
+  presetHost: z.string({ error: m("addressInvalid") }).trim()
+    .refine((v) => v === "" || isHealthHost(v), m("mail.hostInvalid")),
 });
 
 // ── Link rapidi (Impostazioni › Link) ────────────────────────────────────────────────────────
@@ -267,18 +294,18 @@ export function isHttpUrl(value: string): boolean {
 }
 
 export const quickLinkSchema = z.strictObject({
-  label: z.string({ error: "Inserisci il nome del link" }).trim()
-    .min(1, "Inserisci il nome del link")
-    .max(QUICK_LINK_LIMITS.label, `Massimo ${QUICK_LINK_LIMITS.label} caratteri`),
-  url: z.string({ error: "Inserisci l'indirizzo del link" }).trim()
-    .min(1, "Inserisci l'indirizzo del link")
-    .max(QUICK_LINK_LIMITS.url, `Massimo ${QUICK_LINK_LIMITS.url} caratteri`)
-    .refine(isHttpUrl, "Indirizzo non valido: deve iniziare con http:// o https://"),
-  adminOnly: z.boolean({ error: "Indica se il link è solo per gli amministratori" }),
+  label: z.string({ error: m("links.label") }).trim()
+    .min(1, m("links.label"))
+    .max(QUICK_LINK_LIMITS.label, m("max", { max: QUICK_LINK_LIMITS.label })),
+  url: z.string({ error: m("links.url") }).trim()
+    .min(1, m("links.url"))
+    .max(QUICK_LINK_LIMITS.url, m("max", { max: QUICK_LINK_LIMITS.url }))
+    .refine(isHttpUrl, m("links.urlInvalid")),
+  adminOnly: z.boolean({ error: m("links.adminOnly") }),
 });
 
-export const quickLinksSchema = z.array(quickLinkSchema, { error: "Link non validi" })
-  .max(QUICK_LINK_LIMITS.count, `Al massimo ${QUICK_LINK_LIMITS.count} link`);
+export const quickLinksSchema = z.array(quickLinkSchema, { error: m("links.invalid") })
+  .max(QUICK_LINK_LIMITS.count, m("links.max", { max: QUICK_LINK_LIMITS.count }));
 
 // ── Preventivi (Impostazioni › Preventivi) ───────────────────────────────────────────────────
 
@@ -287,10 +314,10 @@ export const QUOTE_VALIDITY_MAX = 365;
 export const VAT_RATE_MAX = 30;
 
 export const quoteSettingsSchema = z.strictObject({
-  amountNote: z.string({ error: "Inserisci la nota sull'importo" }).trim().max(QUOTE_NOTE_MAX, `Massimo ${QUOTE_NOTE_MAX} caratteri`),
+  amountNote: z.string({ error: m("quote.note") }).trim().max(QUOTE_NOTE_MAX, m("max", { max: QUOTE_NOTE_MAX })),
   vatRate: integerBetween(0, VAT_RATE_MAX),
   validityDays: integerBetween(0, QUOTE_VALIDITY_MAX),
-  attachPdfByDefault: z.boolean({ error: "Valore non valido" }),
+  attachPdfByDefault: z.boolean({ error: m("quote.value") }),
 });
 
 // ── Assistenza (Impostazioni › Assistenza) ───────────────────────────────────────────────────
@@ -298,7 +325,7 @@ export const quoteSettingsSchema = z.strictObject({
 const slaHours = z
   .tuple(
     [integerBetween(1, 2000), integerBetween(1, 2000), integerBetween(1, 2000), integerBetween(1, 2000)],
-    { error: "Inserisci le ore per le quattro priorità" },
+    { error: m("tickets.sla") },
   );
 
 /**
@@ -307,33 +334,33 @@ const slaHours = z
  * `businessHours` and `sla` are always sent whole; `assignment` replaces the stored one.
  */
 export const ticketSettingsSchema = z.strictObject({
-  enabled: z.boolean({ error: "Indica se attivare l'assistenza" }),
-  accountId: z.string({ error: "Scegli la casella di supporto" }).min(1, "Scegli la casella di supporto").max(100).nullable(),
-  emailIntake: z.boolean({ error: "Indica se le email diventano richieste" }),
+  enabled: z.boolean({ error: m("tickets.enabled") }),
+  accountId: z.string({ error: m("tickets.account") }).min(1, m("tickets.account")).max(100).nullable(),
+  emailIntake: z.boolean({ error: m("tickets.emailIntake") }),
   intakeSince: z.string().max(40).nullable(),
-  emailAck: z.boolean({ error: "Indica se inviare la ricevuta" }),
-  aiTriage: z.boolean({ error: "Indica se usare lo smistamento AI" }),
-  aiAutoDraft: z.boolean({ error: "Indica se preparare la bozza AI" }),
-  csat: z.boolean({ error: "Indica se chiedere il voto" }),
-  antiBot: z.enum(TICKET_ANTIBOT_LEVELS, { error: "Scegli il livello antispam" }),
-  privacyUrl: z.string({ error: "Indirizzo non valido" }).trim().max(500, "Massimo 500 caratteri")
-    .refine((v) => v === "" || isHttpUrl(v), "Indirizzo non valido: deve iniziare con http:// o https://"),
-  intro: z.string({ error: "Testo non valido" }).max(TICKET_LIMITS.intro, `Massimo ${TICKET_LIMITS.intro} caratteri`),
-  assignment: z.partialRecord(z.enum(TICKET_CATEGORIES), z.string().min(1, "Utente non valido").max(100), { error: "Assegnazioni non valide" }),
+  emailAck: z.boolean({ error: m("tickets.ack") }),
+  aiTriage: z.boolean({ error: m("tickets.aiTriage") }),
+  aiAutoDraft: z.boolean({ error: m("tickets.aiDraft") }),
+  csat: z.boolean({ error: m("tickets.csat") }),
+  antiBot: z.enum(TICKET_ANTIBOT_LEVELS, { error: m("tickets.antiBot") }),
+  privacyUrl: z.string({ error: m("addressInvalid") }).trim().max(500, m("max", { max: 500 }))
+    .refine((v) => v === "" || isHttpUrl(v), m("links.urlInvalid")),
+  intro: z.string({ error: m("tickets.text") }).max(TICKET_LIMITS.intro, m("max", { max: TICKET_LIMITS.intro })),
+  assignment: z.partialRecord(z.enum(TICKET_CATEGORIES), z.string().min(1, m("userInvalid")).max(100), { error: m("tickets.assignments") }),
   businessHours: z
     .strictObject({
-      days: z.array(integerBetween(0, 6), { error: "Scegli i giorni lavorativi" })
-        .min(1, "Scegli almeno un giorno lavorativo")
-        .refine((d) => new Set(d).size === d.length, "Giorni duplicati"),
-      start: z.string({ error: "Orario non valido" }).refine(isTime, "Orario non valido (formato HH:MM)"),
-      end: z.string({ error: "Orario non valido" }).refine(isTime, "Orario non valido (formato HH:MM)"),
-      holidays: z.boolean({ error: "Indica se escludere i festivi" }),
+      days: z.array(integerBetween(0, 6), { error: m("tickets.days") })
+        .min(1, m("tickets.daysMin"))
+        .refine((d) => new Set(d).size === d.length, m("tickets.daysDup")),
+      start: z.string({ error: m("tickets.timeInvalid") }).refine(isTime, m("tickets.timeFormat")),
+      end: z.string({ error: m("tickets.timeInvalid") }).refine(isTime, m("tickets.timeFormat")),
+      holidays: z.boolean({ error: m("tickets.holidays") }),
     })
-    .refine((h) => !isTime(h.start) || !isTime(h.end) || h.start < h.end, "L'orario di chiusura deve essere dopo quello di apertura"),
+    .refine((h) => !isTime(h.start) || !isTime(h.end) || h.start < h.end, m("tickets.hours")),
   sla: z.strictObject({
     firstResponseHours: slaHours,
     resolutionHours: slaHours,
-    urgent24x7: z.boolean({ error: "Indica se le urgenze contano le ore solari" }),
+    urgent24x7: z.boolean({ error: m("tickets.urgent24x7") }),
   }),
   autoResolveDays: integerBetween(0, 60),
   autoCloseDays: integerBetween(1, 60),

@@ -259,3 +259,19 @@ describe("single conditions text", () => {
     expect(mergeLegacyConditions(undefined, "Mkt")).toBe(`${CONDITIONS_DEFAULT.trimEnd()}\n\nMarketing\n\nMkt`);
   });
 });
+
+describe("Croatian catalog names", () => {
+  it("team lists use label_hr when asked for hr, Italian otherwise", () => {
+    const { db, mk } = setup();
+    const j = mk();
+    const it_ = listCategories(db);
+    const hr = listCategories(db, { locale: "hr" });
+    expect(hr.map((c) => c.id)).toEqual(it_.map((c) => c.id));
+    expect(hr.map((c) => c.label)).not.toEqual(it_.map((c) => c.label));
+
+    const names = (locale?: "it" | "hr") => loadJobCatalog(db, j.id, locale).categories.map((c) => c.label);
+    expect(names()).toEqual(names("it"));
+    expect(names("hr")).toEqual(loadJobCatalog(db, j.id).categories.map((c) => hr.find((x) => x.id === c.id)!.label));
+    expect(listJobs(db, { locale: "hr" })[0].categories.map((c) => c.label)).toEqual(names("hr"));
+  });
+});

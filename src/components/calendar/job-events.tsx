@@ -6,6 +6,8 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from "re
 import { Button } from "@/components/ui/button";
 import { dayLabel, eventDayKeys, eventTimeLabel, type EventKind } from "@/domain/calendar";
 import { romeDateKey, romeTime } from "@/domain/rome-time";
+import { useLocale, useT } from "@/i18n/client";
+import calendarEvent from "@/i18n/messages/calendar-event";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { cn } from "@/lib/utils";
 import type { CalendarEvent } from "@/server/events";
@@ -81,13 +83,15 @@ export function JobEventsProvider({
 export function JobEventsList({ events, today, closed = false }: { events: CalendarEvent[]; today: string; closed?: boolean }) {
   const api = useJobEvents();
   const hydrated = useHydrated();
+  const t = useT(calendarEvent);
+  const locale = useLocale();
   const upcoming = events.filter((e) => eventDayKeys(e).at(-1)! >= today);
   const past = events.filter((e) => !upcoming.includes(e)).slice(-3);
   const rows = [...past, ...upcoming];
   return (
     <div className="space-y-3" data-hydrated={hydrated}>
       {rows.length > 0 ? (
-        <ul className="space-y-1.5" aria-label="Appuntamenti del progetto">
+        <ul className="space-y-1.5" aria-label={t("job.listLabel")}>
           {rows.map((e) => {
             const Icon = KIND_ICON[e.kind];
             const key = romeDateKey(e.startsAt);
@@ -106,8 +110,8 @@ export function JobEventsList({ events, today, closed = false }: { events: Calen
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{e.title}</span>
                       <span className="block text-xs text-muted-foreground first-letter:uppercase">
-                        {key === today ? "Oggi" : dayLabel(key, "EEE d MMM")}
-                        {!e.allDay && ` · ${eventTimeLabel(e)}`}
+                        {key === today ? t("job.today") : dayLabel(key, "EEE d MMM", locale)}
+                        {!e.allDay && ` · ${eventTimeLabel(e, locale)}`}
                       </span>
                     </span>
                   </div>
@@ -126,8 +130,8 @@ export function JobEventsList({ events, today, closed = false }: { events: Calen
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{e.title}</span>
                       <span className="block text-xs text-muted-foreground first-letter:uppercase">
-                        {key === today ? "Oggi" : dayLabel(key, "EEE d MMM")}
-                        {!e.allDay && ` · ${eventTimeLabel(e)}`}
+                        {key === today ? t("job.today") : dayLabel(key, "EEE d MMM", locale)}
+                        {!e.allDay && ` · ${eventTimeLabel(e, locale)}`}
                       </span>
                     </span>
                     <EventDetails event={e} time={false} />
@@ -138,14 +142,14 @@ export function JobEventsList({ events, today, closed = false }: { events: Calen
           })}
         </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">Nessun appuntamento.</p>
+        <p className="text-sm text-muted-foreground">{t("job.empty")}</p>
       )}
-      {closed && <p className="text-xs text-muted-foreground">Progetto chiuso: gli appuntamenti non si modificano.</p>}
+      {closed && <p className="text-xs text-muted-foreground">{t("job.closed")}</p>}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {!closed && (
           <Button type="button" variant="outline" className="h-11 md:h-9" onClick={() => api?.openNew()} disabled={!hydrated || !api}>
             <CalendarPlus aria-hidden />
-            Aggiungi al calendario
+            {t("job.add")}
           </Button>
         )}
         {upcoming[0] && (
@@ -153,7 +157,7 @@ export function JobEventsList({ events, today, closed = false }: { events: Calen
             href={`/calendario?d=${romeDateKey(upcoming[0].startsAt)}`}
             className="inline-flex min-h-11 items-center text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline md:min-h-0"
           >
-            Apri nel calendario
+            {t("job.open")}
           </Link>
         )}
       </div>

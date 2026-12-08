@@ -1,3 +1,4 @@
+import type { Locale } from "@/i18n/locales";
 import { and, asc, count, desc, eq, inArray, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { customer, job, jobAssignee, jobCategory, jobService, quoteLink, user } from "@/db/schema";
@@ -16,6 +17,8 @@ export type JobListFilter = {
   /** Projects having at least ONE of these categories (OR). */
   categoryIds?: string[];
   customerId?: string;
+  /** Language of the category and service names (default Italian). */
+  locale?: Locale;
   status?: StatusFilter;
   assigneeId?: string;
   urgency?: Urgency;
@@ -148,7 +151,7 @@ export function listJobs(db: Db, f: JobListFilter, limit: number | null = LIST_L
     .where(inArray(jobAssignee.jobId, ids))
     .orderBy(asc(user.name))
     .all();
-  const catalogs = loadJobCatalogs(db, ids);
+  const catalogs = loadJobCatalogs(db, ids, f.locale);
   // first open of the current quote link, for the rows waiting on an answer
   const waiting = rows.filter((r) => r.status === "proposta_inviata").map((r) => r.id);
   const opened = new Map(

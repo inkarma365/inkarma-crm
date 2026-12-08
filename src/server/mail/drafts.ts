@@ -20,16 +20,20 @@ import {
   type DraftCreateInput,
   type DraftUpdateInput,
 } from "@/domain/mail/validation";
-import { UserError } from "@/server/errors";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { tFor, type TextKey } from "@/i18n/translate";
+import { userError } from "@/server/errors";
 import { getSettings } from "@/server/settings";
 import { accessibleAccountIds, assertAccountAccess, canAccessAccount, type MailUser } from "./access";
 import { publishMailEvent } from "./events";
 import { forwardSubject, replySubject } from "./send/compose";
 import { deleteDraftUploads } from "./send/files";
 
-export const DRAFT_NOT_FOUND = "Bozza non trovata";
-export const MESSAGE_NOT_FOUND = "Messaggio non trovato";
-export const STALE_DRAFT = "La bozza è stata modificata altrove: ricarica";
+// Italian reference texts, compared by callers; the thrown errors also carry a ref to the same keys.
+const italian = tFor(mailErrors, "it");
+export const DRAFT_NOT_FOUND = italian("drafts.notFound");
+export const MESSAGE_NOT_FOUND = italian("message.notFound");
+export const STALE_DRAFT = italian("drafts.stale");
 
 export type DraftRow = typeof mailDraft.$inferSelect;
 type MessageRow = typeof mailMessage.$inferSelect;
@@ -39,12 +43,12 @@ export const EDITABLE_STATUSES = ["bozza", "da_approvare", "errore"] as const sa
 const OPEN_STATUSES = ["generazione", "da_approvare", "bozza", "programmata", "in_invio", "errore"] as const satisfies readonly DraftStatus[];
 const MAX_SCHEDULE_MS = 366 * 86_400_000;
 
-const NOT_EDITABLE: Partial<Record<DraftStatus, string>> = {
-  generazione: "L'assistente sta scrivendo: aspetta che finisca",
-  programmata: "L'invio è programmato: annullalo prima di modificare",
-  in_invio: "Invio in corso: la bozza non si può modificare",
-  inviata: "La bozza è già stata inviata",
-  scartata: "La bozza è stata scartata",
+const NOT_EDITABLE: Partial<Record<DraftStatus, TextKey<(typeof mailErrors)["it"]>>> = {
+  generazione: "drafts.notEditable.generazione",
+  programmata: "drafts.notEditable.programmata",
+  in_invio: "drafts.notEditable.in_invio",
+  inviata: "drafts.notEditable.inviata",
+  scartata: "drafts.notEditable.scartata",
 };
 
 export type DraftAttachmentView = Omit<DraftAttachment, "path">;
@@ -57,6 +61,7 @@ export type DraftOriginal = {
   subject: string;
   snippet: string;
   summary: string | null;
+  summaryHr?: string | null;
   /** Only from `getDraft` (null in lists). */
   bodyText: string | null;
   date: Date;
@@ -66,6 +71,7 @@ export type DraftOriginal = {
 };
 
 export type DraftView = Omit<DraftRow, "attachments" | "error" | "kbHash" | "aiRunId"> & {
+  aiNotesHr?: string[] | null;
   attachments: DraftAttachmentView[];
   /** Send error (status `errore`). */
   error: string | null;
@@ -85,7 +91,7 @@ export type DraftView = Omit<DraftRow, "attachments" | "error" | "kbHash" | "aiR
 
 // ── Extra facts kept beside the draft (no column for them), in the key-value `setting` table ─────
 
-type DraftMeta = { editedRunId?: string | null; retriedById?: string; retriedAt?: number };
+type DraftMeta = { editedRunId?: string | null; retriedById?: string; retriedAt?: number; aiNotesHr?: string[] | null; aiNotesHrRunId?: string | null };
 
 export const draftMetaKey = (draftId: string) => `mail_draft:${draftId}`;
 
@@ -94,7 +100,7 @@ function readMeta(db: Db, draftId: string): DraftMeta {
   return (row?.value as DraftMeta | undefined) ?? {};
 }
 
-function writeMeta(db: Db, draftId: string, patch: DraftMeta): void {
+export function writeMeta(db: Db, draftId: string, patch: DraftMeta): void {
   const value = { ...readMeta(db, draftId), ...patch };
   db.insert(setting)
     .values({ key: draftMetaKey(draftId), value })
@@ -107,13 +113,13 @@ function writeMeta(db: Db, draftId: string, patch: DraftMeta): void {
 /** The row, if the user may see its mailbox; the same error for a missing and a foreign draft. */
 export function findDraft(db: Db, user: MailUser, id: string): DraftRow {
   const row = db.select().from(mailDraft).where(eq(mailDraft.id, id)).get();
-  if (!row || !canAccessAccount(db, user, row.accountId)) throw new UserError(DRAFT_NOT_FOUND);
+  if (!row || !canAccessAccount(db, user, row.accountId)) throw userError(mailErrors, "drafts.notFound");
   return row;
 }
 
 export function assertEditable(row: DraftRow): void {
   const reason = NOT_EDITABLE[row.status];
-  if (reason) throw new UserError(reason);
+  if (reason) throw userError(mailErrors, reason);
 }
 
 function originalSummary(m: MessageRow, withBody: boolean): DraftOriginal {
@@ -125,6 +131,7 @@ function originalSummary(m: MessageRow, withBody: boolean): DraftOriginal {
     subject: m.subject,
     snippet: m.snippet,
     summary: m.summary,
+    summaryHr: m.triage?.i18n?.hr?.summary ?? null,
     bodyText: withBody ? m.bodyText : null,
     date: m.date,
     receivedAt: m.receivedAt,
@@ -173,6 +180,7 @@ function toViews(db: Db, user: MailUser, rows: DraftRow[], full: boolean): Draft
     const meta = metas.get(draftMetaKey(row.id)) ?? {};
     return {
       ...rest,
+      aiNotesHr: meta.aiNotesHrRunId === aiRunId ? meta.aiNotesHr : null,
       attachments: attachments.map(({ path: _path, ...att }) => {
         void _path;
         return att;
@@ -301,7 +309,7 @@ export function createDraft(db: Db, user: MailUser, input: DraftCreateInput, opt
     original = data.replyToMessageId
       ? db.select().from(mailMessage).where(eq(mailMessage.id, data.replyToMessageId)).get()
       : undefined;
-    if (!original || !canAccessAccount(db, user, original.accountId)) throw new UserError(MESSAGE_NOT_FOUND);
+    if (!original || !canAccessAccount(db, user, original.accountId)) throw userError(mailErrors, "message.notFound");
   }
 
   let recipients: Recipients = { to: [], cc: [] };
@@ -358,7 +366,7 @@ export function updateDraft(
   const { version: expected, ...data } = draftUpdateSchema.parse({ ...patch, version });
   const row = findDraft(db, user, id);
   assertEditable(row);
-  if (row.version !== expected) throw new UserError(STALE_DRAFT);
+  if (row.version !== expected) throw userError(mailErrors, "drafts.stale");
   if (data.accountId !== undefined) assertAccountAccess(db, user, data.accountId);
 
   const changed = Object.fromEntries(
@@ -367,7 +375,7 @@ export function updateDraft(
   if (Object.keys(changed).length === 0) return view(db, user, id);
 
   const now = opts.now ?? new Date();
-  if (!transition(db, row, EDITABLE_STATUSES, { ...unapproved(row), ...changed }, now)) throw new UserError(STALE_DRAFT);
+  if (!transition(db, row, EDITABLE_STATUSES, { ...unapproved(row), ...changed }, now)) throw userError(mailErrors, "drafts.stale");
   if (row.origin === "ai") writeMeta(db, id, { editedRunId: row.aiRunId });
   return view(db, user, id);
 }
@@ -385,14 +393,14 @@ export async function discardDraft(db: Db, user: MailUser, id: string, opts: { n
     error: null,
     attachments: row.attachments.filter((a) => a.source !== "upload"),
   };
-  if (!transition(db, row, [...EDITABLE_STATUSES, "generazione"], set, opts.now ?? new Date())) throw new UserError(STALE_DRAFT);
+  if (!transition(db, row, [...EDITABLE_STATUSES, "generazione"], set, opts.now ?? new Date())) throw userError(mailErrors, "drafts.stale");
   await deleteDraftUploads(id);
 }
 
 /** Only a person with an account of the CRM may approve: never a system or assistant identity. */
 export function assertPerson(db: Db, user: MailUser): void {
   const row = db.select({ banned: userTable.banned }).from(userTable).where(eq(userTable.id, user.id)).get();
-  if (!row || row.banned) throw new UserError("Operazione non consentita");
+  if (!row || row.banned) throw userError(mailErrors, "drafts.notAllowed");
 }
 
 /** Mailboxes the content of a draft is taken from: where it is sent, plus the quoted/forwarded originals. */
@@ -409,15 +417,15 @@ export const attachmentsLimitBytes = (db: Db) => getSettings(db).mail.maxAttachm
 function assertSendable(db: Db, user: MailUser, row: DraftRow): void {
   for (const accountId of draftSourceAccountIds(db, row)) assertAccountAccess(db, user, accountId);
   const account = db.select({ enabled: mailAccount.enabled }).from(mailAccount).where(eq(mailAccount.id, row.accountId)).get();
-  if (!account?.enabled) throw new UserError("La casella è disattivata: riattivala per inviare");
+  if (!account?.enabled) throw userError(mailErrors, "drafts.accountDisabledSend");
   const recipients = [...row.to, ...row.cc, ...row.bcc];
-  if (recipients.length === 0) throw new UserError("Aggiungi almeno un destinatario");
-  if (recipients.length > MAIL_LIMITS.recipients) throw new UserError(`Al massimo ${MAIL_LIMITS.recipients} destinatari`);
+  if (recipients.length === 0) throw userError(mailErrors, "drafts.noRecipient");
+  if (recipients.length > MAIL_LIMITS.recipients) throw userError(mailErrors, "drafts.tooManyRecipients", { max: MAIL_LIMITS.recipients });
   const wrong = recipients.find((a) => !isEmailAddress(a.address));
-  if (wrong) throw new UserError(`Indirizzo non valido: ${wrong.address}`);
-  if (!row.body.trim()) throw new UserError("Scrivi il testo del messaggio");
+  if (wrong) throw userError(mailErrors, "drafts.invalidAddress", { address: wrong.address });
+  if (!row.body.trim()) throw userError(mailErrors, "drafts.noBody");
   if (row.attachments.reduce((n, a) => n + a.size, 0) > attachmentsLimitBytes(db)) {
-    throw new UserError(`Gli allegati superano il limite di ${getSettings(db).mail.maxAttachmentsMb} MB`);
+    throw userError(mailErrors, "drafts.attachmentsTooBig", { mb: getSettings(db).mail.maxAttachmentsMb });
   }
 }
 
@@ -435,21 +443,21 @@ export function approveDraft(
   const now = opts.now ?? new Date();
   const row = findDraft(db, user, id);
   assertPerson(db, user);
-  if (row.status === "programmata") throw new UserError("L'invio è già programmato");
+  if (row.status === "programmata") throw userError(mailErrors, "drafts.alreadyScheduled");
   assertEditable(row);
-  if (row.version !== version) throw new UserError(STALE_DRAFT);
+  if (row.version !== version) throw userError(mailErrors, "drafts.stale");
   assertSendable(db, user, row);
 
   let sendAt = new Date(now.getTime() + getSettings(db).mail.undoSeconds * 1000);
   if (opts.sendAt) {
     const at = opts.sendAt.getTime();
     // one minute of slack: the time was chosen in a browser, before the request
-    if (!Number.isFinite(at) || at < now.getTime() - 60_000) throw new UserError("Scegli un orario futuro");
-    if (at > now.getTime() + MAX_SCHEDULE_MS) throw new UserError("Scegli un orario entro un anno");
+    if (!Number.isFinite(at) || at < now.getTime() - 60_000) throw userError(mailErrors, "drafts.pickFutureTime");
+    if (at > now.getTime() + MAX_SCHEDULE_MS) throw userError(mailErrors, "drafts.pickWithinYear");
     sendAt = opts.sendAt;
   }
   const set = { status: "programmata" as const, approvedById: user.id, approvedAt: now, sendAt, error: null };
-  if (!transition(db, row, EDITABLE_STATUSES, set, now)) throw new UserError(STALE_DRAFT);
+  if (!transition(db, row, EDITABLE_STATUSES, set, now)) throw userError(mailErrors, "drafts.stale");
   return view(db, user, id);
 }
 
@@ -463,10 +471,9 @@ export function cancelSend(db: Db, user: MailUser, id: string, opts: { now?: Dat
   const row = findDraft(db, user, id);
   const set = { status: "bozza" as const, approvedById: null, approvedAt: null, sendAt: null, sentMessageId: null };
   if (row.status !== "programmata" || !transition(db, row, ["programmata"], set, now)) {
-    throw new UserError(
-      ["in_invio", "inviata", "programmata"].includes(row.status)
-        ? "Troppo tardi: l'invio è già partito"
-        : "Non c'è un invio programmato da annullare",
+    throw userError(
+      mailErrors,
+      ["in_invio", "inviata", "programmata"].includes(row.status) ? "drafts.tooLate" : "drafts.nothingToCancel",
     );
   }
   return view(db, user, id);
@@ -477,11 +484,11 @@ export function retrySend(db: Db, user: MailUser, id: string, opts: { now?: Date
   const now = opts.now ?? new Date();
   const row = findDraft(db, user, id);
   assertPerson(db, user);
-  if (row.status !== "errore") throw new UserError("Non c'è un invio da riprovare");
-  if (!row.approvedById) throw new UserError("Rileggi la bozza e approvala di nuovo");
+  if (row.status !== "errore") throw userError(mailErrors, "drafts.nothingToRetry");
+  if (!row.approvedById) throw userError(mailErrors, "drafts.reapprove");
   assertSendable(db, user, row);
   const set = { status: "programmata" as const, sendAt: now, error: null };
-  if (!transition(db, row, ["errore"], set, now, isNotNull(mailDraft.approvedById))) throw new UserError(STALE_DRAFT);
+  if (!transition(db, row, ["errore"], set, now, isNotNull(mailDraft.approvedById))) throw userError(mailErrors, "drafts.stale");
   writeMeta(db, id, { retriedById: user.id, retriedAt: now.getTime() });
   return view(db, user, id);
 }

@@ -6,13 +6,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listQueueAction, loadDraftAction } from "@/app/(app)/posta/compose-actions";
 import { deskCommand, mergeQueue, nextAfterRemoval, step } from "@/components/mail/compose/desk-logic";
 import { APPROVE_AFTER_MS, DraftEditor, type DraftEditorHandle } from "@/components/mail/compose/draft-editor";
-import { OFFLINE, pendingFlush, type DraftSession, type SessionEvent } from "@/components/mail/compose/session";
+import { pendingFlush, type DraftSession, type SessionEvent } from "@/components/mail/compose/session";
 import type { ComposeContext, DraftView } from "@/components/mail/compose/types";
 import { createDraftSession } from "@/components/mail/compose/use-draft-session";
 import { Stamp } from "@/components/mail/primitives";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useLocale, useT } from "@/i18n/client";
+import mailCompose from "@/i18n/messages/mail-compose";
+import mailDesk from "@/i18n/messages/mail-desk";
+import { tFor } from "@/i18n/translate";
 import { cn } from "@/lib/utils";
 import { OriginalCard } from "./original-card";
 import { PendingSend } from "./pending-send";
@@ -40,15 +44,18 @@ export function ApprovalDesk({
   first: DraftView | null;
   now: number;
 }) {
+  const t = useT(mailDesk);
+  const locale = useLocale();
   const [events] = useState(() => new EventTarget());
   const makeSession = useCallback(
     (draft: DraftView, serverNow: number) =>
       createDraftSession({
         draft,
         now: serverNow,
+        locale,
         onEvent: (event) => events.dispatchEvent(new CustomEvent(SESSION_EVENT, { detail: { event, id: draft.id } })),
       }),
-    [events],
+    [events, locale],
   );
 
   const [queue, setQueue] = useState(drafts);
@@ -140,7 +147,7 @@ export function ApprovalDesk({
       await pendingFlush(wantedId);
       const reply = await loadDraftAction(wantedId).catch(() => null);
       if (stale) return;
-      if (!reply?.ok) return setLoadError(reply?.error ?? OFFLINE);
+      if (!reply?.ok) return setLoadError(reply?.error ?? tFor(mailCompose, locale)("errors.offline"));
       setLoadError(null);
       setSessions((m) => new Map(m).set(wantedId, makeSession(reply.draft, reply.now)));
     })();
@@ -149,7 +156,7 @@ export function ApprovalDesk({
     };
     // `sessions` is read once per draft: adding one must not run this again
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantedId, wantedVersion, attempt, makeSession]);
+  }, [wantedId, wantedVersion, attempt, makeSession, locale]);
 
   useEffect(() => {
     const refresh = async () => {
@@ -230,14 +237,14 @@ export function ApprovalDesk({
             className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:min-h-6"
           >
             <ArrowLeft aria-hidden className="size-4" />
-            Posta
+            {t("mail")}
           </Link>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <h1 className="text-xl font-semibold">
-              {total === 0 ? "Da approvare" : total === 1 ? "1 bozza da approvare" : `${total} bozze da approvare`}
+              {total === 0 ? t("desk.titleEmpty") : t.plural("desk.title", total)}
             </h1>
             {accounts.length > 1 && (
-              <div role="group" aria-label="Filtra per casella" className="flex flex-wrap gap-1.5">
+              <div role="group" aria-label={t("desk.filterAria")} className="flex flex-wrap gap-1.5">
                 {[null, ...accounts].map((a) => (
                   <button
                     key={a?.id ?? "tutte"}
@@ -252,7 +259,7 @@ export function ApprovalDesk({
                         {a.name}
                       </>
                     ) : (
-                      "Tutte"
+                      t("desk.all")
                     )}
                   </button>
                 ))}
@@ -266,36 +273,36 @@ export function ApprovalDesk({
                 variant="outline"
                 size="icon"
                 className="size-11 md:size-8"
-                aria-label="Bozza precedente"
+                aria-label={t("desk.previous")}
                 disabled={position <= 1}
                 onClick={() => setCurrentId(step(ids, current.id, -1))}
               >
                 <ChevronLeft aria-hidden />
               </Button>
               <span aria-live="polite" className="tabular-nums">
-                {position} di {visible.length}
+                {t("desk.position", { position, total: visible.length })}
               </span>
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
                 className="size-11 md:size-8"
-                aria-label="Bozza successiva"
+                aria-label={t("desk.next")}
                 disabled={position >= visible.length}
                 onClick={() => setCurrentId(step(ids, current.id, 1))}
               >
                 <ChevronRight aria-hidden />
               </Button>
               <span className="hidden lg:inline">
-                <kbd>j</kbd> / <kbd>k</kbd> per scorrere · <kbd>e</kbd> modifica · <kbd>r</kbd> riscrivi · <kbd>Canc</kbd> scarta ·{" "}
-                <kbd>Ctrl ↵</kbd> approva e invia
+                <kbd>j</kbd> / <kbd>k</kbd> {t("desk.hintScroll")} · <kbd>e</kbd> {t("desk.hintEdit")} · <kbd>r</kbd> {t("desk.hintRewrite")} ·{" "}
+                <kbd>{t("desk.keyDelete")}</kbd> {t("desk.hintDiscard")} · <kbd>Ctrl ↵</kbd> {t("desk.hintApprove")}
               </span>
             </div>
           )}
         </header>
 
         {pending.length > 0 && (
-          <ul aria-label="Approvate, in uscita" className="grid gap-2">
+          <ul aria-label={t("desk.pendingAria")} className="grid gap-2">
             {pending.map((id) => {
               const sending = sessions.get(id);
               return sending ? (
@@ -311,8 +318,8 @@ export function ApprovalDesk({
               <EmptyMedia variant="icon">
                 <MailCheck aria-hidden />
               </EmptyMedia>
-              <EmptyTitle>Nessuna bozza da approvare.</EmptyTitle>
-              <EmptyDescription>L&apos;assistente prepara le risposte alle email importanti appena arrivano.</EmptyDescription>
+              <EmptyTitle>{t("desk.emptyTitle")}</EmptyTitle>
+              <EmptyDescription>{t("desk.emptyDescription")}</EmptyDescription>
             </EmptyHeader>
           </Empty>
         ) : (
@@ -321,7 +328,9 @@ export function ApprovalDesk({
               <details key={current.id} className="rounded-xl border bg-card lg:hidden">
                 <summary className="flex min-h-11 cursor-pointer items-center rounded-xl px-4 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   <span className="truncate">
-                    Email ricevuta{current.original ? ` da ${current.original.fromName || current.original.fromAddress}` : ""}
+                    {current.original
+                      ? t("desk.receivedFrom", { name: current.original.fromName || current.original.fromAddress })
+                      : t("desk.received")}
                   </span>
                 </summary>
                 <div className="border-t p-4">
@@ -337,7 +346,7 @@ export function ApprovalDesk({
                 <DraftEditor key={current.id} ref={editor} session={session} context={context} fallbackHref="/posta" />
               ) : loadError ? (
                 <div role="alert" className="flex flex-wrap items-center gap-3 rounded-[14px] border bg-card p-4 text-sm">
-                  <span className="min-w-0 flex-1">Non riesco a caricare la bozza. {loadError}</span>
+                  <span className="min-w-0 flex-1">{t("desk.loadFailed", { error: loadError })}</span>
                   <Button
                     type="button"
                     variant="outline"
@@ -347,12 +356,12 @@ export function ApprovalDesk({
                       setAttempt((n) => n + 1);
                     }}
                   >
-                    Riprova
+                    {t("desk.retry")}
                   </Button>
                 </div>
               ) : (
                 <div aria-busy="true" className="grid gap-3 rounded-[14px] border bg-card p-4">
-                  <span className="sr-only">Carico la bozza…</span>
+                  <span className="sr-only">{t("desk.loadingDraft")}</span>
                   <Skeleton className="h-4 w-44" />
                   <Skeleton className="h-8 w-full" />
                   <Skeleton className="h-48 w-full" />

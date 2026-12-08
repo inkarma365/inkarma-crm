@@ -1,7 +1,10 @@
 /**
- * Zod schemas of what the «Posta» screens send (Italian messages), shared by the forms and the server.
+ * Zod schemas of what the «Posta» screens send (Italian messages, translatable with
+ * `localizeZodIssue`), shared by the forms and the server.
  */
 import { z } from "@/lib/zod-it";
+import msg from "../../i18n/messages/mailsrv-validation.ts";
+import { vmsg } from "../../i18n/zod.ts";
 import { isHealthHost } from "../settings-validation";
 import { isEmailAddress } from "./addresses";
 import {
@@ -42,18 +45,18 @@ export const MAIL_LIMITS = {
 } as const;
 
 const utf8Length = (s: string) => new TextEncoder().encode(s).length;
-const max = (n: number) => z.string({ error: "Testo non valido" }).max(n, `Massimo ${n} caratteri`);
-const required = (n: number, message: string) => z.string({ error: message }).trim().min(1, message).max(n, `Massimo ${n} caratteri`);
-const flag = z.boolean({ error: "Valore non valido" });
-const idField = z.string({ error: "Identificativo non valido" }).min(1, "Identificativo non valido").max(64, "Identificativo non valido");
+const max = (n: number) => z.string({ error: vmsg(msg, "invalidText") }).max(n, vmsg(msg, "maxChars", { max: n }));
+const required = (n: number, message: string) => z.string({ error: message }).trim().min(1, message).max(n, vmsg(msg, "maxChars", { max: n }));
+const flag = z.boolean({ error: vmsg(msg, "invalidValue") });
+const idField = z.string({ error: vmsg(msg, "invalidId") }).min(1, vmsg(msg, "invalidId")).max(64, vmsg(msg, "invalidId"));
 
 // ── Models ───────────────────────────────────────────────────────────────────────────────────
 
 export const modelSlugSchema = z
-  .string({ error: "Scegli un modello" })
+  .string({ error: vmsg(msg, "model.pick") })
   .trim()
-  .max(200, "Nome del modello troppo lungo")
-  .regex(MODEL_SLUG, "Modello non valido: scrivi «produttore/modello» (es. google/gemini-3.5-flash-lite)");
+  .max(200, vmsg(msg, "model.tooLong"))
+  .regex(MODEL_SLUG, vmsg(msg, "model.invalid"));
 
 /** null or "" = the default model of the AI settings. */
 const optionalModel = z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? null : v), modelSlugSchema.nullable());
@@ -61,33 +64,33 @@ const optionalModel = z.preprocess((v) => (typeof v === "string" && v.trim() ===
 // ── Mailboxes ────────────────────────────────────────────────────────────────────────────────
 
 const mailHost = z
-  .string({ error: "Inserisci il nome del server" })
+  .string({ error: vmsg(msg, "server.required") })
   .trim()
   .toLowerCase()
-  .refine(isHealthHost, "Server non valido: scrivi solo il nome (es. imap.example.com), senza http, porta o percorso");
+  .refine(isHealthHost, vmsg(msg, "server.invalid"));
 const mailPort = z
-  .number({ error: "Inserisci la porta" })
-  .int("La porta è un numero intero")
-  .min(1, "La porta va da 1 a 65535")
-  .max(65535, "La porta va da 1 a 65535");
-const security = z.enum(MAIL_SECURITIES, { error: "Scegli il tipo di sicurezza" });
-const password = z.string({ error: "Inserisci la password" }).max(500, "Password troppo lunga");
+  .number({ error: vmsg(msg, "port.required") })
+  .int(vmsg(msg, "port.integer"))
+  .min(1, vmsg(msg, "port.range"))
+  .max(65535, vmsg(msg, "port.range"));
+const security = z.enum(MAIL_SECURITIES, { error: vmsg(msg, "security.pick") });
+const password = z.string({ error: vmsg(msg, "password.required") }).max(500, vmsg(msg, "password.tooLong"));
 const monogram = z
-  .string({ error: "Inserisci il monogramma" })
+  .string({ error: vmsg(msg, "monogram.required") })
   .trim()
-  .refine((v) => [...v].length >= 1 && [...v].length <= 2, "Il monogramma ha uno o due caratteri");
+  .refine((v) => [...v].length >= 1 && [...v].length <= 2, vmsg(msg, "monogram.length"));
 const emailField = z
-  .string({ error: "Inserisci l'indirizzo email" })
+  .string({ error: vmsg(msg, "email.required") })
   .trim()
   .toLowerCase()
-  .refine(isEmailAddress, "Indirizzo email non valido");
+  .refine(isEmailAddress, vmsg(msg, "email.invalid"));
 
 const accountFields = {
-  name: required(MAIL_LIMITS.accountName, "Inserisci il nome della casella"),
+  name: required(MAIL_LIMITS.accountName, vmsg(msg, "account.name")),
   email: emailField,
   displayName: max(MAIL_LIMITS.displayName).trim(),
   purpose: max(MAIL_LIMITS.purpose).trim(),
-  color: z.enum(MAILBOX_COLOR_KEYS, { error: "Scegli un colore" }),
+  color: z.enum(MAILBOX_COLOR_KEYS, { error: vmsg(msg, "account.color") }),
   monogram,
   imapHost: mailHost,
   imapPort: mailPort,
@@ -95,27 +98,27 @@ const accountFields = {
   smtpHost: mailHost,
   smtpPort: mailPort,
   smtpSecurity: security,
-  username: required(254, "Inserisci il nome utente"),
+  username: required(254, vmsg(msg, "account.username")),
   signature: max(MAIL_LIMITS.signature),
   syncDays: z
-    .number({ error: "Inserisci i giorni da sincronizzare" })
-    .int("Inserisci un numero intero di giorni")
-    .min(MAIL_LIMITS.syncDaysMin, `Almeno ${MAIL_LIMITS.syncDaysMin} giorni`)
-    .max(MAIL_LIMITS.syncDaysMax, `Al massimo ${MAIL_LIMITS.syncDaysMax} giorni`),
+    .number({ error: vmsg(msg, "account.syncDaysRequired") })
+    .int(vmsg(msg, "account.syncDaysInteger"))
+    .min(MAIL_LIMITS.syncDaysMin, vmsg(msg, "account.syncDaysMin", { min: MAIL_LIMITS.syncDaysMin }))
+    .max(MAIL_LIMITS.syncDaysMax, vmsg(msg, "account.syncDaysMax", { max: MAIL_LIMITS.syncDaysMax })),
   enabled: flag,
   aiEnabled: flag,
   draftModel: optionalModel,
   triageModel: optionalModel,
-  autoDraft: z.enum(AUTO_DRAFT_MODES, { error: "Scegli quando preparare le bozze" }),
-  spamAction: z.enum(SPAM_ACTIONS, { error: "Scegli cosa fare con lo spam" }),
+  autoDraft: z.enum(AUTO_DRAFT_MODES, { error: vmsg(msg, "account.autoDraft") }),
+  spamAction: z.enum(SPAM_ACTIONS, { error: vmsg(msg, "account.spamAction") }),
   tone: max(MAIL_LIMITS.tone).trim(),
-  language: z.string({ error: "Scegli la lingua" }).regex(/^[a-z]{2}$/, "Lingua non valida (es. it)"),
-  notifyLevel: z.enum(NOTIFY_LEVELS, { error: "Scegli le notifiche" }),
+  language: z.string({ error: vmsg(msg, "account.language") }).regex(/^[a-z]{2}$/, vmsg(msg, "account.languageInvalid")),
+  notifyLevel: z.enum(NOTIFY_LEVELS, { error: vmsg(msg, "account.notify") }),
 };
 
 export const accountCreateSchema = z.strictObject({
   ...accountFields,
-  password: password.min(1, "Inserisci la password"),
+  password: password.min(1, vmsg(msg, "password.required")),
   displayName: accountFields.displayName.default(""),
   purpose: accountFields.purpose.default(""),
   /** Omitted = `defaultMonogram(name)`. */
@@ -153,27 +156,27 @@ export const ruleConditionsSchema = z
     toContains: optionalText,
     subjectContains: optionalText,
     listId: optionalText,
-    category: z.enum(CATEGORIES, { error: "Categoria non valida" }).optional(),
+    category: z.enum(CATEGORIES, { error: vmsg(msg, "rule.category") }).optional(),
   })
-  .refine((c) => Object.values(c).some(Boolean), "Aggiungi almeno una condizione");
+  .refine((c) => Object.values(c).some(Boolean), vmsg(msg, "rule.condition"));
 
 export const ruleActionsSchema = z
   .strictObject({
-    moveTo: idField.refine((v) => v !== "altro", "Scegli la cartella di destinazione").optional(),
+    moveTo: idField.refine((v) => v !== "altro", vmsg(msg, "rule.folder")).optional(),
     markRead: flag.optional(),
-    setCategory: z.enum(CATEGORIES, { error: "Categoria non valida" }).optional(),
-    setPriority: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)], { error: "Importanza non valida" }).optional(),
+    setCategory: z.enum(CATEGORIES, { error: vmsg(msg, "rule.category") }).optional(),
+    setPriority: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)], { error: vmsg(msg, "rule.priority") }).optional(),
     skipAi: flag.optional(),
     noAutoDraft: flag.optional(),
     notify: flag.optional(),
   })
-  .refine((a) => Object.values(a).some((v) => v !== undefined), "Scegli almeno un'azione");
+  .refine((a) => Object.values(a).some((v) => v !== undefined), vmsg(msg, "rule.action"));
 
 export const ruleSchema = z
   .strictObject({
     /** null = every mailbox. */
     accountId: idField.nullable().default(null),
-    name: required(MAIL_LIMITS.ruleName, "Dai un nome alla regola"),
+    name: required(MAIL_LIMITS.ruleName, vmsg(msg, "rule.name")),
     enabled: flag.default(true),
     conditions: ruleConditionsSchema,
     actions: ruleActionsSchema,
@@ -181,19 +184,19 @@ export const ruleSchema = z
   })
   .refine(
     (r) => r.accountId !== null || !r.actions.moveTo || (SPECIAL_USES as readonly string[]).includes(r.actions.moveTo),
-    { message: "Per spostare in una cartella precisa scegli la casella", path: ["actions", "moveTo"] },
+    { message: vmsg(msg, "rule.folderNeedsAccount"), path: ["actions", "moveTo"] },
   );
 export type RuleInput = z.input<typeof ruleSchema>;
 
 // ── Knowledge base and skills ────────────────────────────────────────────────────────────────
 
 export const kbDocSchema = z.strictObject({
-  title: required(MAIL_LIMITS.kbTitle, "Dai un titolo al documento"),
+  title: required(MAIL_LIMITS.kbTitle, vmsg(msg, "kb.title")),
   content: z
-    .string({ error: "Scrivi il contenuto" })
-    .max(MAIL_LIMITS.kbContent, "Documento troppo lungo (massimo 200.000 caratteri)")
-    .refine((v) => v.trim() !== "", "Scrivi il contenuto"),
-  scope: z.enum(KB_SCOPES, { error: "Scegli dove vale il documento" }).default("globale"),
+    .string({ error: vmsg(msg, "kb.content") })
+    .max(MAIL_LIMITS.kbContent, vmsg(msg, "kb.tooLong"))
+    .refine((v) => v.trim() !== "", vmsg(msg, "kb.content")),
+  scope: z.enum(KB_SCOPES, { error: vmsg(msg, "kb.scope") }).default("globale"),
   /** Mailboxes of a `caselle` document. */
   accountIds: z.array(idField).default([]),
   enabled: flag.default(true),
@@ -204,33 +207,33 @@ const SKILL_FILE_PATH = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[^\\\u0000-\u001F]+\.
 
 export const skillFileSchema = z.strictObject({
   path: z
-    .string({ error: "Nome del file non valido" })
-    .max(200, "Nome del file troppo lungo")
-    .regex(SKILL_FILE_PATH, "File non ammesso: solo .md, .txt, .json, .csv, .yaml, senza «..»"),
-  content: z.string({ error: "File non leggibile" }),
+    .string({ error: vmsg(msg, "skill.fileName") })
+    .max(200, vmsg(msg, "skill.fileNameTooLong"))
+    .regex(SKILL_FILE_PATH, vmsg(msg, "skill.fileType")),
+  content: z.string({ error: vmsg(msg, "skill.fileUnreadable") }),
 });
 
 export const skillNameSchema = z
-  .string({ error: "Inserisci il nome della skill" })
+  .string({ error: vmsg(msg, "skill.name") })
   .trim()
-  .max(MAIL_LIMITS.skillName, `Massimo ${MAIL_LIMITS.skillName} caratteri`)
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Nome non valido: solo lettere minuscole, numeri e trattini (es. preventivi-siti)");
+  .max(MAIL_LIMITS.skillName, vmsg(msg, "maxChars", { max: MAIL_LIMITS.skillName }))
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, vmsg(msg, "skill.nameInvalid"));
 
 export const skillSchema = z.strictObject({
   name: skillNameSchema,
   title: max(120).trim().default(""),
-  description: required(MAIL_LIMITS.skillDescription, "Scrivi quando usare la skill"),
+  description: required(MAIL_LIMITS.skillDescription, vmsg(msg, "skill.description")),
   body: z
-    .string({ error: "Scrivi le istruzioni" })
-    .max(MAIL_LIMITS.skillBody, "Istruzioni troppo lunghe")
-    .refine((v) => v.trim() !== "", "Scrivi le istruzioni"),
+    .string({ error: vmsg(msg, "skill.body") })
+    .max(MAIL_LIMITS.skillBody, vmsg(msg, "skill.bodyTooLong"))
+    .refine((v) => v.trim() !== "", vmsg(msg, "skill.body")),
   files: z
     .array(skillFileSchema)
-    .max(MAIL_LIMITS.skillFiles, `Al massimo ${MAIL_LIMITS.skillFiles} file`)
-    .refine((files) => new Set(files.map((f) => f.path)).size === files.length, "File duplicati")
+    .max(MAIL_LIMITS.skillFiles, vmsg(msg, "skill.tooManyFiles", { max: MAIL_LIMITS.skillFiles }))
+    .refine((files) => new Set(files.map((f) => f.path)).size === files.length, vmsg(msg, "skill.duplicateFiles"))
     .refine(
       (files) => files.reduce((n, f) => n + utf8Length(f.content), 0) <= MAIL_LIMITS.skillFilesBytes,
-      "I file della skill superano 512 KB in totale",
+      vmsg(msg, "skill.filesTooBig"),
     )
     .default([]),
   enabled: flag.default(true),
@@ -246,15 +249,15 @@ export const addressSchema = z.strictObject({
   address: emailField,
 });
 
-const recipients = z.array(addressSchema).max(MAIL_LIMITS.recipients, `Al massimo ${MAIL_LIMITS.recipients} destinatari`);
+const recipients = z.array(addressSchema).max(MAIL_LIMITS.recipients, vmsg(msg, "draft.tooManyRecipients", { max: MAIL_LIMITS.recipients }));
 const subjectField = z
-  .string({ error: "Oggetto non valido" })
-  .max(MAIL_LIMITS.subject, "Oggetto troppo lungo")
+  .string({ error: vmsg(msg, "draft.subject") })
+  .max(MAIL_LIMITS.subject, vmsg(msg, "draft.subjectTooLong"))
   .transform((v) => v.replace(/[\r\n\t]+/g, " ").trim());
 const bodyField = z
-  .string({ error: "Testo non valido" })
-  .refine((v) => utf8Length(v) <= MAIL_LIMITS.bodyBytes, "Messaggio troppo lungo (massimo 100 KB)");
-const kind = z.enum(DRAFT_KINDS, { error: "Tipo di messaggio non valido" });
+  .string({ error: vmsg(msg, "invalidText") })
+  .refine((v) => utf8Length(v) <= MAIL_LIMITS.bodyBytes, vmsg(msg, "draft.bodyTooLong"));
+const kind = z.enum(DRAFT_KINDS, { error: vmsg(msg, "draft.kind") });
 
 export const draftCreateSchema = z.strictObject({
   accountId: idField,
@@ -270,7 +273,7 @@ export type DraftCreateInput = z.input<typeof draftCreateSchema>;
 
 /** `version` is the one the editor loaded (optimistic concurrency); `accountId` changes «Da». */
 export const draftUpdateSchema = z.strictObject({
-  version: z.number({ error: "Versione non valida" }).int().min(0),
+  version: z.number({ error: vmsg(msg, "draft.version") }).int().min(0),
   accountId: idField.optional(),
   to: recipients.optional(),
   cc: recipients.optional(),
@@ -289,13 +292,13 @@ export const draftGenerateSchema = z
     accountId: idField.optional(),
     kind,
     instructions: max(MAIL_LIMITS.instructions).trim().default(""),
-    tone: z.enum(DRAFT_TONES, { error: "Tono non valido" }).default("casella"),
+    tone: z.enum(DRAFT_TONES, { error: vmsg(msg, "draft.tone") }).default("casella"),
     model: modelSlugSchema.optional(),
     /** Skills for this draft only; omitted = the mailbox's skills. */
     skillIds: z.array(idField).max(50).optional(),
     /** Rewrite the current text of `draftId` following `instructions` (quick revisions). */
     revise: flag.default(false),
   })
-  .refine((r) => r.messageId || r.draftId || (r.kind === "nuova" && r.accountId), "Scegli l'email a cui rispondere")
-  .refine((r) => !r.revise || r.draftId, "Non c'è una bozza da riscrivere");
+  .refine((r) => r.messageId || r.draftId || (r.kind === "nuova" && r.accountId), vmsg(msg, "draft.pickMessage"))
+  .refine((r) => !r.revise || r.draftId, vmsg(msg, "draft.nothingToRevise"));
 export type DraftGenerateInput = z.input<typeof draftGenerateSchema>;

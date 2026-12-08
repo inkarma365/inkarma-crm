@@ -1,0 +1,116 @@
+import { defineMessages } from "../define.ts";
+
+/** Customer documents: list, upload and edit dialogs, and their server actions. */
+const it = {
+  list: {
+    filterGroup: "Filtra per tipo",
+    accepted: "Preventivi accettati: {total} ({count}, IVA esclusa)",
+    openAria: "Apri {title}",
+    downloadAria: "Scarica {title}",
+    moreActionsAria: "Altre azioni per {title}",
+  },
+  delete: {
+    title: "Eliminare il documento?",
+    description: "«{title}» verrà eliminato insieme al file. L’operazione non si può annullare.",
+    done: "Documento eliminato",
+  },
+  upload: {
+    button: "Carica documento",
+    title: "Carica documento",
+    description: "PDF, immagini, Word, Excel, PowerPoint, ODT, ODS, TXT o CSV, fino a 15 MB.",
+    drop: "Trascina qui il file oppure sceglilo",
+    chooseFile: "Scegli file",
+    changeFile: "Cambia file",
+    photo: "Scatta foto",
+    fileAria: "File da caricare",
+    progressAria: "Avanzamento del caricamento",
+    progress: "Caricamento {progress}%",
+    submit: "Carica",
+    done: "Documento caricato",
+    chooseMissing: "Scegli il file da caricare",
+    interrupted: "Connessione interrotta. Riprova.",
+    failed: "Caricamento non riuscito. Riprova.",
+    unsupported: "Formato non supportato: usa PDF, immagini (JPG, PNG, WebP), Word, Excel, PowerPoint, ODT, ODS, TXT o CSV",
+  },
+  edit: {
+    title: "Modifica documento",
+    done: "Documento aggiornato",
+  },
+  fields: {
+    category: "Tipo di documento",
+    date: "Data del documento",
+    title: "Titolo",
+    amount: "Importo (IVA esclusa, €)",
+    amountPlaceholder: "es. 1.250,00",
+    status: "Stato",
+    notes: "Note",
+  },
+  tooLarge: "File troppo grande: massimo 15 MB",
+  titleMissing: "Scrivi un titolo",
+  errors: {
+    invalidRequest: "Richiesta non valida",
+    invalidAmount: "Importo non valido",
+  },
+  api: {
+    unauthorized: "Non autenticato",
+    uploadIncomplete: "Caricamento non riuscito: il file non è arrivato per intero. Riprova.",
+    notFound: "File non trovato",
+  },
+} as const;
+
+export default defineMessages("customers-documents", it, {
+  list: {
+    filterGroup: "Filtriraj po vrsti",
+    accepted: "Ponude prihvaćene: {total} ({count}, bez PDV-a)",
+    openAria: "Otvori {title}",
+    downloadAria: "Preuzmi {title}",
+    moreActionsAria: "Ostale radnje za {title}",
+  },
+  delete: {
+    title: "Izbrisati dokument?",
+    description: "„{title}“ bit će izbrisan zajedno s datotekom. Radnja se ne može poništiti.",
+    done: "Dokument je izbrisan",
+  },
+  upload: {
+    button: "Prenesi dokument",
+    title: "Prenesi dokument",
+    description: "PDF, slike, Word, Excel, PowerPoint, ODT, ODS, TXT ili CSV, do 15 MB.",
+    drop: "Povuci datoteku ovdje ili je odaberi",
+    chooseFile: "Odaberi datoteku",
+    changeFile: "Promijeni datoteku",
+    photo: "Snimi fotografiju",
+    fileAria: "Datoteka za prijenos",
+    progressAria: "Napredak prijenosa",
+    progress: "Prijenos {progress}%",
+    submit: "Prenesi",
+    done: "Dokument je prenesen",
+    chooseMissing: "Odaberi datoteku za prijenos",
+    interrupted: "Veza je prekinuta. Pokušaj ponovno.",
+    failed: "Prijenos nije uspio. Pokušaj ponovno.",
+    unsupported: "Format nije podržan: koristi PDF, slike (JPG, PNG, WebP), Word, Excel, PowerPoint, ODT, ODS, TXT ili CSV",
+  },
+  edit: {
+    title: "Uredi dokument",
+    done: "Dokument je ažuriran",
+  },
+  fields: {
+    category: "Vrsta dokumenta",
+    date: "Datum dokumenta",
+    title: "Naslov",
+    amount: "Iznos (bez PDV-a, €)",
+    amountPlaceholder: "npr. 1.250,00",
+    status: "Status",
+    notes: "Bilješke",
+  },
+  tooLarge: "Datoteka je prevelika: najviše 15 MB",
+  titleMissing: "Upiši naslov",
+  errors: {
+    invalidRequest: "Neispravan zahtjev",
+    invalidAmount: "Neispravan iznos",
+  },
+  api: {
+    unauthorized: "Nisi prijavljen",
+    uploadIncomplete: "Prijenos nije uspio: datoteka nije stigla u cijelosti. Pokušaj ponovno.",
+    notFound: "Datoteka nije pronađena",
+  },
+});

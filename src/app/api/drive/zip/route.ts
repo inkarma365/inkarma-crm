@@ -1,8 +1,9 @@
 import { Readable } from "node:stream";
 import { zipFileName } from "@/domain/drive-zip-name";
+import filesApi from "@/i18n/messages/files-api";
 import { getSessionUser } from "@/lib/session";
 import { UserError } from "@/server/errors";
-import { contentDisposition, DOWNLOAD_HEADERS, failure, json } from "@/server/files/http";
+import { contentDisposition, DOWNLOAD_HEADERS, failure, json, requestT } from "@/server/files/http";
 import { baseName, DriveNotFoundError, normalizeDrivePath, parseStorageIdParam } from "@/server/files/paths";
 import { getDriver } from "@/server/files/storage";
 import { zipStream } from "@/server/files/zip";
@@ -12,13 +13,14 @@ const MAX_PATHS = 5000;
 
 /** Validates the request and streams the ZIP (shared by GET and POST). */
 async function zipResponse(storageParam: string | null, raw: string[]): Promise<Response> {
+  const t = await requestT(filesApi);
   const driver = getDriver(parseStorageIdParam(storageParam));
-  if (raw.length === 0) throw new UserError("Nessun elemento selezionato");
-  if (raw.length > MAX_PATHS) throw new UserError("Troppi elementi selezionati");
+  if (raw.length === 0) throw new UserError(t("nothingSelected"));
+  if (raw.length > MAX_PATHS) throw new UserError(t("tooMany"));
   const paths = [...new Set(raw.map(normalizeDrivePath))];
   // the root is allowed: a zip of everything
   for (const p of paths) {
-    if (p !== "" && !(await driver.stat(p))) throw new DriveNotFoundError(`«${baseName(p)}» non esiste più`);
+    if (p !== "" && !(await driver.stat(p))) throw new DriveNotFoundError(t("missing", { name: baseName(p) }));
   }
   const name = zipFileName(driver.id, paths);
   return new Response(Readable.toWeb(zipStream(driver, paths)) as ReadableStream<Uint8Array>, {
@@ -31,7 +33,8 @@ async function zipResponse(storageParam: string | null, raw: string[]): Promise<
  * while it is sent (no temporary file, no length: the browser shows no percentage). Session required.
  */
 export async function GET(req: Request) {
-  if (!(await getSessionUser())) return json(401, { error: "Non autenticato" });
+  const t = await requestT(filesApi);
+  if (!(await getSessionUser())) return json(401, { error: t("auth") });
   try {
     const q = new URL(req.url).searchParams;
     return await zipResponse(q.get("storage"), q.getAll("path"));
@@ -64,13 +67,14 @@ function sameOrigin(req: Request): boolean {
  * same-origin required (a cross-site form must not be able to start a download).
  */
 export async function POST(req: Request) {
-  if (!(await getSessionUser())) return json(401, { error: "Non autenticato" });
-  if (!sameOrigin(req)) return json(403, { error: "Richiesta non consentita da questo sito" });
+  const t = await requestT(filesApi);
+  if (!(await getSessionUser())) return json(401, { error: t("auth") });
+  if (!sameOrigin(req)) return json(403, { error: t("sameSite") });
   try {
     const type = req.headers.get("content-type") ?? "";
-    if (!/^(application\/x-www-form-urlencoded|multipart\/form-data)\b/i.test(type)) throw new UserError("Richiesta non valida");
+    if (!/^(application\/x-www-form-urlencoded|multipart\/form-data)\b/i.test(type)) throw new UserError(t("badRequest"));
     const form = await req.formData().catch(() => {
-      throw new UserError("Richiesta non valida");
+      throw new UserError(t("badRequest"));
     });
     const storage = form.get("storage");
     const raw = form.getAll("path").filter((v): v is string => typeof v === "string");

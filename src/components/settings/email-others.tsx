@@ -1,19 +1,22 @@
+"use client";
+
 import { Card, CardContent } from "@/components/ui/card";
+import { useT } from "@/i18n/client";
+import shared from "@/i18n/messages/settings-shared";
 import { EmailPreviewDialog } from "./email-preview-dialog";
 
 export type OtherEmailKind = { key: string; label: string; description: string; audience: "cliente" | "team" };
 
 /** «Altre email»: the emails whose text is fixed (sheet, sign link, shared files, team notice): preview and test only. */
 export function OtherEmails({ kinds }: { kinds: OtherEmailKind[] }) {
+  const t = useT(shared);
   return (
     <section aria-labelledby="other-emails-title" className="space-y-3">
       <div>
         <h2 id="other-emails-title" className="text-base font-semibold">
-          Altre email
+          {t("otherEmails.title")}
         </h2>
-        <p className="text-sm text-muted-foreground">
-          Il testo di queste email non si modifica: puoi vedere come appaiono e inviarne una prova a te.
-        </p>
+        <p className="text-sm text-muted-foreground">{t("otherEmails.description")}</p>
       </div>
       <Card>
         <CardContent>
@@ -24,7 +27,7 @@ export function OtherEmails({ kinds }: { kinds: OtherEmailKind[] }) {
                   <p className="font-medium">
                     {k.label}
                     <span className="ml-2 text-xs font-normal text-muted-foreground">
-                      {k.audience === "team" ? "al team" : "al cliente"}
+                      {k.audience === "team" ? t("otherEmails.team") : t("otherEmails.customer")}
                     </span>
                   </p>
                   <p className="text-sm text-muted-foreground">{k.description}</p>
