@@ -279,6 +279,22 @@ describe("attachments", () => {
     expect(state().conflict).toBe(false);
   });
 
+  it("does not approve while an attachment uploads, nor right after one failed", async () => {
+    const { session, api, server, state } = setup();
+    const uploading = session.upload([file("a.txt")]);
+    expect(await session.approve()).toBe(false);
+    expect(state().error).toMatch(/allegati siano caricati/);
+    await uploading;
+
+    api.upload.mockImplementationOnce(async () => ({ ok: false, error: "File troppo grande" }));
+    await session.upload([file("grande.pdf")]);
+    expect(await session.approve()).toBe(false);
+    expect(state().error).toMatch(/non è stato caricato/);
+    expect(server.calls.filter((c) => c.startsWith("approve"))).toEqual([]);
+    // the person looked: the second press approves
+    expect(await session.approve()).toBe(true);
+  });
+
   it("notices that somebody else changed the draft meanwhile", async () => {
     const { session, server, state } = setup();
     server.set({ version: 3 });

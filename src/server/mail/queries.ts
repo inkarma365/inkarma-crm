@@ -3,7 +3,7 @@
  * suggestions. Everything is filtered by the mailboxes the user may see. Dates are epoch
  * milliseconds, so server components and JSON routes give the same shapes.
  */
-import { and, count, desc, eq, gt, inArray, isNull, lt, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, lt, lte, ne, not, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { customer, mailAccount, mailDraft, mailFolder, mailMessage } from "@/db/schema";
 import {
@@ -50,6 +50,15 @@ const laterInThread = (extra: SQL) => sql`exists (
   where n.accountId = ${mailMessage.accountId} and n.threadId = ${mailMessage.threadId}
     and n.receivedAt > ${mailMessage.receivedAt} and ${extra})`;
 
+/**
+ * A composer opened and left without typing anything (purged after a day): neither listed in
+ * «Bozze e programmate» nor counted. The page filters with `isEmptyNewDraft`, the same test.
+ */
+const emptyNewDraft = () =>
+  sql`(${mailDraft.kind} = 'nuova' and ${mailDraft.status} = 'bozza' and trim(${mailDraft.subject}) = ''
+    and trim(${mailDraft.body}) = '' and ${mailDraft.to} = '[]' and ${mailDraft.cc} = '[]' and ${mailDraft.bcc} = '[]'
+    and ${mailDraft.attachments} = '[]')`;
+
 /** The conditions of a view over `mail_message` joined with its folder. */
 function viewConditions(db: Db, view: MailView, now: Date): SQL[] {
   switch (view) {
@@ -83,7 +92,9 @@ function viewConditions(db: Db, view: MailView, now: Date): SQL[] {
         eq(mailFolder.specialUse, "sent"),
         notSnoozed(now),
         lt(mailMessage.receivedAt, waited),
-        sql`not ${laterInThread(sql`nf.specialUse not in ('drafts', 'trash', 'junk')`)}`,
+        // an out-of-office, a delivery report or a mailing is not the answer being waited for
+        sql`not ${laterInThread(sql`nf.specialUse not in ('drafts', 'trash', 'junk') and n.isAutomated = 0 and n.isBulk = 0
+          and lower(n.fromAddress) not like 'mailer-daemon@%' and lower(n.fromAddress) not like 'postmaster@%'`)}`,
       ];
     }
     case "stella":
@@ -532,7 +543,7 @@ export function getCounts(db: Db, user: MailUser, now: Date = new Date()): MailC
     db
       .select({ n: count() })
       .from(mailDraft)
-      .where(and(inArray(mailDraft.accountId, ids), inArray(mailDraft.status, [...OWN_DRAFTS])))
+      .where(and(inArray(mailDraft.accountId, ids), inArray(mailDraft.status, [...OWN_DRAFTS]), not(emptyNewDraft())))
       .get()?.n ?? 0;
   const urgentUnread = threads([...viewConditions(db, "arrivo", now), unread, eq(mailMessage.priority, 3)]);
   const importantUnread = threads([...viewConditions(db, "arrivo", now), unread, eq(mailMessage.priority, 2)]);

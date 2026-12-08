@@ -147,6 +147,15 @@ describe("mailboxes", () => {
     expect(getAccountCredentials(db, a.id, opts).password).toBe("nuova");
   });
 
+  it("a new server needs the password again: the saved one is not sent to another host", () => {
+    const db = db0();
+    const a = createAccount(db, admin, input(), opts);
+    for (const patch of [{ imapHost: "imap.altro.example" }, { smtpHost: "smtp.altro.example", password: "" }]) {
+      expect(() => updateAccount(db, admin, a.id, patch, opts)).toThrow("inserisci di nuovo la password");
+    }
+    expect(updateAccount(db, admin, a.id, { imapHost: "imap.altro.example", password: "nuova" }, opts).imapHost).toBe("imap.altro.example");
+  });
+
   it("access: keeps the notification choice, refuses unknown users, notifies the right people", () => {
     const db = db0();
     const a = createAccount(db, admin, input(), opts);

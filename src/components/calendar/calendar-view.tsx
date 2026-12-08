@@ -31,7 +31,7 @@ const NAV_LABEL: Record<CalView, [string, string]> = {
   agenda: ["Giorni precedenti", "Giorni successivi"],
 };
 
-type Chip = { href: string; label: string; active: boolean; dot?: string; /** Toggle in a multi-select group: state is spoken, not announced as the current page. */ multi?: boolean };
+type Chip = { /** Needed when two chips can share an href. */ key?: string; href: string; label: string; active: boolean; dot?: string; /** Toggle in a multi-select group: state is in the link name, not announced as the current page. */ multi?: boolean };
 
 /** One group of link chips (inside the shared horizontal scroller on phones). */
 function ChipGroup({ label, chips }: { label: string; chips: Chip[] }) {
@@ -39,11 +39,12 @@ function ChipGroup({ label, chips }: { label: string; chips: Chip[] }) {
     <nav aria-label={label}>
       <ul className="flex gap-1.5">
         {chips.map((c) => (
-          <li key={c.href}>
+          <li key={c.key ?? c.href}>
             <Link
               href={c.href}
               scroll={false}
               aria-current={c.active && !c.multi ? "page" : undefined}
+              aria-label={c.multi ? `${c.label}${c.active ? ", filtro attivo — rimuovi" : " — aggiungi filtro"}` : undefined}
               className={cn(
                 "inline-flex h-11 items-center gap-1.5 rounded-full border px-3 text-sm whitespace-nowrap transition-colors md:h-8",
                 c.active ? "border-foreground bg-foreground text-background" : "hover:bg-muted",
@@ -51,7 +52,6 @@ function ChipGroup({ label, chips }: { label: string; chips: Chip[] }) {
             >
               {c.dot && <span className={cn("size-2 rounded-full", c.dot)} aria-hidden />}
               {c.label}
-              {c.multi && <span className="sr-only">{c.active ? ", filtro attivo — rimuovi" : " — aggiungi filtro"}</span>}
             </Link>
           </li>
         ))}
@@ -98,7 +98,7 @@ export function CalendarView({
   users,
   meId,
   categories,
-}: State & { today: string; events: CalendarEvent[]; users: CalendarUser[]; meId: string; /** Active categories: the filter chips. */ categories: CategoryRef[] }) {
+}: State & { today: string; events: CalendarEvent[]; users: CalendarUser[]; meId: string; /** The filter chips: active categories, plus the archived ones that are selected. */ categories: CategoryRef[] }) {
   const router = useRouter();
   const hydrated = useHydrated();
   const isMobile = useIsMobile();
@@ -245,9 +245,10 @@ export function CalendarView({
           <ChipGroup
             label="Categorie"
             chips={[
-              { href: href({ categoryIds: [] }), label: "Tutte", active: categoryIds.length === 0 },
+              { key: "tutte", href: href({ categoryIds: [] }), label: "Tutte", active: categoryIds.length === 0 },
               ...categories.map((c) => ({
                 // a second click on an active category removes it from the filter
+                key: `categoria:${c.id}`,
                 href: href({ categoryIds: categoryIds.includes(c.id) ? categoryIds.filter((x) => x !== c.id) : [...categoryIds, c.id] }),
                 label: c.label,
                 dot: categoryColorClass(c.color).dot,

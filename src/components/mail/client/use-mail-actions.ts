@@ -154,6 +154,8 @@ export function useMailActions(
       } catch {
         rollback();
         toast.error(OFFLINE);
+        // the rollback puts back a snapshot: another action that succeeded meanwhile comes back from the server
+        refresh();
         return;
       }
 

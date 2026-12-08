@@ -67,7 +67,8 @@ CREATE TABLE `__new_job` (
 	CONSTRAINT `fk_job_linkedJobId_job_id_fk` FOREIGN KEY (`linkedJobId`) REFERENCES `job`(`id`)
 );
 --> statement-breakpoint
-INSERT INTO `__new_job`(`id`, `code`, `workspace`, `customerId`, `status`, `urgency`, `title`, `category`, `description`, `deadline`, `domainId`, `linkedJobId`, `publicToken`, `signToken`, `signTokenExpiresAt`, `signature`, `quoteAmountCents`, `quoteDescription`, `quoteVersion`, `quoteSentAt`, `quoteResponse`, `createdById`, `createdAt`, `updatedAt`, `statusChangedAt`) SELECT `id`, `code`, `workspace`, `customerId`, `status`, `urgency`, `title`, `category`, `description`, `deadline`, `domainId`, `linkedJobId`, `publicToken`, `signToken`, `signTokenExpiresAt`, `signature`, `quoteAmountCents`, `quoteDescription`, `quoteVersion`, `quoteSentAt`, `quoteResponse`, `createdById`, `createdAt`, `updatedAt`, `statusChangedAt` FROM `job`;--> statement-breakpoint
+-- rowid is copied too: runMigrations tells old foreign key violations from new ones by table + rowid + parent.
+INSERT INTO `__new_job`(rowid, `id`, `code`, `workspace`, `customerId`, `status`, `urgency`, `title`, `category`, `description`, `deadline`, `domainId`, `linkedJobId`, `publicToken`, `signToken`, `signTokenExpiresAt`, `signature`, `quoteAmountCents`, `quoteDescription`, `quoteVersion`, `quoteSentAt`, `quoteResponse`, `createdById`, `createdAt`, `updatedAt`, `statusChangedAt`) SELECT rowid, `id`, `code`, `workspace`, `customerId`, `status`, `urgency`, `title`, `category`, `description`, `deadline`, `domainId`, `linkedJobId`, `publicToken`, `signToken`, `signTokenExpiresAt`, `signature`, `quoteAmountCents`, `quoteDescription`, `quoteVersion`, `quoteSentAt`, `quoteResponse`, `createdById`, `createdAt`, `updatedAt`, `statusChangedAt` FROM `job`;--> statement-breakpoint
 DROP TABLE `job`;--> statement-breakpoint
 ALTER TABLE `__new_job` RENAME TO `job`;--> statement-breakpoint
 PRAGMA foreign_keys=ON;--> statement-breakpoint

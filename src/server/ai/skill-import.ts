@@ -175,11 +175,22 @@ function fromZip(zip: Uint8Array): SkillImportPreview {
     : [];
 
   const names = new Set(wanted.map((f) => f.path));
+  const TOO_BIG = "I file di testo superano 512 KB in totale";
   let unpacked: Record<string, Uint8Array>;
   try {
-    unpacked = unzipSync(zip, { filter: (f) => names.has(f.name) });
-  } catch {
-    throw new UserError(DAMAGED);
+    // fflate reads the sizes on its own (zip64 fields included) and allocates what it reads: the
+    // limit is checked again on its numbers, before anything is unpacked
+    let total = 0;
+    unpacked = unzipSync(zip, {
+      filter: (f) => {
+        if (!names.has(f.name)) return false;
+        total += f.originalSize;
+        if (f.originalSize > SKILL_TEXT_MAX_BYTES || total > SKILL_TEXT_MAX_BYTES) throw new UserError(TOO_BIG);
+        return true;
+      },
+    });
+  } catch (e) {
+    throw e instanceof UserError ? e : new UserError(DAMAGED);
   }
   let skillMd: string | null = null;
   const extra: SkillFile[] = [];

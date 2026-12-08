@@ -125,6 +125,14 @@ describe("listMessages", () => {
     expect(w.subjects({ view: "spam" })).toEqual(["Hai vinto", "Fattura di novembre"]);
     // follow-up: ours, older than the follow-up days, nothing after it
     expect(w.subjects({ view: "attesa" })).toEqual(["Proposta logo"]);
+    // an out-of-office in the same thread is not the answer: a person's reply is
+    const logo = w.get("Proposta logo");
+    const invoice = w.get("Fattura di novembre");
+    set(w, invoice.id, { threadId: logo.threadId, receivedAt: new Date(NOW.getTime() - 60_000), isAutomated: true });
+    expect(w.subjects({ view: "attesa" })).toEqual(["Proposta logo"]);
+    set(w, invoice.id, { isAutomated: false });
+    expect(w.subjects({ view: "attesa" })).toEqual([]);
+    set(w, invoice.id, { threadId: invoice.threadId, receivedAt: invoice.receivedAt });
 
     await snooze(w.db, admin, [reply.id], new Date(NOW.getTime() + 3_600_000), w.deps);
     expect(w.subjects({ view: "rimandate" })).toEqual(["Re: Preventivo sito"]);
@@ -196,6 +204,11 @@ describe("getThread and getCounts", () => {
     draft(w, w.main.id, reply.threadId, "da_approvare");
     draft(w, w.main.id, null, "programmata");
     draft(w, w.main.id, null, "inviata");
+    // a composer opened and closed without typing: not listed in «Bozze», so not counted either
+    w.db
+      .insert(mailDraft)
+      .values({ id: "d-vuota", accountId: w.main.id, threadId: null, kind: "nuova", status: "bozza", createdAt: NOW, updatedAt: NOW } as typeof mailDraft.$inferInsert)
+      .run();
     const counts = getCounts(w.db, admin, w.clock.now);
     expect(counts.views).toMatchObject({ arrivo: 4, approvare: 1, bozze: 1, importanti: 1, attesa: 1, stella: 1, newsletter: 1, spam: 1 });
     expect(counts).toMatchObject({ urgentUnread: 1, importantUnread: 0, badge: 2 });
@@ -308,5 +321,9 @@ describe("recipients, customers and subscriptions", () => {
       { accountId: w.main.id, key: "news.lista.example", count30: 1, count90: 1, readRate: 0, methods: { mailto: { to: "stop@lista.example" } } },
     ]);
     expect(subscriptionStats(w.db, operator, { now: NOW })).toEqual([]);
+    // moved to spam: not a subscription to suggest (unsubscribing would be refused there anyway)
+    const junk = w.db.select().from(mailFolder).where(eq(mailFolder.specialUse, "junk")).all().find((f) => f.accountId === w.main.id)!;
+    set(w, w.get("Newsletter di dicembre").id, { folderId: junk.id });
+    expect(subscriptionStats(w.db, admin, { now: NOW })).toEqual([]);
   });
 });

@@ -86,7 +86,8 @@ function Panel({ messageId, accountId, threadId, draftId }: DraftPanelProps) {
     const onCompose = (e: Event) => {
       const request = (e as CustomEvent<ComposeRequest>).detail;
       const id = session?.getSnapshot().draft?.id;
-      if (id && (request.draftId === id || request.replyToMessageId === messageId)) void session!.save();
+      // registered as a pending flush: the window waits for it before reading the draft
+      if (id && (request.draftId === id || request.replyToMessageId === messageId)) void session!.flush();
     };
     window.addEventListener(COMPOSE_EVENT, onCompose, true);
     return () => window.removeEventListener(COMPOSE_EVENT, onCompose, true);

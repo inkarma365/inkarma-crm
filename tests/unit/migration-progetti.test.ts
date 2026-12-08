@@ -176,10 +176,36 @@ describe("migration progetti_unificati", () => {
     expect(getSettings(db).conditions.text).toBe(CONDITIONS_DEFAULT);
   });
 
-  it("a null workspace job (nullable once migrated) is not part of the backfill input; every migrated job ends with a category", () => {
+  it("jobs with a null workspace still get a category: their service's one, else by code prefix", () => {
+    const db = legacyDb();
+    // the legacy column is NOT NULL: relax it to reproduce the anomaly
+    db.$client.exec("ALTER TABLE job ADD ws text; UPDATE job SET ws = workspace; ALTER TABLE job DROP COLUMN workspace; ALTER TABLE job RENAME COLUMN ws TO workspace");
+    run(db, "UPDATE job SET workspace = NULL WHERE id IN ('jA', 'jC', 'jD', 'jF')");
+    run(db, "UPDATE job SET code = 'MKT-2026-0009' WHERE id = 'jA'"); // the service wins over the prefix
+    run(db, "UPDATE job SET code = 'XYZ-2026-0001' WHERE id = 'jF'"); // unknown prefix
+    runMigrations(db);
+    expect(all(db, "SELECT jobId, categoryId FROM job_category WHERE jobId IN ('jA', 'jC', 'jD', 'jF') ORDER BY jobId")).toEqual([
+      { jobId: "jA", categoryId: "siti_web" },
+      { jobId: "jC", categoryId: "marketing" },
+      { jobId: "jD", categoryId: "siti_web" },
+      { jobId: "jF", categoryId: "siti_web" },
+    ]);
+    expect(all(db, "SELECT id FROM job WHERE id NOT IN (SELECT jobId FROM job_category)")).toEqual([]);
+  });
+
+  it("no enabled rule is left matching any category", () => {
     const db = legacyDb();
     runMigrations(db);
-    expect(all(db, "SELECT id FROM job WHERE id NOT IN (SELECT jobId FROM job_category)")).toEqual([]);
+    expect(all(db, "SELECT id FROM assignment_rule WHERE enabled = 1 AND categoryId IS NULL")).toEqual([]);
+  });
+
+  it("an old violation in the rebuilt job table does not stop the migrations, even with rowid gaps", () => {
+    const db = legacyDb();
+    db.$client.exec("PRAGMA foreign_keys=OFF");
+    run(db, "DELETE FROM job WHERE id = 'jC'"); // a gap before the broken row
+    run(db, "UPDATE job SET customerId = 'sparito' WHERE id = 'jE'");
+    db.$client.exec("PRAGMA foreign_keys=ON");
+    expect(() => runMigrations(db)).not.toThrow();
   });
 
   it("fails when the migrations introduce a foreign key violation, tolerates old ones, and restores foreign_keys", () => {
@@ -191,6 +217,10 @@ describe("migration progetti_unificati", () => {
     writeFileSync(path.join(bad, "29991231000000_bad", "migration.sql"), "INSERT INTO note (id, jobId, authorId, body, createdAt) VALUES ('nx', 'nope', 'nobody', 'x', 1);");
     expect(() => runMigrations(db, bad)).toThrow(/riferimenti non validi/);
     expect(all<{ foreign_keys: number }>(db, "PRAGMA foreign_keys")[0].foreign_keys).toBe(1);
+    // a database that had foreign_keys off keeps it off
+    db.$client.exec("PRAGMA foreign_keys=OFF");
+    runMigrations(db, bad);
+    expect(all<{ foreign_keys: number }>(db, "PRAGMA foreign_keys")[0].foreign_keys).toBe(0);
     // the dangling row is now part of the baseline: a later run adds nothing new and passes
     expect(() => runMigrations(db, bad)).not.toThrow();
   });

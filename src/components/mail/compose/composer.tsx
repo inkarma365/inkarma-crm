@@ -54,7 +54,8 @@ export function Composer({
       pending.current = {
         attempt,
         reply: (async () => {
-          if (request.draftId) await pendingFlush(request.draftId);
+          // a reply opened by its email may be the draft a reading pane is saving right now
+          await pendingFlush(request.draftId);
           return openDraftAction(request);
         })(),
       };

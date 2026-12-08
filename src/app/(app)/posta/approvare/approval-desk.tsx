@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listQueueAction, loadDraftAction } from "@/app/(app)/posta/compose-actions";
 import { deskCommand, mergeQueue, nextAfterRemoval, step } from "@/components/mail/compose/desk-logic";
-import { DraftEditor, type DraftEditorHandle } from "@/components/mail/compose/draft-editor";
+import { APPROVE_AFTER_MS, DraftEditor, type DraftEditorHandle } from "@/components/mail/compose/draft-editor";
 import { OFFLINE, pendingFlush, type DraftSession, type SessionEvent } from "@/components/mail/compose/session";
 import type { ComposeContext, DraftView } from "@/components/mail/compose/types";
 import { createDraftSession } from "@/components/mail/compose/use-draft-session";

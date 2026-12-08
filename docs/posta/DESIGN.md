@@ -465,7 +465,7 @@ type DraftOut = { subject: string | null; body: string; notes: string[] };
 
 Pagina con elenco ordinato e un editor semplice «Quando… allora…». Le regole si applicano a ogni
 messaggio nuovo della INBOX prima dello smistamento AI, in ordine; più regole possono applicarsi
-(le azioni di spostamento: vince la prima). «Applica ora alle email esistenti» con anteprima del numero.
+(le azioni di spostamento: vince la prima). «Applica ora alle email in Arrivo» con anteprima del numero.
 Si creano anche da «Blocca» e dai suggerimenti dello smistamento.
 
 ## Tempo reale e notifiche

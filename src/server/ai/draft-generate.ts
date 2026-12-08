@@ -108,11 +108,13 @@ export function draftRequestFor(db: Db, spec: DraftSpec, now: Date): { request: 
   const own = ownAddresses(db);
   const kb = kbForAccount(db, spec.account.id);
   const { target } = spec;
-  // for a message we wrote, the customer is who we wrote to
+  // The customer is whoever the reply goes to: who we wrote to for our own message, else the
+  // «Reply-To» before the «From» (as the draft's recipients). A forged «From» of a customer with the
+  // attacker's «Reply-To» thus never pulls that customer's projects into a letter to the attacker.
   const other = target
     ? own.has(normalizeEmail(target.fromAddress))
       ? target.to[0]?.address
-      : target.fromAddress
+      : (target.replyTo[0]?.address ?? target.fromAddress)
     : spec.recipients[0]?.address;
   const request = buildDraftRequest({
     model: spec.model,
