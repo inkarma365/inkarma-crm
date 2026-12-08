@@ -63,6 +63,16 @@ Specifica in [docs/api/DESIGN.md](docs/api/DESIGN.md), piano in [docs/api/PLAN.m
   `customer.contactChangedByServiceAt`. `updateCustomer` e le scritture dei servizi accettano un controllo eseguito nella stessa
   transazione della scrittura. Paginazione a cursore in `src/server/api/pagination.ts`, helper di test della denylist in
   `tests/helpers/api-denylist.ts`.
+- **Progetti, attività, calendario** (Task 6, `src/server/api/ops/{jobs,tasks,events}.ts`, DTO in `src/server/api/dto/{jobs,tasks,events}.ts`, letture in `src/server/api/job-read.ts`):
+  `GET/POST /jobs`, `GET/PATCH /jobs/{id}` (ETag sui campi del progetto, categorie e servizi: una nota dell'agente non lo invalida), `POST /jobs/{id}/notes`,
+  `POST /jobs/{id}/status` (`If-Match`; mai email al cliente né link; `chiuso` e `annullato` richiedono anche `jobs:close`; `proposta_inviata`
+  e la risposta al preventivo restano del flusso preventivo), `PUT/DELETE /jobs/{id}/assignees/{userId}` (solo persone attive),
+  `POST /jobs/{id}/attachments` (multipart, foto fino a 8 MB, quota `upload_bytes` prima della scrittura), `GET/POST /tasks`,
+  `PATCH /tasks/{id}`, `complete`, `reopen` (un'attività non accessibile all'account è 404), `GET/POST /events`, `PATCH /events/{id}`
+  (intervallo massimo 92 giorni, orari `Europe/Rome`, sincronizzazione Google Calendar come per una persona). `manualStatusError` ora è
+  applicata nel servizio (`changeStatusManually` in `quote.ts`, dentro la transazione del cambio di stato), usata dall'action e dall'API.
+  `editJob`, `updateTask` e `updateEvent` accettano un controllo `check` eseguito nella transazione della scrittura (If-Match).
+  Il token pubblico del progetto non compare in nessuna risposta né nei record di idempotenza.
 
 ### Assistenza: ticket di supporto collegati alla casella di supporto (`/tickets`, `/assistenza`)
 
