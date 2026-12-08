@@ -8,6 +8,7 @@ import {
   LifeBuoy,
   Mail,
   Settings,
+  ShieldCheck,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -20,15 +21,16 @@ export type NavItem = {
   icon: LucideIcon;
   adminOnly?: boolean;
   /** A live counter shown on the item. */
-  badge?: "mail" | "tickets";
+  badge?: "mail" | "tickets" | "approvals";
   /** Hidden unless the viewer has this feature (decided on the server, see `ShellFeatures`). */
-  requires?: "tickets";
+  requires?: "tickets" | "approvals";
 };
 
 /** Main destinations: shown in the sidebar and in the mobile bottom bar. */
 export const MAIN_NAV: NavItem[] = [
   { href: "/", label: "Oggi", shortLabel: "Oggi", icon: LayoutDashboard },
   { href: "/posta", label: "Posta", shortLabel: "Posta", icon: Mail, badge: "mail" },
+  { href: "/approvazioni", label: "Approvazioni", shortLabel: "Approvaz.", icon: ShieldCheck, badge: "approvals", requires: "approvals" },
   { href: "/assistenza", label: "Assistenza", shortLabel: "Assistenza", icon: LifeBuoy, badge: "tickets", requires: "tickets" },
   { href: "/progetti", label: "Progetti", shortLabel: "Progetti", icon: FolderKanban },
   { href: "/calendario", label: "Calendario", shortLabel: "Calendario", icon: CalendarDays },
@@ -50,8 +52,8 @@ export function isActivePath(pathname: string, href: string): boolean {
 /** The only user data client shell components receive (keeps id/email out of the RSC payload). */
 export type ShellUser = { name: string; role: "admin" | "user" };
 
-/** What the viewer may use, computed on the server; `ticketBadge` is the first value of the Assistenza counter. */
-export type ShellFeatures = { tickets: boolean; ticketBadge: number };
+/** What the viewer may use, computed on the server; `ticketBadge` and `approvalsBadge` are the first values of their counters. */
+export type ShellFeatures = { tickets: boolean; ticketBadge: number; approvals: boolean; approvalsBadge: number };
 
 /** The items of `items` this viewer may see. */
 export const visibleNav = (items: NavItem[], features: ShellFeatures): NavItem[] => items.filter((i) => !i.requires || features[i.requires]);

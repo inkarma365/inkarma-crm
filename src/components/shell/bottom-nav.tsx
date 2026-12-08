@@ -5,11 +5,12 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { MailBadge } from "./mail-badge";
 import { MAIN_NAV, isActivePath, visibleNav, type NavItem, type ShellFeatures } from "./nav-items";
+import { ApprovalsBadge } from "./approvals-badge";
 import { TicketBadge } from "./ticket-badge";
 import { NavPending } from "./nav-pending";
 import { NewIntakeFab } from "./new-intake-button";
 
-function BarLink({ item, pathname, ticketBadge }: { item: NavItem; pathname: string; ticketBadge: number }) {
+function BarLink({ item, pathname, ticketBadge, approvalsBadge }: { item: NavItem; pathname: string; ticketBadge: number; approvalsBadge: number }) {
   const active = isActivePath(pathname, item.href);
   return (
     <Link
@@ -25,6 +26,7 @@ function BarLink({ item, pathname, ticketBadge }: { item: NavItem; pathname: str
         <item.icon className={cn("size-5", active && "text-brand")} />
         {item.badge === "mail" && <MailBadge className="absolute -top-1.5 left-3" />}
         {item.badge === "tickets" && <TicketBadge initial={ticketBadge} className="absolute -top-1.5 left-3" />}
+        {item.badge === "approvals" && <ApprovalsBadge initial={approvalsBadge} className="absolute -top-1.5 left-3" />}
       </span>
       {item.shortLabel}
     </Link>
@@ -34,7 +36,7 @@ function BarLink({ item, pathname, ticketBadge }: { item: NavItem; pathname: str
 /** Focused task screens with their own sticky action bar: no bottom bar there. */
 const HIDDEN_ON = /^\/progetti\/nuovo$/;
 
-/** Mobile bottom bar: Oggi, Posta, [Assistenza], [+], Progetti, Calendario (MAIN_NAV order, the button in the middle). */
+/** Mobile bottom bar: Oggi, Posta, [Approvazioni], [Assistenza], [+], Progetti, Calendario (MAIN_NAV order, the button in the middle). */
 export function BottomNav({ features }: { features: ShellFeatures }) {
   const pathname = usePathname();
   if (HIDDEN_ON.test(pathname)) return null;
@@ -46,11 +48,11 @@ export function BottomNav({ features }: { features: ShellFeatures }) {
       className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
     >
       {items.slice(0, half).map((item) => (
-        <BarLink key={item.href} item={item} pathname={pathname} ticketBadge={features.ticketBadge} />
+        <BarLink key={item.href} item={item} pathname={pathname} ticketBadge={features.ticketBadge} approvalsBadge={features.approvalsBadge} />
       ))}
       <NewIntakeFab />
       {items.slice(half).map((item) => (
-        <BarLink key={item.href} item={item} pathname={pathname} ticketBadge={features.ticketBadge} />
+        <BarLink key={item.href} item={item} pathname={pathname} ticketBadge={features.ticketBadge} approvalsBadge={features.approvalsBadge} />
       ))}
     </nav>
   );

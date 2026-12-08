@@ -12,6 +12,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { getDb } from "@/db/client";
 import { LATEST_NEWS, unseenNews } from "@/domain/news";
 import { getSettings } from "@/server/settings";
+import { pendingCountFor } from "@/server/api/approvals";
 import { requireUser } from "@/lib/session";
 import { lastSeenNews } from "@/server/news";
 import { placesEnabled } from "@/server/places";
@@ -27,7 +28,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     .map(({ label, url }) => ({ label, url }));
   // the Assistenza item exists only for those who may work on it; its counter starts from the server
   const tickets = canUseTickets(getDb(), user);
-  const features = { tickets, ticketBadge: tickets ? badgeCount(getDb(), user) : 0 };
+  // Approvazioni: admins always see it while the agent API is on; an assignee only while something waits for them
+  const approvalsWaiting = pendingCountFor(getDb(), user.id, new Date());
+  const approvals = approvalsWaiting > 0 || (user.role === "admin" && getSettings(getDb()).api.enabled);
+  const features = { tickets, ticketBadge: tickets ? badgeCount(getDb(), user) : 0, approvals, approvalsBadge: approvalsWaiting };
   const news = unseenNews(lastSeenNews(getDb(), user.id), user.role);
   const defaultOpen = (await cookies()).get("sidebar_state")?.value !== "false";
   return (

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/shell/page-header";
 import { AppBadgeSync } from "@/components/today/app-badge-sync";
+import { ApprovalsCard } from "@/components/today/approvals-card";
 import { MailCard } from "@/components/today/mail-card";
 import { TicketsCard } from "@/components/today/tickets-card";
 import { QuickAddTask } from "@/components/today/quick-add-task";
@@ -67,6 +68,7 @@ export default async function OggiPage() {
             </Link>
           ))}
       </nav>
+      <ApprovalsCard db={db} user={me} />
       <MailCard db={db} user={me} />
       <TicketsCard db={db} user={me} />
       <TodoList data={data} />

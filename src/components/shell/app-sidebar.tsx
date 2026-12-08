@@ -18,12 +18,13 @@ import {
 } from "@/components/ui/sidebar";
 import { MailBadge } from "./mail-badge";
 import { MAIN_NAV, SECONDARY_NAV, isActivePath, visibleNav, type NavItem, type ShellFeatures, type ShellLink, type ShellUser } from "./nav-items";
+import { ApprovalsBadge } from "./approvals-badge";
 import { TicketBadge } from "./ticket-badge";
 import { NavPending } from "./nav-pending";
 import { NewIntakeSidebarButton } from "./new-intake-button";
 import { ROLE_LABEL, UserAvatar, UserMenu } from "./user-menu";
 
-function NavLink({ item, pathname, ticketBadge }: { item: NavItem; pathname: string; ticketBadge: number }) {
+function NavLink({ item, pathname, ticketBadge, approvalsBadge }: { item: NavItem; pathname: string; ticketBadge: number; approvalsBadge: number }) {
   const active = isActivePath(pathname, item.href);
   return (
     <SidebarMenuItem>
@@ -41,6 +42,9 @@ function NavLink({ item, pathname, ticketBadge }: { item: NavItem; pathname: str
           )}
           {item.badge === "tickets" && (
             <TicketBadge initial={ticketBadge} className="ml-auto group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:top-0 group-data-[collapsible=icon]:right-0 group-data-[collapsible=icon]:ml-0 group-data-[collapsible=icon]:size-2.5 group-data-[collapsible=icon]:h-2.5 group-data-[collapsible=icon]:min-w-2.5 group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:[&>[aria-hidden]]:hidden" />
+          )}
+          {item.badge === "approvals" && (
+            <ApprovalsBadge initial={approvalsBadge} className="ml-auto group-data-[collapsible=icon]:absolute group-data-[collapsible=icon]:top-0 group-data-[collapsible=icon]:right-0 group-data-[collapsible=icon]:ml-0 group-data-[collapsible=icon]:size-2.5 group-data-[collapsible=icon]:h-2.5 group-data-[collapsible=icon]:min-w-2.5 group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:[&>[aria-hidden]]:hidden" />
           )}
           <NavPending className="inset-x-2 bottom-0.5" />
         </Link>
@@ -84,7 +88,7 @@ export function AppSidebar({ user, links, features }: { user: ShellUser; links: 
           <SidebarGroupContent>
             <SidebarMenu>
               {visibleNav(MAIN_NAV, features).map((item) => (
-                <NavLink key={item.href} item={item} pathname={pathname} ticketBadge={features.ticketBadge} />
+                <NavLink key={item.href} item={item} pathname={pathname} ticketBadge={features.ticketBadge} approvalsBadge={features.approvalsBadge} />
               ))}
             </SidebarMenu>
           </SidebarGroupContent>
@@ -94,7 +98,7 @@ export function AppSidebar({ user, links, features }: { user: ShellUser; links: 
           <SidebarGroupContent>
             <SidebarMenu>
               {secondary.map((item) => (
-                <NavLink key={item.href} item={item} pathname={pathname} ticketBadge={features.ticketBadge} />
+                <NavLink key={item.href} item={item} pathname={pathname} ticketBadge={features.ticketBadge} approvalsBadge={features.approvalsBadge} />
               ))}
             </SidebarMenu>
           </SidebarGroupContent>
