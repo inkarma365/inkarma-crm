@@ -1,0 +1,1 @@
+ALTER TABLE `file_share` ADD `proposedByActionId` text;

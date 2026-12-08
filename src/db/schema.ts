@@ -965,6 +965,8 @@ export const fileShare = sqliteTable(
     filesDeletedAt: ts("filesDeletedAt"),
     createdById: text("createdById").notNull(),
     createdAt: ts("createdAt").notNull(),
+    /** The `api_action` of an agent's proposal this share was created from (null: made by a person). */
+    proposedByActionId: text("proposedByActionId"),
   },
   (t) => [index("file_share_expiresAt_idx").on(t.expiresAt), index("file_share_customerId_idx").on(t.customerId)],
 );

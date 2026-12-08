@@ -56,6 +56,8 @@ export type CreateShareInput = {
   notifyOnDownload?: boolean;
   customerId?: string | null;
   recipients?: string[];
+  /** The approved `api_action` this share comes from (an agent's proposal); marks the share "proposta dall'agente". */
+  proposedByActionId?: string | null;
 };
 
 export const MAX_RECIPIENTS = 20;
@@ -331,6 +333,7 @@ export async function createShare(
         filesDeletedAt: null,
         createdById: byUserId,
         createdAt: now,
+        proposedByActionId: input.proposedByActionId ?? null,
       })
       .run();
     for (const r of rows) tx.insert(fileShareRecipient).values(r.row).run();
