@@ -1,6 +1,7 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { admin } from "better-auth/plugins";
+import { eq } from "drizzle-orm";
 // Explicit .ts extensions: this module is also loaded by scripts/create-user.ts
 // under `node --experimental-strip-types`, which has no alias/extension resolution.
 import type { Db } from "../db/client.ts";
@@ -25,6 +26,18 @@ export function createAuth(db: Db, extraPlugins: BetterAuthPlugin[] = []) {
         notifyPush: { type: "boolean", defaultValue: true, input: true },
         notifyEmail: { type: "boolean", defaultValue: true, input: true },
         icalToken: { type: "string", required: false, input: false },
+      },
+    },
+    // A service account (external API) never signs in: no session is ever created for it, whatever
+    // the way in (it has no password row either; this is the second lock).
+    databaseHooks: {
+      session: {
+        create: {
+          before: async (session) => {
+            const row = db.select({ isService: schema.user.isService }).from(schema.user).where(eq(schema.user.id, session.userId)).get();
+            if (row?.isService) return false;
+          },
+        },
       },
     },
     plugins: [admin({ defaultRole: "user" }), ...extraPlugins],

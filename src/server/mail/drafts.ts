@@ -391,8 +391,8 @@ export async function discardDraft(db: Db, user: MailUser, id: string, opts: { n
 
 /** Only a person with an account of the CRM may approve: never a system or assistant identity. */
 export function assertPerson(db: Db, user: MailUser): void {
-  const row = db.select({ banned: userTable.banned }).from(userTable).where(eq(userTable.id, user.id)).get();
-  if (!row || row.banned) throw new UserError("Operazione non consentita");
+  const row = db.select({ banned: userTable.banned, isService: userTable.isService }).from(userTable).where(eq(userTable.id, user.id)).get();
+  if (!row || row.banned || row.isService) throw new UserError("Operazione non consentita");
 }
 
 /** Mailboxes the content of a draft is taken from: where it is sent, plus the quoted/forwarded originals. */

@@ -61,7 +61,7 @@ export async function notify(db: Db, p: NotifyPayload, deps: NotifyDeps): Promis
     const users = db
       .select({ id: user.id, email: user.email, notifyPush: user.notifyPush, notifyEmail: user.notifyEmail })
       .from(user)
-      .where(and(inArray(user.id, ids), or(isNull(user.banned), eq(user.banned, false))))
+      .where(and(inArray(user.id, ids), or(isNull(user.banned), eq(user.banned, false)), eq(user.isService, false)))
       .all();
     const url = appPath(p.url);
     const message: PushMessage = {

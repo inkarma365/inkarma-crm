@@ -13,6 +13,20 @@ Regole:
 
 ## Non ancora pubblicato
 
+### API esterna per agenti AI
+
+Specifica in [docs/api/DESIGN.md](docs/api/DESIGN.md), piano in [docs/api/PLAN.md](docs/api/PLAN.md); resoconti dei sotto-agenti in
+`docs/api/reports/`.
+
+- **Schema e migrazione** `20261208143756_api_esterna`: colonna `user.is_service` (default false), colonna
+  `customer.contactChangedByServiceAt` (segnalino «email cambiata da un account di servizio», lo scrive l'API e lo legge la pagina
+  approvazioni) e tabelle `api_key`, `api_audit`, `api_audit_agg`, `api_idempotency`, `api_quota`, `api_action`.
+- **Impostazioni**: blocco `api: { enabled }`, spento di default (kill switch; `API_DISABLED=1` vincerà sempre).
+- **Account di servizio** (`src/server/api/service-accounts.ts`): nessun login (hook `databaseHooks.session.create.before` in
+  `auth-core.ts`, nessuna riga `account`), mai approvano (`assertPerson` rifiuta `isService`), esclusi da assegnatari, elenchi
+  utenti, `listTeam` (quindi niente reset password o disattivazione dalla pagina utenti) e da `notify`. Disattivarli annulla le
+  loro `api_action` in attesa.
+
 ### Assistenza: ticket di supporto collegati alla casella di supporto (`/tickets`, `/assistenza`)
 
 Specifica in [docs/assistenza/DESIGN.md](docs/assistenza/DESIGN.md); resoconti dei sotto-agenti in `docs/assistenza/reports/`.

@@ -129,6 +129,11 @@ export const customer = sqliteTable("customer", {
   privacyAcceptedAt: ts("privacyAcceptedAt"),
   notes: text("notes"),
   createdAt: ts("createdAt").notNull(),
+  /**
+   * When a service account (external API) last changed the customer's email: written by the API
+   * write path, read by the approvals page ("contact changed via API in the last 7 days"). Null = never.
+   */
+  contactChangedByServiceAt: ts("contactChangedByServiceAt"),
 });
 
 export const SIGNATURE_MODES = ["schermo", "link", "carta"] as const;
@@ -589,6 +594,8 @@ export const user = sqliteTable("user", {
   notifyPush: integer("notify_push", { mode: "boolean" }).notNull().default(true),
   notifyEmail: integer("notify_email", { mode: "boolean" }).notNull().default(true),
   icalToken: text("ical_token"),
+  /** Service account of the external API: never signs in, never approves, is never notified or proposed as assignee. */
+  isService: integer("is_service", { mode: "boolean" }).notNull().default(false),
 });
 
 export const session = sqliteTable(
@@ -1562,3 +1569,143 @@ export const ticketPowUsed = sqliteTable("ticket_pow_used", {
   id: text("id").primaryKey(),
   expiresAt: ts("expiresAt").notNull(),
 });
+
+// ---------------------------------------------------------------------------
+// External API for AI agents (docs/api/DESIGN.md). Columns that reference users are plain text
+// (no FK), as everywhere else: users are banned, never deleted.
+// ---------------------------------------------------------------------------
+
+export const API_QUOTA_BUCKETS = ["approvals", "drafts", "ai_tokens", "upload_bytes", "download_bytes", "costly"] as const;
+export type ApiQuotaBucket = (typeof API_QUOTA_BUCKETS)[number];
+/** Daily limits of a key, one per bucket (DESIGN §6). */
+export type ApiQuotas = Record<ApiQuotaBucket, number>;
+
+export const API_ACTION_KINDS = ["quote.send", "receipt.send", "status.notify", "share.create"] as const;
+export const API_ACTION_STATUSES = ["pending", "approved", "done", "failed", "rejected", "cancelled", "expired"] as const;
+export const API_IDEMPOTENCY_STATES = ["pending", "done", "unknown"] as const;
+export const API_AUDIT_AGG_KINDS = ["auth_fail", "rate_limited", "forbidden"] as const;
+
+/** An API key. The secret is never stored: `secretHash` = HMAC-SHA256(pepper[pepperVersion], secret), hex. */
+export const apiKey = sqliteTable(
+  "api_key",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    note: text("note").notNull().default(""),
+    /** Public part of the key (12 chars base32), looked up on every request. */
+    keyId: text("keyId").notNull().unique(),
+    secretHash: text("secretHash").notNull(),
+    pepperVersion: integer("pepperVersion").notNull().default(1),
+    /** The service account (user.isService) the key acts as. */
+    userId: text("userId").notNull(),
+    scopes: json<string[]>("scopes").notNull(),
+    /** Allowed CIDRs (IPv4/IPv6); null = any address. */
+    allowedCidrs: json<string[] | null>("allowedCidrs"),
+    quotas: json<ApiQuotas>("quotas").notNull(),
+    createdById: text("createdById").notNull(),
+    createdAt: ts("createdAt").notNull(),
+    expiresAt: ts("expiresAt").notNull(),
+    lastUsedAt: ts("lastUsedAt"),
+    lastUsedIp: text("lastUsedIp"),
+    revokedAt: ts("revokedAt"),
+    revokedById: text("revokedById"),
+    /** Set when the admins were told the key expires soon (once per key). */
+    expiryWarnedAt: ts("expiryWarnedAt"),
+  },
+  (t) => [index("api_key_userId_idx").on(t.userId)],
+);
+
+/** One row per authenticated request, after the rate limit. Never bodies, queries or authorization headers. */
+export const apiAudit = sqliteTable(
+  "api_audit",
+  {
+    id: text("id").primaryKey(),
+    apiKeyId: text("apiKeyId").notNull(),
+    userId: text("userId").notNull(),
+    requestId: text("requestId").notNull(),
+    method: text("method").notNull(),
+    operationId: text("operationId"),
+    resourceType: text("resourceType"),
+    resourceId: text("resourceId"),
+    status: integer("status").notNull(),
+    errorCode: text("errorCode"),
+    ip: text("ip"),
+    userAgent: text("userAgent"),
+    durationMs: integer("durationMs").notNull(),
+    at: ts("at").notNull(),
+  },
+  (t) => [index("api_audit_apiKeyId_at_idx").on(t.apiKeyId, t.at), index("api_audit_at_idx").on(t.at)],
+);
+
+/**
+ * Failures aggregated per minute (401 / 429 / 403), flushed from memory every minute.
+ * `subject` is `key:<apiKeyId>` or `ip:<address>`; `bucketMinute` is the start of the minute.
+ */
+export const apiAuditAgg = sqliteTable(
+  "api_audit_agg",
+  {
+    bucketMinute: ts("bucketMinute").notNull(),
+    kind: text("kind", { enum: API_AUDIT_AGG_KINDS }).notNull(),
+    subject: text("subject").notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.bucketMinute, t.kind, t.subject] })],
+);
+
+/** Reservation and stored outcome of a mutation, for `Idempotency-Key` (kept 7 days). */
+export const apiIdempotency = sqliteTable(
+  "api_idempotency",
+  {
+    apiKeyId: text("apiKeyId").notNull(),
+    key: text("key").notNull(),
+    method: text("method").notNull(),
+    /** Route template, not the concrete path. */
+    route: text("route").notNull(),
+    /** sha256(method, route template, canonical body). */
+    requestHash: text("requestHash").notNull(),
+    state: text("state", { enum: API_IDEMPOTENCY_STATES }).notNull().default("pending"),
+    status: integer("status"),
+    responseJson: text("responseJson"),
+    createdAt: ts("createdAt").notNull(),
+  },
+  (t) => [uniqueIndex("api_idempotency_key_uq").on(t.apiKeyId, t.key), index("api_idempotency_createdAt_idx").on(t.createdAt)],
+);
+
+/** Daily usage of a quota bucket per key. `day` is YYYY-MM-DD in Europe/Rome. */
+export const apiQuota = sqliteTable(
+  "api_quota",
+  {
+    apiKeyId: text("apiKeyId").notNull(),
+    day: text("day").notNull(),
+    bucket: text("bucket", { enum: API_QUOTA_BUCKETS }).notNull(),
+    count: integer("count").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.apiKeyId, t.day, t.bucket] })],
+);
+
+/** A request of an agent that needs a person's approval before anything reaches a third party. */
+export const apiAction = sqliteTable(
+  "api_action",
+  {
+    id: text("id").primaryKey(),
+    apiKeyId: text("apiKeyId").notNull(),
+    /** The service account that proposed it. */
+    userId: text("userId").notNull(),
+    kind: text("kind", { enum: API_ACTION_KINDS }).notNull(),
+    status: text("status", { enum: API_ACTION_STATUSES }).notNull().default("pending"),
+    targetType: text("targetType").notNull(),
+    targetId: text("targetId").notNull(),
+    payload: json<Record<string, unknown>>("payload").notNull(),
+    /** Recipients resolved when the request was proposed. */
+    recipients: json<string[]>("recipients").notNull(),
+    /** Outcome after approval: no tokens, no public URLs. */
+    result: json<Record<string, unknown> | null>("result"),
+    error: text("error"),
+    createdAt: ts("createdAt").notNull(),
+    decidedById: text("decidedById"),
+    decidedAt: ts("decidedAt"),
+    /** The customer's email was changed by a service account in the 7 days before the request. */
+    contactChangedWarning: bool("contactChangedWarning").notNull().default(false),
+  },
+  (t) => [index("api_action_status_createdAt_idx").on(t.status, t.createdAt), index("api_action_apiKeyId_idx").on(t.apiKeyId)],
+);
