@@ -132,6 +132,23 @@ describe("search.get", () => {
     expectNoDenylisted(r.body);
   });
 
+  it("without customers:read a customer term finds nothing: name, company, email and phone are not matched", async () => {
+    const { api } = fixture(["jobs:read", "domains:read", "services:read"]);
+    // (a full email also normalises to the domain "rossi.it": that is a domain-name match, not customer data)
+    for (const term of ["Mario", "Rossi Srl", "mario@rossi", "347 123 4567", "rossi"]) {
+      const r = await api.call("/search", { query: { q: term } });
+      expect(r.status, term).toBe(200);
+      // "rossi" is also in the project title and the domain: only those own fields match
+      if (term !== "rossi") expect(r.body, term).toEqual({ jobs: [], domains: [], services: [] });
+    }
+    const own = await api.call("/search", { query: { q: "rossi" } });
+    expect(own.body.jobs).toHaveLength(1); // title "Sito vetrina Rossi"
+    expect(own.body.services).toEqual([expect.objectContaining({ description: "Hosting Pro rossi.it" })]);
+    const withCustomers = api.addKey(["jobs:read", "customers:read"]);
+    const via = await api.call("/search", { query: { q: "mario@rossi" }, key: withCustomers.plaintext });
+    expect(via.body.jobs).toHaveLength(1); // the same term DOES find the project through its customer with customers:read
+  });
+
   it("services:read alone: services without the customer name", async () => {
     const { api, s, c } = fixture(["services:read"]);
     const r = await api.call("/search", { query: { q: "hosting" } });

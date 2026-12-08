@@ -73,3 +73,11 @@ Una chiave senza `customers:read` che scrive non rivede i campi di contatto nell
 
 Nuovi: `src/server/api/pagination.ts`, `src/server/api/dto/{common,customers,services,catalog,search}.ts`, `tests/helpers/api-denylist.ts`, `tests/unit/api-ops-{customers,services}.test.ts`, `tests/unit/api-customers-service.test.ts`.
 Modificati: `src/server/api/ops/{catalog,search,customers,services}.ts`, `src/server/api/{pipeline,errors}.ts`, `src/server/api/registry/types.ts` (solo commento), `src/server/{customers,services,search}.ts`, `tests/unit/api-pipeline.test.ts`, `CHANGELOG.md`.
+
+## Fix round 1: la ricerca e i rinnovi non svelano dati del cliente senza `customers:read`
+
+- `src/server/search.ts`: `searchAll(db, q, { directOnly })` e `searchServices(db, q, { directOnly })`. Con `directOnly` non si cerca nei dati del cliente (nome, ragione sociale, email, telefono): i progetti si trovano solo per codice e titolo, i servizi per descrizione e fornitore. Default invariato (la ricerca della UI non cambia). `search.get` passa `directOnly: !customers:read`.
+- `dto/services.ts` e `renewals.list`: `customerLabel` è opzionale e presente solo con `customers:read` (resta `customerId`). Controllati gli altri DTO del diff: `customerName` di ricerca era già condizionato, i sotto-oggetti del dettaglio cliente richiedono già `customers:read`, nessun altro DTO porta testo derivato dal cliente.
+- Nota: una email completa come termine viene normalizzata da `searchDomains` anche come nome di dominio (`rossi.it`): è una corrispondenza sul nome del dominio (`domains:read`), non un dato del cliente.
+- Test: «without customers:read a customer term finds nothing» (nome, ragione sociale, email, telefono → gruppi vuoti; i campi propri del progetto/servizio trovano ancora; con `customers:read` lo stesso termine trova il progetto), rinnovi senza e con `customers:read`.
+- Comando: `npx vitest run tests/unit/search.test.ts tests/unit/api-ops-customers.test.ts tests/unit/api-ops-services.test.ts tests/unit/api-customers-service.test.ts` → 4 file, 66 test passati; con `api-security.test.ts` 5 file, 424 test passati. `tsc` ed eslint puliti. Il dubbio sulla ricerca e quello su `customerLabel` della sezione «Dubbi» sono risolti.

@@ -52,7 +52,7 @@ export const renewalSchema = z.object({
   kind: z.enum(["dominio", "servizio"]),
   id: z.string(),
   customerId: z.string(),
-  customerLabel: z.string(),
+  customerLabel: z.string().optional(),
   label: z.string(),
   dueDate: dateKeySchema,
   amountCents: centsSchema.nullable(),
@@ -62,13 +62,13 @@ export const renewalSchema = z.object({
   autoRenew: z.boolean(),
 });
 
-/** No customer email: that is a contact field (`customers:read`). */
-export function toRenewalDto(r: RenewalItem): z.infer<typeof renewalSchema> {
+/** No customer email, and the customer's name (`customerLabel`) only with `customers:read`. */
+export function toRenewalDto(r: RenewalItem, opts: { customerName: boolean }): z.infer<typeof renewalSchema> {
   return {
     kind: r.kind,
     id: r.id,
     customerId: r.customerId,
-    customerLabel: r.customerLabel,
+    ...(opts.customerName ? { customerLabel: r.customerLabel } : {}),
     label: r.label,
     dueDate: r.dueDate,
     amountCents: r.amountCents,

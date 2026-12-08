@@ -276,7 +276,6 @@ describe("renewals.list", () => {
       kind: "servizio",
       id: soon.id,
       customerId: c.id,
-      customerLabel: "Mario Rossi",
       label: "Tra poco",
       dueDate: "2027-01-15",
       amountCents: 12000,
@@ -286,6 +285,11 @@ describe("renewals.list", () => {
       autoRenew: true,
     });
     expect(JSON.stringify(r.body)).not.toContain("mario@rossi.it"); // the customer email is a contact field
+    expect(JSON.stringify(r.body)).not.toContain("Mario Rossi"); // nor the customer's name without customers:read
+    const named = api.addKey(["services:read", "customers:read"]);
+    const withName = await api.call("/renewals", { query: { withinDays: "60" }, key: named.plaintext });
+    expect(withName.body.items[1]).toMatchObject({ id: soon.id, customerLabel: "Mario Rossi" });
+    expect(JSON.stringify(withName.body)).not.toContain("mario@rossi.it");
     const wide = await api.call("/renewals", { query: { withinDays: "365" } });
     expect(wide.body.items.length).toBeGreaterThan(r.body.items.length);
     expectNoDenylisted(r.body);

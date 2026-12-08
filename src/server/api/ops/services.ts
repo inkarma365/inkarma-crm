@@ -273,13 +273,13 @@ const renewals = defineOperation({
   audit: { resourceType: "renewal", resourceId: () => null },
   summary: "List upcoming and overdue renewals",
   description:
-    "Active services due within `withinDays` days (default 60, max 365), overdue ones included, by due date. Managed domains are listed only to a key that also has domains:read. Amounts are integer cents, dates YYYY-MM-DD.",
+    "Active services due within `withinDays` days (default 60, max 365), overdue ones included, by due date. `customerLabel` (the customer's name) only with customers:read. Managed domains are listed only to a key that also has domains:read. Amounts are integer cents, dates YYYY-MM-DD.",
   async handler(ctx, input) {
     const asOf = todayKey(ctx.now);
     const withDomains = ctx.principal.scopes.includes("domains:read");
     const items = listRenewals(ctx.db, { toKey: addDaysKey(asOf, input.query.withinDays) })
       .filter((r) => withDomains || r.kind === "servizio")
-      .map(toRenewalDto);
+      .map((r) => toRenewalDto(r, { customerName: ctx.principal.scopes.includes("customers:read") }));
     return { body: { asOf, withinDays: input.query.withinDays, items } };
   },
 });
