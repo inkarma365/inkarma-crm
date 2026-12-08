@@ -109,6 +109,13 @@ export type ApiOperation<S extends InputSchemas = any, O extends z.ZodType = any
   cost?: (input: OperationInput<S>) => number;
   /** Audit row: server-derived resource. `output` is undefined when the call failed. */
   audit: { resourceType: string; resourceId: (input: OperationInput<S>, output: z.output<O> | undefined) => string | null };
+  /**
+   * RULE: a handler never writes (database, files, mail, anything) before `ctx.assertIfMatch` and
+   * `ctx.consumeQuota` have run. The pipeline releases the idempotency reservation on 412, 428 and
+   * 429 and assumes nothing was written, so a write before those checks could be repeated by the
+   * client's retry. It may also set only `ETag` / `Content-Disposition` headers: the pipeline owns
+   * the rest (Cache-Control, nosniff, CORS, request id).
+   */
   handler: (ctx: OperationContext, input: OperationInput<S>) => Promise<HandlerResult<z.output<O>>>;
   /** English, for OpenAPI and MCP. */
   summary: string;

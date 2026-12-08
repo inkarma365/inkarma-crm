@@ -254,7 +254,7 @@ export function updateApiKey(db: Db, id: string, patch: UpdateApiKeyInput, byAdm
   if (patch.allowedCidrs !== undefined) set.allowedCidrs = validateCidrs(patch.allowedCidrs);
   if (patch.quotas !== undefined) {
     try {
-      set.quotas = validateQuotas(patch.quotas, k.quotas);
+      set.quotas = validateQuotas(patch.quotas, { ...DEFAULT_QUOTAS, ...k.quotas });
     } catch (e) {
       if (e instanceof UserError && e.message.includes("non può superare")) {
         throw new UserError("I limiti si possono solo ridurre: per alzarli crea una nuova chiave");

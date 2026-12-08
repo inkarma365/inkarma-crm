@@ -233,6 +233,14 @@ describe("updateApiKey", () => {
     expect(updateApiKey(db, k.id, { quotas: { drafts: 50, costly: 0 } }, "admin1").quotas).toEqual({ ...DEFAULT_QUOTAS, drafts: 50, costly: 0 });
   });
 
+  it("a bucket missing from the stored quotas falls back to the default ceiling", () => {
+    const { db, key: k } = key();
+    const { costly: _missing, ...stored } = DEFAULT_QUOTAS;
+    db.update(apiKey).set({ quotas: stored as typeof DEFAULT_QUOTAS }).where(eq(apiKey.id, k.id)).run();
+    expect(() => updateApiKey(db, k.id, { quotas: { costly: DEFAULT_QUOTAS.costly + 1 } }, "admin1")).toThrow(/ridurre/);
+    expect(updateApiKey(db, k.id, { quotas: { costly: 10 } }, "admin1").quotas).toEqual({ ...DEFAULT_QUOTAS, costly: 10 });
+  });
+
   it("a revoked key cannot be edited; only admins; unknown key", () => {
     const { db, key: k } = key();
     expect(() => updateApiKey(db, k.id, { name: "x" }, "u1")).toThrow(/amministratore/);
