@@ -50,6 +50,8 @@ export const rateLimited = (retryAfterS: number) =>
   new ApiError(429, "rate_limited", "Too many requests", { retryAfterS: Math.max(1, Math.ceil(retryAfterS)) });
 export const quotaExceeded = (bucket?: string) =>
   new ApiError(429, "quota_exceeded", bucket ? `Daily quota exceeded: ${bucket}` : "Daily quota exceeded");
+/** A network lookup (WHOIS, uptime check) failed: fixed text, never the underlying error or any address. */
+export const upstreamError = () => new ApiError(502, "upstream_error", "The external lookup failed: try again later");
 export const payloadTooLarge = () => new ApiError(413, "payload_too_large", "Request body too large");
 export const unsupportedMediaType = () => new ApiError(415, "unsupported_media_type", "Content-Type must be application/json");
 export const apiDisabled = () => new ApiError(503, "api_disabled", "The external API is disabled");

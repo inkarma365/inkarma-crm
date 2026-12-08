@@ -26,7 +26,15 @@ const httpUrl = z
     } catch {
       return false;
     }
-  }, "Indirizzo da controllare non valido: scrivi ad esempio https://esempio.it/");
+  }, "Indirizzo da controllare non valido: scrivi ad esempio https://esempio.it/")
+  .refine((v) => {
+    try {
+      const u = new URL(v);
+      return !u.username && !u.password;
+    } catch {
+      return true; // already reported by the check above
+    }
+  }, "L'indirizzo da controllare non può contenere nome utente o password");
 
 export const domainInput = z.object({
   name: z
@@ -70,6 +78,14 @@ export const domainInput = z.object({
 });
 export type DomainInput = z.input<typeof domainInput>;
 
+/** A domain clash (name already registered, services of the current customer linked): typed so callers need not parse the message. */
+export class DomainConflictError extends UserError {
+  constructor(message: string, readonly kind: "duplicate" | "linked_services") {
+    super(message);
+    this.name = "DomainConflictError";
+  }
+}
+
 /** The clash message when `name` is already registered (for the customer who owns it). */
 function duplicateError(db: Db, name: string): UserError {
   const owner = db
@@ -78,7 +94,7 @@ function duplicateError(db: Db, name: string): UserError {
     .innerJoin(customer, eq(customer.id, domainName.customerId))
     .where(eq(domainName.name, name))
     .get();
-  return new UserError(`Il dominio ${name} è già registrato per il cliente ${owner ? customerLabel(owner) : "sconosciuto"}`);
+  return new DomainConflictError(`Il dominio ${name} è già registrato per il cliente ${owner ? customerLabel(owner) : "sconosciuto"}`, "duplicate");
 }
 
 function assertCustomer(db: Db, customerId: string) {
@@ -105,6 +121,9 @@ export function createDomain(db: Db, input: DomainInput, byUserId: string, now: 
   }
 }
 
+/** Called with the stored row inside the write transaction, before writing (the API's If-Match check). */
+export type DomainCheck = (current: DomainRow) => void;
+
 const SITE_RESET = {
   siteStatus: null,
   siteHttpStatus: null,
@@ -123,10 +142,15 @@ const SITE_RESET = {
  * it). A new name clears what was read for the old one (WHOIS, DNS, site status): the caller
  * refreshes them again. A new monitored address clears the site status and failure streak.
  */
-export function updateDomain(db: Db, id: string, input: DomainInput, now: Date = new Date()): DomainRow {
+export function updateDomain(db: Db, id: string, input: DomainInput, now: Date = new Date(), check?: DomainCheck): DomainRow {
   const i = domainInput.parse(input);
+  return db.transaction((tx) => writeDomain(tx as unknown as Db, id, i, now, check));
+}
+
+function writeDomain(db: Db, id: string, i: z.output<typeof domainInput>, now: Date, check?: DomainCheck): DomainRow {
   const prev = db.select().from(domainName).where(eq(domainName.id, id)).get();
   if (!prev) throw new UserError("Dominio non trovato");
+  check?.(prev);
   assertCustomer(db, i.customerId);
   if (db.select({ id: domainName.id }).from(domainName).where(and(eq(domainName.name, i.name), ne(domainName.id, id))).get()) {
     throw duplicateError(db, i.name);
@@ -135,8 +159,9 @@ export function updateDomain(db: Db, id: string, input: DomainInput, now: Date =
     const linked = db.select({ id: service.id }).from(service)
       .where(and(eq(service.domainId, id), ne(service.customerId, i.customerId))).all().length;
     if (linked > 0) {
-      throw new UserError(
+      throw new DomainConflictError(
         `Il dominio è collegato a ${linked === 1 ? "un servizio" : `${linked} servizi`} del cliente attuale: scollegali o eliminali prima di cambiare cliente`,
+        "linked_services",
       );
     }
   }
@@ -230,7 +255,7 @@ export const hasSiteProblem = (d: Pick<DomainRow, "monitorEnabled" | "siteStatus
  */
 export function listDomains(
   db: Db,
-  opts: { q?: string; filter?: DomainFilter; customerId?: string } = {},
+  opts: { q?: string; filter?: DomainFilter; customerId?: string; /** `q` matches the domain name only, not the customer's data */ nameOnly?: boolean } = {},
   todayKey: string,
 ): DomainListRow[] {
   const conds = [];
@@ -240,11 +265,13 @@ export function listDomains(
     const nameConds = [...pats].map((p) => like(domainName.name, `%${escapeLike(p)}%`) as ReturnType<typeof like>);
     const cp = `%${escapeLike(q)}%`;
     conds.push(
-      or(
-        ...nameConds,
-        sql`${customer.name} like ${cp} escape '\\'`,
-        sql`${customer.companyName} like ${cp} escape '\\'`,
-      ),
+      opts.nameOnly
+        ? or(...nameConds)
+        : or(
+            ...nameConds,
+            sql`${customer.name} like ${cp} escape '\\'`,
+            sql`${customer.companyName} like ${cp} escape '\\'`,
+          ),
     );
   }
   if (opts.customerId) conds.push(eq(domainName.customerId, opts.customerId));

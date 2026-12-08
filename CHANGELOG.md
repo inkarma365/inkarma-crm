@@ -73,6 +73,14 @@ Specifica in [docs/api/DESIGN.md](docs/api/DESIGN.md), piano in [docs/api/PLAN.m
   applicata nel servizio (`changeStatusManually` in `quote.ts`, dentro la transazione del cambio di stato), usata dall'action e dall'API.
   `editJob`, `updateTask` e `updateEvent` accettano un controllo `check` eseguito nella transazione della scrittura (If-Match).
   Il token pubblico del progetto non compare in nessuna risposta né nei record di idempotenza.
+- **Domini** (Task 7, `src/server/api/ops/domains.ts`, DTO in `src/server/api/dto/domains.ts`): `GET/POST /domains`, `GET/PATCH /domains/{id}`,
+  `POST /domains/{id}/whois-refresh` e `/check` (`rateClass` costly e quota `costly`, 1 unità prima della chiamata di rete; riusano
+  `refreshDomainWhois` e `checkDomainNow`/`checkSite` con il loro anti-SSRF, mai `allowPrivate`; un errore di rete diventa 502
+  `upstream_error` con testo fisso). Nessuna eliminazione in v1. Un `monitorUrl` con `user:pass@` è rifiutato (422, anche dalla UI) e
+  il DTO non lo mostra mai, nemmeno per righe vecchie. ETag sui soli campi modificabili (le letture WHOIS e del monitor non lo invalidano).
+  La lettura in background dopo la creazione o il cambio nome è ora `startDomainReading` (`src/server/domain-read.ts`), usata dall'action e
+  dall'API: l'API la conta come 1 unità `costly` presa alla scrittura. `updateDomain` accetta un controllo `check` nella transazione.
+  `customerLabel` e la ricerca per nome cliente solo con `customers:read`.
 
 ### Assistenza: ticket di supporto collegati alla casella di supporto (`/tickets`, `/assistenza`)
 
