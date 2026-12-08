@@ -2,6 +2,7 @@ import { AlertTriangle, BellOff, CalendarCheck, MailX, Send } from "lucide-react
 import type { Metadata } from "next";
 import Link from "next/link";
 import { MarkPaidButton } from "@/components/service/mark-paid-button";
+import { AgentEditNotice } from "@/components/service/agent-edit-notice";
 import { RenewButton } from "@/components/service/renew-button";
 import { formatKey, monthLabel } from "@/components/service/types";
 import { PageHeader } from "@/components/shell/page-header";
@@ -42,6 +43,7 @@ async function Flags({ r, late }: { r: RenewalRow; late: boolean }) {
   return (
     <span className="flex flex-wrap gap-x-3 gap-y-0.5">
       {late && r.kind === "servizio" && <span className={cn(flag, "font-medium text-red-700 dark:text-red-400")}>scaduto · da pagare</span>}
+      {r.agentEdited && <AgentEditNotice kind={r.kind} id={r.id} customerId={r.customerId} />}
       {!r.reminderEnabled && (
         <span className={cn(flag, "text-muted-foreground")}>
           <BellOff className="size-3" aria-hidden /> {t("flag.reminderOff")}

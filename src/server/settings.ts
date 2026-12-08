@@ -7,6 +7,7 @@ import { mergeLegacyConditions } from "@/domain/default-conditions";
 import { DEFAULT_SETTINGS, type DeepPartial, type Settings } from "@/domain/defaults";
 import {
   aiSettingsSchema,
+  apiSettingsSchema,
   BODY_MAX,
   companyFields,
   CONDITION_KEYS,
@@ -59,6 +60,7 @@ const patchSchema = z
     links: quickLinksSchema,
     quote: quoteSettingsSchema.partial(),
     tickets: ticketSettingsSchema.partial(),
+    api: apiSettingsSchema.partial(),
   })
   .partial()
   .strict();

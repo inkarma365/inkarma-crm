@@ -12,6 +12,7 @@ import { requireUser } from "@/lib/session";
 import { createDomain, getDomain, updateDomain, deleteDomain, type DomainInput } from "@/server/domains";
 import { getDeps } from "@/server/deps";
 import { refreshDomainWhois } from "@/server/domain-lookup";
+import { startDomainReading } from "@/server/domain-read";
 import { userMessage } from "@/server/errors";
 import { checkDomainNow } from "@/server/uptime";
 import { localizeStoredError } from "@/server/stored-errors";
@@ -54,21 +55,9 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 const invalidRequest = async () => (await getT(calendarActions))("invalidRequest");
 const bool = (v: unknown, dflt: boolean) => (typeof v === "boolean" ? v : dflt);
 
-const logFail = (what: string) => (e: unknown) => console.error(`[domini] ${what}`, e);
-
 /** Fire and forget: the lookups take seconds, the operator sees "Lettura dati in corso…" meanwhile. */
 function readInBackground(id: string, opts: { monitor: boolean }) {
-  const db = getDb();
-  void Promise.resolve()
-    .then(() => refreshDomainWhois(db, id, { now: () => new Date() }))
-    .then(() => revalidatePath(`/domini/${id}`))
-    .catch(logFail("refreshDomainWhois"));
-  if (opts.monitor) {
-    void Promise.resolve()
-      .then(() => checkDomainNow(db, id, getDeps()))
-      .then(() => revalidatePath(`/domini/${id}`))
-      .catch(logFail("checkDomainNow"));
-  }
+  void startDomainReading(getDb(), id, getDeps(), { ...opts, onDone: (done) => revalidatePath(`/domini/${done}`) });
 }
 
 /** Creates (`id` null) or edits a domain. A new domain, or a new name, is read in the background. */

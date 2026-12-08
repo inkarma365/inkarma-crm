@@ -53,12 +53,19 @@ export function overdueWindowDays(settings: Pick<RenewalSettings, "overdueEnable
 }
 
 /**
+ * A reminder is sent only when it is on and nothing an agent wrote is waiting for a person's confirmation:
+ * neither the item itself nor the customer's email or phone (the reminder goes to `customer.email`, read at send time).
+ */
+const reminderActive = (item: Pick<RenewalItem, "reminderEnabled" | "agentEdited" | "contactChanged">) =>
+  item.reminderEnabled && !item.agentEdited && !item.contactChanged;
+
+/**
  * The stage an item is in today, or null when nothing is due for it yet / any more. Positive or 0:
  * days of notice before the due date. Negative (services only): sollecito, days after it.
  */
 export function currentStage(item: RenewalItem, settings: RenewalSettings, todayKey: string): number | null {
   const days = daysUntil(todayKey, item.dueDate);
-  if (!item.reminderEnabled) return null;
+  if (!reminderActive(item)) return null;
   if (days < 0) {
     if (item.kind !== "servizio" || -days > overdueWindowDays(settings)) return null;
     // only expiries from the day the solleciti were switched on
@@ -113,7 +120,7 @@ export function nextPlannedReminder(
   settings: RenewalSettings,
   now: Date,
 ): { date: string; items: RenewalItem[] } | null {
-  if (!settings.enabled || !items.some((item) => item.reminderEnabled)) return null;
+  if (!settings.enabled || !items.some(reminderActive)) return null;
 
   const today = romeDateKey(now);
   const retryByDay = new Map<string, RenewalItem[]>();
@@ -123,7 +130,7 @@ export function nextPlannedReminder(
     const retryAt = (row.sentAt ?? row.createdAt).getTime() + HOUR_MS;
     const date = romeDateKey(new Date(Math.max(now.getTime(), retryAt)));
     if (row.leadDays >= 0 && date > row.dueDate) continue;
-    const active = matchingItems(items, row).filter((item) => item.reminderEnabled);
+    const active = matchingItems(items, row).filter(reminderActive);
     if (active.length) retryByDay.set(date, [...(retryByDay.get(date) ?? []), ...active]);
   }
 
@@ -260,7 +267,7 @@ function claimRetry(db: Db, id: string, now: Date, manual: boolean, settings: Re
 
     const current = listRenewals(t, { customerId, fromKey: dueDate, toKey: dueDate });
     const today = romeDateKey(now);
-    const enabled = matchingItems(current, row).filter((item) => manual || item.reminderEnabled);
+    const enabled = matchingItems(current, row).filter((item) => manual || reminderActive(item));
     // An automatic retry only carries the items still at its stage: those that moved on to a
     // nearer stage get that stage's own reminder, never a second email in the same run.
     const items = manual ? enabled : enabled.filter((item) => currentStage(item, settings, today) === row.leadDays);

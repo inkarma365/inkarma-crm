@@ -405,11 +405,11 @@ function assigneeList(db: Db): { id: string; name: string }[] {
     accountId ? db.select({ id: mailAccountAccess.userId }).from(mailAccountAccess).where(eq(mailAccountAccess.accountId, accountId)).all().map((r) => r.id) : [],
   );
   return db
-    .select({ id: userTable.id, name: userTable.name, role: userTable.role, banned: userTable.banned })
+    .select({ id: userTable.id, name: userTable.name, role: userTable.role, banned: userTable.banned, isService: userTable.isService })
     .from(userTable)
     .orderBy(asc(userTable.name))
     .all()
-    .filter((u) => !u.banned && (u.role === "admin" || withAccess.has(u.id)))
+    .filter((u) => !u.banned && !u.isService && (u.role === "admin" || withAccess.has(u.id)))
     .map(({ id, name }) => ({ id, name }));
 }
 

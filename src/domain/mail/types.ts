@@ -218,7 +218,8 @@ export const DRAFT_STATUS_LABELS: Record<DraftStatus, string> = {
   scartata: "Scartata",
 };
 
-export const DRAFT_ORIGINS = ["ai", "manuale"] as const;
+/** `api`: proposed by an external agent (service account); a person still approves it. */
+export const DRAFT_ORIGINS = ["ai", "manuale", "api"] as const;
 export type DraftOrigin = (typeof DRAFT_ORIGINS)[number];
 
 /** `mail_draft.attachments`: an upload (`path`) or a part of a synced message (`messageId` + `partId`). */

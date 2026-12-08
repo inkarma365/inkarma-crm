@@ -12,6 +12,13 @@ function isInside(child: string, parent: string): boolean {
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
+/** `API_KEY_PEPPER`: base64 or hex that decodes to at least 32 bytes (same rule as src/server/api/keys.ts). */
+function pepperIsValid(v: string): boolean {
+  const hex = /^[0-9a-fA-F]+$/.test(v) && v.length % 2 === 0;
+  if (!hex && !/^[A-Za-z0-9+/_-]+={0,2}$/.test(v)) return false;
+  return Buffer.from(v, hex ? "hex" : "base64").length >= 32;
+}
+
 /** The variables the CRM reads: scripts/check-env.ts takes these from the process environment too. */
 export const DEPLOY_ENV_KEYS = [
   "DATA_DIR", "BETTER_AUTH_SECRET", "BETTER_AUTH_URL", "SECRETS_KEY", "PUBLIC_BASE_URL", "PORT",
@@ -22,7 +29,7 @@ export const DEPLOY_ENV_KEYS = [
   "GOOGLE_CALENDAR_CLIENT_ID", "GOOGLE_CALENDAR_CLIENT_SECRET",
   "HETZNER_WEBDAV_URL", "HETZNER_WEBDAV_USER", "HETZNER_WEBDAV_PASS", "HETZNER_WEBDAV_ROOT",
   "OPENROUTER_API_KEY", "OPENROUTER_TRANSPORT", "MAIL_IMAP_TRANSPORT", "MAIL_SYNC",
-  "TICKET_WORKER", "TICKET_DNS",
+  "TICKET_WORKER", "TICKET_DNS", "API_KEY_PEPPER", "API_DISABLED",
 ] as const;
 
 /**
@@ -49,6 +56,16 @@ export function deployEnvReport(env: Env, opts: { appDir: string; envMode: numbe
   }
 
   errors.push(...productionEnvErrors(env));
+
+  // external API (docs/api/DESIGN.md §3): the pepper of the key hashes is required unless the API is switched off
+  if (val("API_DISABLED") !== "1") {
+    const pepper = val("API_KEY_PEPPER");
+    if (!pepper) {
+      errors.push("API_KEY_PEPPER non impostata: serve per le chiavi dell'API esterna (almeno 32 byte, openssl rand -base64 32). Per tenere l'API spenta imposta API_DISABLED=1.");
+    } else if (!pepperIsValid(pepper)) {
+      errors.push("API_KEY_PEPPER non valida: deve essere di almeno 32 byte, in base64 o esadecimale.");
+    }
+  }
 
   const port = val("PORT");
   if (!port) errors.push("PORT non impostata: indica la porta del sito Node di CloudPanel (la stessa del proxy nginx).");

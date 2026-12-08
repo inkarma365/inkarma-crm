@@ -5,6 +5,10 @@ import { effectiveExpiryKey } from "@/domain/domain-expiry";
 import { defaultMonitorUrl, normalizeDomainName } from "@/domain/domain-name";
 import { daysBetweenKeys, isDateKey } from "@/domain/rome-time";
 import { UserError, userError } from "@/server/errors";
+import { ref, renderRef, type MessageRef } from "@/i18n/ref";
+import type { Params, TextKey } from "@/i18n/translate";
+import { assertPerson } from "@/server/mail/drafts";
+import type { MailUser } from "@/server/mail/access";
 import { z } from "@/lib/zod-it";
 import msg from "@/i18n/messages/server-core";
 import { vmsg } from "@/i18n/zod";
@@ -28,7 +32,15 @@ const httpUrl = z
     } catch {
       return false;
     }
-  }, vmsg(msg, "domains.monitorUrlInvalid"));
+  }, vmsg(msg, "domains.monitorUrlInvalid"))
+  .refine((v) => {
+    try {
+      const u = new URL(v);
+      return !u.username && !u.password;
+    } catch {
+      return true; // already reported by the check above
+    }
+  }, "L'indirizzo da controllare non può contenere nome utente o password");
 
 export const domainInput = z.object({
   name: z
@@ -72,6 +84,19 @@ export const domainInput = z.object({
 });
 export type DomainInput = z.input<typeof domainInput>;
 
+/** A domain clash (name already registered, services of the current customer linked): typed so callers need not parse the message. */
+export class DomainConflictError extends UserError {
+  constructor(message: string, readonly kind: "duplicate" | "linked_services", reference?: MessageRef) {
+    super(message, reference);
+    this.name = "DomainConflictError";
+  }
+}
+
+function domainConflict(kind: DomainConflictError["kind"], key: TextKey<typeof msg.it>, params?: Params): DomainConflictError {
+  const reference = ref(msg, key, params);
+  return new DomainConflictError(renderRef(reference, "it"), kind, reference);
+}
+
 /** The clash message when `name` is already registered (for the customer who owns it). */
 function duplicateError(db: Db, name: string): UserError {
   const owner = db
@@ -81,8 +106,8 @@ function duplicateError(db: Db, name: string): UserError {
     .where(eq(domainName.name, name))
     .get();
   return owner
-    ? userError(msg, "domains.duplicate", { name, owner: customerLabel(owner) })
-    : userError(msg, "domains.duplicateUnknown", { name });
+    ? domainConflict("duplicate", "domains.duplicate", { name, owner: customerLabel(owner) })
+    : domainConflict("duplicate", "domains.duplicateUnknown", { name });
 }
 
 function assertCustomer(db: Db, customerId: string) {
@@ -93,14 +118,24 @@ function assertCustomer(db: Db, customerId: string) {
 
 const isUniqueViolation = (e: unknown) => /UNIQUE constraint failed/i.test((e as Error)?.message ?? String((e as { cause?: unknown })?.cause ?? ""));
 
-export function createDomain(db: Db, input: DomainInput, byUserId: string, now: Date = new Date()): DomainRow {
+/** `byServiceAccount` (external API) suspends the renewal reminders until a person confirms, see `confirmDomainAgentEdit`. */
+export type DomainWriteOptions = { byServiceAccount?: boolean };
+
+export function createDomain(db: Db, input: DomainInput, byUserId: string, now: Date = new Date(), opts: DomainWriteOptions = {}): DomainRow {
   const i = domainInput.parse(input);
   assertCustomer(db, i.customerId);
   if (db.select({ id: domainName.id }).from(domainName).where(eq(domainName.name, i.name)).get()) throw duplicateError(db, i.name);
   try {
     return db
       .insert(domainName)
-      .values({ id: crypto.randomUUID(), ...i, createdById: byUserId, createdAt: now, updatedAt: now })
+      .values({
+        id: crypto.randomUUID(),
+        ...i,
+        createdById: byUserId,
+        createdAt: now,
+        updatedAt: now,
+        ...(opts.byServiceAccount ? { agentEditedAt: now } : {}),
+      })
       .returning()
       .get();
   } catch (e) {
@@ -108,6 +143,9 @@ export function createDomain(db: Db, input: DomainInput, byUserId: string, now: 
     throw e;
   }
 }
+
+/** Called with the stored row inside the write transaction, before writing (the API's If-Match check). */
+export type DomainCheck = (current: DomainRow) => void;
 
 const SITE_RESET = {
   siteStatus: null,
@@ -127,10 +165,29 @@ const SITE_RESET = {
  * it). A new name clears what was read for the old one (WHOIS, DNS, site status): the caller
  * refreshes them again. A new monitored address clears the site status and failure streak.
  */
-export function updateDomain(db: Db, id: string, input: DomainInput, now: Date = new Date()): DomainRow {
+export function updateDomain(
+  db: Db,
+  id: string,
+  input: DomainInput,
+  now: Date = new Date(),
+  check?: DomainCheck,
+  opts: DomainWriteOptions = {},
+): DomainRow {
   const i = domainInput.parse(input);
+  return db.transaction((tx) => writeDomain(tx as unknown as Db, id, i, now, check, opts));
+}
+
+/** A person confirms what an agent wrote: the renewal reminders of the domain resume. Service accounts are refused. */
+export function confirmDomainAgentEdit(db: Db, id: string, user: MailUser): void {
+  assertPerson(db, user);
+  if (!db.select({ id: domainName.id }).from(domainName).where(eq(domainName.id, id)).get()) throw new UserError("Dominio non trovato");
+  db.update(domainName).set({ agentEditedAt: null }).where(eq(domainName.id, id)).run();
+}
+
+function writeDomain(db: Db, id: string, i: z.output<typeof domainInput>, now: Date, check?: DomainCheck, opts: DomainWriteOptions = {}): DomainRow {
   const prev = db.select().from(domainName).where(eq(domainName.id, id)).get();
   if (!prev) throw userError(msg, "notFound.domain");
+  check?.(prev);
   assertCustomer(db, i.customerId);
   if (db.select({ id: domainName.id }).from(domainName).where(and(eq(domainName.name, i.name), ne(domainName.id, id))).get()) {
     throw duplicateError(db, i.name);
@@ -140,8 +197,8 @@ export function updateDomain(db: Db, id: string, input: DomainInput, now: Date =
       .where(and(eq(service.domainId, id), ne(service.customerId, i.customerId))).all().length;
     if (linked > 0) {
       throw linked === 1
-        ? userError(msg, "domains.linkedOne")
-        : userError(msg, "domains.linkedMany", { count: linked });
+        ? domainConflict("linked_services", "domains.linkedOne")
+        : domainConflict("linked_services", "domains.linkedMany", { count: linked });
     }
   }
   const renamed = prev.name !== i.name;
@@ -153,6 +210,7 @@ export function updateDomain(db: Db, id: string, input: DomainInput, now: Date =
       .set({
         ...i,
         updatedAt: now,
+        ...(opts.byServiceAccount ? { agentEditedAt: now } : {}),
         ...(renamed
           ? {
               registrar: null,
@@ -234,7 +292,7 @@ export const hasSiteProblem = (d: Pick<DomainRow, "monitorEnabled" | "siteStatus
  */
 export function listDomains(
   db: Db,
-  opts: { q?: string; filter?: DomainFilter; customerId?: string } = {},
+  opts: { q?: string; filter?: DomainFilter; customerId?: string; /** `q` matches the domain name only, not the customer's data */ nameOnly?: boolean } = {},
   todayKey: string,
 ): DomainListRow[] {
   const conds = [];
@@ -244,11 +302,13 @@ export function listDomains(
     const nameConds = [...pats].map((p) => like(domainName.name, `%${escapeLike(p)}%`) as ReturnType<typeof like>);
     const cp = `%${escapeLike(q)}%`;
     conds.push(
-      or(
-        ...nameConds,
-        sql`${customer.name} like ${cp} escape '\\'`,
-        sql`${customer.companyName} like ${cp} escape '\\'`,
-      ),
+      opts.nameOnly
+        ? or(...nameConds)
+        : or(
+            ...nameConds,
+            sql`${customer.name} like ${cp} escape '\\'`,
+            sql`${customer.companyName} like ${cp} escape '\\'`,
+          ),
     );
   }
   if (opts.customerId) conds.push(eq(domainName.customerId, opts.customerId));

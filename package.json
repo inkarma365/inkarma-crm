@@ -18,6 +18,7 @@
     "@dnd-kit/modifiers": "^9.0.0",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
+    "@modelcontextprotocol/server": "2.5.0",
     "@react-pdf/renderer": "^4.9.2",
     "@serwist/turbopack": "^9.6.0",
     "better-auth": "^1.7.29",

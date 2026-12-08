@@ -7,7 +7,7 @@ import { emptyAddressParts, type AddressParts } from "@/domain/address";
 import { getLocale, getT } from "@/i18n/server";
 import customersPages from "@/i18n/messages/customers-pages";
 import { requireUser } from "@/lib/session";
-import { customerFormInput, updateCustomer, type CustomerInput } from "@/server/customers";
+import { confirmCustomerContact, customerFormInput, updateCustomer, type CustomerInput } from "@/server/customers";
 import { userMessage } from "@/server/errors";
 
 export type CustomerFormField =
@@ -57,5 +57,19 @@ export async function updateCustomerAction(customerId: string, raw: CustomerInpu
   revalidatePath(`/clienti/${customerId}`);
   revalidatePath("/clienti");
   revalidatePath("/progetti/[id]", "page"); // job headers show the contacts
+  return { ok: true };
+}
+
+/** "Conferma contatti": a person confirms the email and phone an agent set; reminders and sends resume. */
+export async function confirmCustomerContactAction(customerId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await requireUser();
+  try {
+    confirmCustomerContact(getDb(), customerId, user);
+  } catch (e) {
+    return { ok: false, error: userMessage(e, "confirmCustomerContact") };
+  }
+  revalidatePath(`/clienti/${customerId}`);
+  revalidatePath("/rinnovi");
+  revalidatePath("/approvazioni");
   return { ok: true };
 }

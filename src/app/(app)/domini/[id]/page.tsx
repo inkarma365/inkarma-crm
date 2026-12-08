@@ -10,6 +10,7 @@ import { toEditableDomain } from "@/components/domain/editable";
 import { eppStatusLabel } from "@/components/domain/epp-status";
 import { relativeTime } from "@/components/domain/relative-time";
 import { ExpiryBadge, SiteStatusDot, siteState } from "@/components/domain/site-status";
+import { AgentEditNotice } from "@/components/service/agent-edit-notice";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getDb } from "@/db/client";
 import { customer } from "@/db/schema";
@@ -253,7 +254,14 @@ export default async function DominioPage({ params }: { params: Promise<{ id: st
               <Row label={t("detail.row.price")}>
                 {d.renewalPriceCents === null ? none : t("detail.row.priceWithVat", { amount: formatEuro(d.renewalPriceCents, locale) })}
               </Row>
-              <Row label={t("detail.row.reminder")}>{d.reminderEnabled ? t("detail.row.reminderOn") : t("detail.row.reminderOff")}</Row>
+              <Row label={t("detail.row.reminder")}>
+                {d.reminderEnabled ? t("detail.row.reminderOn") : t("detail.row.reminderOff")}
+                {d.agentEditedAt && (
+                  <span className="mt-1 block">
+                    <AgentEditNotice kind="dominio" id={d.id} customerId={d.customerId} />
+                  </span>
+                )}
+              </Row>
             </>
           )}
           <Row label={t("detail.row.monitoring")}>{d.monitorEnabled ? t("detail.row.monitorOn") : t("detail.row.monitorOff")}</Row>

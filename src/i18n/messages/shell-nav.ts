@@ -7,6 +7,8 @@ export default defineMessages(
     nav: {
       today: "Oggi",
       mail: "Posta",
+      approvals: "Approvazioni",
+      approvalsShort: "Approvaz.",
       tickets: "Assistenza",
       projects: "Progetti",
       calendar: "Calendario",
@@ -70,6 +72,8 @@ export default defineMessages(
     nav: {
       today: "Danas",
       mail: "Pošta",
+      approvals: "Odobrenja",
+      approvalsShort: "Odobr.",
       tickets: "Podrška",
       projects: "Projekti",
       calendar: "Kalendar",

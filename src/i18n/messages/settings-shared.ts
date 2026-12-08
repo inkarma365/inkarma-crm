@@ -23,6 +23,7 @@ export default defineMessages(
       rinnovi: "Rinnovi e avvisi",
       link: "Link",
       statoServer: "Stato server",
+      api: "API esterna",
     },
     layout: {
       title: "Impostazioni · inKarma CRM",
@@ -133,6 +134,7 @@ export default defineMessages(
       rinnovi: "Obnove i upozorenja",
       link: "Poveznice",
       statoServer: "Stanje poslužitelja",
+      api: "Vanjski API",
     },
     layout: {
       title: "Postavke · inKarma CRM",

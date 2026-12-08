@@ -21,7 +21,7 @@ import { renderQuotePdf } from "@/pdf/quote";
 import { createQuoteLink, loadQuotePdfData, quoteLinkByToken } from "@/server/quote-link";
 import { getSettings } from "@/server/settings";
 import { BUTTON_PROPOSAL_QUOTE } from "@/server/email/content";
-import { changeStatus, type ChangeStatusResult } from "@/server/status";
+import { changeStatus, type ChangeStatusInput, type ChangeStatusResult } from "@/server/status";
 
 export type QuoteDecision = "approve" | "reject";
 export type QuoteChannel = "telefono" | "email" | "di_persona";
@@ -54,6 +54,28 @@ export function manualStatusError(to: Status, from?: Status, locale: Locale = "i
   if (to === "proposta_inviata") return t("quote.viaDialog");
   if (from === "proposta_inviata" && (to === "approvato" || to === "rifiutato")) return t("quote.answerViaDialog");
   return null;
+}
+
+/**
+ * A status change asked by a person or an agent (not the quote flow): `manualStatusError` is checked
+ * inside the status transaction against the status the job really has, so a stale caller can never
+ * skip the quote dialog. Throws UserError with the Italian reason (QUOTE_VIA_DIALOG / QUOTE_ANSWER_VIA_DIALOG).
+ */
+export function changeStatusManually(db: Db, input: ChangeStatusInput, deps: Deps): Promise<ChangeStatusResult> {
+  const hook = input.inTransaction;
+  return changeStatus(
+    db,
+    {
+      ...input,
+      inTransaction: (tx, current) => {
+        const extras = hook?.(tx, current); // the caller's own checks first (the API's If-Match)
+        const blocked = manualStatusError(input.to, current.status);
+        if (blocked) throw userError(notifyErrors, blocked === QUOTE_VIA_DIALOG ? "quote.viaDialog" : "quote.answerViaDialog");
+        return extras;
+      },
+    },
+    deps,
+  );
 }
 
 /** The job's quote amount as its customer reads it ("… + IVA" / "… IVA inclusa"); "" without a quote. */

@@ -20,6 +20,7 @@ export type Task = typeof task.$inferSelect;
 export const TASK_TITLE_MAX = 200;
 export const TASK_NOT_FOUND = notifyErrors.it.task.notFound;
 export const TASK_FORBIDDEN = notifyErrors.it.task.forbidden;
+export const ASSIGNEE_INVALID = notifyErrors.it.user.personNotFound;
 /** Reopening within this time of the completion is an undo ("Annulla"): the timeline note goes. */
 export const UNDO_WINDOW_MS = 10 * 60_000;
 
@@ -190,11 +191,20 @@ export function reopenTask(db: Db, taskId: string, byUserId: string, now: Date =
 }
 
 /** Title, due date (null clears it) and assignee; a new assignee other than the editor is notified. */
-export function updateTask(db: Db, taskId: string, raw: TaskPatch, byUserId: string, deps: Deps): Task {
+export function updateTask(
+  db: Db,
+  taskId: string,
+  raw: TaskPatch,
+  byUserId: string,
+  deps: Deps,
+  /** Runs inside the transaction on the stored task, once `byUserId` is known to be allowed; it may throw to refuse (the API's If-Match). */
+  check?: (stored: Task) => void,
+): Task {
   const v = taskPatch.parse(raw);
   const out = db.transaction((txn) => {
     const tx = asDb(txn);
     const t = loadForUser(tx, taskId, byUserId);
+    check?.(t);
     assertJobOpen(tx, t.jobId);
     if (v.assigneeId && v.assigneeId !== t.assigneeId) assertActive(tx, v.assigneeId);
     const row = tx

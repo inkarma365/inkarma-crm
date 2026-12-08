@@ -31,6 +31,10 @@ export type RenewalItem = {
   period: BillingPeriod;
   serviceKind: ServiceKind | null;
   reminderEnabled: boolean;
+  /** An agent (external API) wrote it and no person has confirmed it yet: no reminder email goes out. */
+  agentEdited: boolean;
+  /** An agent changed the customer's email or phone and no person has confirmed it: the reminder would go to an unchecked address. */
+  contactChanged: boolean;
   autoRenew: boolean;
   /** Services only: own notice days (null = the global settings). */
   reminderDays: number[] | null;
@@ -78,6 +82,8 @@ export function listRenewals(db: Db, f: RenewalFilter = {}): RenewalItem[] {
       period: "annuale",
       serviceKind: null,
       reminderEnabled: d.reminderEnabled,
+      agentEdited: d.agentEditedAt !== null,
+      contactChanged: c.contactChangedByServiceAt !== null,
       autoRenew: true,
       reminderDays: null,
       paymentMethod: null,
@@ -109,6 +115,8 @@ export function listRenewals(db: Db, f: RenewalFilter = {}): RenewalItem[] {
       period: s.period,
       serviceKind: s.kind,
       reminderEnabled: s.reminderEnabled,
+      agentEdited: s.agentEditedAt !== null,
+      contactChanged: c.contactChangedByServiceAt !== null,
       autoRenew: s.autoRenew,
       reminderDays: s.reminderDays,
       paymentMethod: s.paymentMethod,

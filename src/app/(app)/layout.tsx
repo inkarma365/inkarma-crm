@@ -15,6 +15,7 @@ import { localizedNews } from "@/i18n/news-hr";
 import { getLocale, getT } from "@/i18n/server";
 import shellNav from "@/i18n/messages/shell-nav";
 import { getSettings } from "@/server/settings";
+import { pendingCountFor } from "@/server/api/approvals";
 import { requireUser } from "@/lib/session";
 import { lastSeenNews } from "@/server/news";
 import { placesEnabled } from "@/server/places";
@@ -30,7 +31,10 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     .map(({ label, url }) => ({ label, url }));
   // the Assistenza item exists only for those who may work on it; its counter starts from the server
   const tickets = canUseTickets(getDb(), user);
-  const features = { tickets, ticketBadge: tickets ? badgeCount(getDb(), user) : 0 };
+  // Approvazioni: admins always see it while the agent API is on; an assignee only while something waits for them
+  const approvalsWaiting = pendingCountFor(getDb(), user.id, new Date());
+  const approvals = approvalsWaiting > 0 || (user.role === "admin" && getSettings(getDb()).api.enabled);
+  const features = { tickets, ticketBadge: tickets ? badgeCount(getDb(), user) : 0, approvals, approvalsBadge: approvalsWaiting };
   // releases the account has not read yet, in its language (Italian text when there is no translation)
   const lastSeen = lastSeenNews(getDb(), user.id);
   const news = localizedNews(user.role, await getLocale()).filter((r) => r.n > lastSeen);

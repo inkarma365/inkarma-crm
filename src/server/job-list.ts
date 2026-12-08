@@ -196,7 +196,7 @@ export function listUsers(db: Db): { id: string; name: string }[] {
   return db
     .select({ id: user.id, name: user.name })
     .from(user)
-    .where(sql`coalesce(${user.banned}, 0) = 0`)
+    .where(sql`coalesce(${user.banned}, 0) = 0 and ${user.isService} = 0`)
     .orderBy(asc(user.name))
     .all();
 }

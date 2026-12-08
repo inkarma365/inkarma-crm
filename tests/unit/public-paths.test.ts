@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { answersUnauthorizedJson, isPublicPath, PUBLIC_SIGN_POST_MAX, publicPostTooLarge, TICKET_POST_MAX } from "@/lib/public-paths";
+import {
+  answersUnauthorizedJson,
+  API_JSON_MAX,
+  API_UPLOAD_MAX,
+  apiBodyProblem,
+  isApiPath,
+  isPublicPath,
+  PUBLIC_SIGN_POST_MAX,
+  publicPostTooLarge,
+  TICKET_POST_MAX,
+} from "@/lib/public-paths";
 
 describe("isPublicPath", () => {
   it.each([
@@ -28,9 +38,12 @@ describe("isPublicPath", () => {
     "/tickets",
     "/tickets/recupera",
     "/tickets/AbCdEf0123456789AbCdEf0123456789AbCdEf01234",
+    "/api/v1/me",
+    "/api/v1/customers/abc",
+    "/api/mcp",
   ])("%s is public", (p) => expect(isPublicPath(p)).toBe(true));
 
-  it.each(["/", "/loginx", "/login-x", "/api/authx", "/api/healthzz", "/healthx", "/api/health", "/impostazioni/stato-server", "/clienti", "/pratiche/1", "/s", "/t", "/api/t", "/api/tx/abc", "/trasferimenti", "/impostazioni", "/file", "/file/condivisioni", "/api/drive/list", "/brand", "/brandx/logo/a", "/api/settings/logo", "/preventivo", "/preventivox", "/api/preventivo", "/api/jobs/1/quote/pdf"])(
+  it.each(["/", "/loginx", "/login-x", "/api/authx", "/api/healthzz", "/healthx", "/api/health", "/impostazioni/stato-server", "/clienti", "/pratiche/1", "/s", "/t", "/api/t", "/api/tx/abc", "/trasferimenti", "/impostazioni", "/file", "/file/condivisioni", "/api/drive/list", "/brand", "/brandx/logo/a", "/api/settings/logo", "/preventivo", "/preventivox", "/api/preventivo", "/api/jobs/1/quote/pdf", "/api/v1x/me", "/api/mcpx", "/api/v2/me"])(
     "%s is protected",
     (p) => expect(isPublicPath(p)).toBe(false),
   );
@@ -94,5 +107,45 @@ describe("answersUnauthorizedJson (API calls without a session cookie)", () => {
     expect(answersUnauthorizedJson("HEAD", "/api/files/abc")).toBe(false);
     expect(answersUnauthorizedJson("POST", "/pratiche/1")).toBe(false);
     expect(answersUnauthorizedJson("POST", "/apix")).toBe(false);
+  });
+});
+
+describe("external API transport checks (apiBodyProblem)", () => {
+  const h = (o: Record<string, string>) => ({ get: (n: string) => o[n.toLowerCase()] ?? null });
+
+  it("recognises the API paths only", () => {
+    for (const p of ["/api/v1", "/api/v1/me", "/api/mcp", "/api/mcp/x"]) expect(isApiPath(p)).toBe(true);
+    for (const p of ["/api/v1x", "/api/mcpx", "/api/v2/me", "/clienti"]) expect(isApiPath(p)).toBe(false);
+  });
+
+  it("POST, PUT and PATCH need Content-Length: 411 without it, 411 when malformed or chunked", () => {
+    for (const m of ["POST", "PUT", "PATCH"]) {
+      expect(apiBodyProblem(m, "/api/v1/customers", h({}))?.status).toBe(411);
+      expect(apiBodyProblem(m, "/api/v1/customers", h({ "content-length": "abc" }))?.status).toBe(411);
+      expect(apiBodyProblem(m, "/api/v1/customers", h({ "content-length": "5", "transfer-encoding": "chunked" }))?.status).toBe(411);
+      expect(apiBodyProblem(m, "/api/v1/customers", h({ "content-length": "0" }))).toBeNull();
+    }
+    expect(apiBodyProblem("POST", "/api/mcp", h({}))?.code).toBe("length_required");
+  });
+
+  it("DELETE without a body is fine, a chunked DELETE is not", () => {
+    expect(apiBodyProblem("DELETE", "/api/v1/mail/drafts/1", h({}))).toBeNull();
+    expect(apiBodyProblem("DELETE", "/api/v1/mail/drafts/1", h({ "transfer-encoding": "chunked" }))?.status).toBe(411);
+  });
+
+  it("413 above 1 MB, except the two upload routes (9 MB)", () => {
+    expect(apiBodyProblem("POST", "/api/v1/customers", h({ "content-length": String(API_JSON_MAX) }))).toBeNull();
+    expect(apiBodyProblem("POST", "/api/v1/customers", h({ "content-length": String(API_JSON_MAX + 1) }))).toMatchObject({ status: 413, code: "payload_too_large" });
+    for (const p of ["/api/v1/files/upload", "/api/v1/jobs/abc/attachments"]) {
+      expect(apiBodyProblem("POST", p, h({ "content-length": String(API_UPLOAD_MAX) }))).toBeNull();
+      expect(apiBodyProblem("POST", p, h({ "content-length": String(API_UPLOAD_MAX + 1) }))?.status).toBe(413);
+    }
+    expect(apiBodyProblem("POST", "/api/v1/jobs/abc/notes", h({ "content-length": String(2 * 1024 * 1024) }))?.status).toBe(413);
+    expect(apiBodyProblem("POST", "/api/v1/mail/drafts/attachments", h({ "content-length": String(2 * 1024 * 1024) }))?.status).toBe(413);
+  });
+
+  it("GET and every other path are untouched", () => {
+    expect(apiBodyProblem("GET", "/api/v1/me", h({}))).toBeNull();
+    expect(apiBodyProblem("POST", "/api/auth/sign-in", h({}))).toBeNull();
   });
 });

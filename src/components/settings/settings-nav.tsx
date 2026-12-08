@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, BellRing, Building2, FileText, LifeBuoy, Tags, Image as ImageIcon, Link2, Mail, MessageSquareText, ReceiptText, Route, UsersRound, type LucideIcon } from "lucide-react";
+import { Activity, BellRing, Building2, FileText, LifeBuoy, Tags, Image as ImageIcon, Link2, Mail, MessageSquareText, Plug, ReceiptText, Route, UsersRound, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
@@ -22,6 +22,7 @@ const SECTIONS = [
   { href: "/impostazioni/rinnovi", label: "rinnovi", icon: BellRing },
   { href: "/impostazioni/link", label: "link", icon: Link2 },
   { href: "/impostazioni/stato-server", label: "statoServer", icon: Activity },
+  { href: "/impostazioni/api", label: "api", icon: Plug },
 ] as const satisfies readonly { href: string; label: string; icon: LucideIcon }[];
 
 /** Settings sub-navigation: a scrollable pill row on phones, a side list from md up. */
@@ -36,7 +37,7 @@ export function SettingsNav() {
     <nav aria-label={t("nav.aria")} className="-mx-4 md:mx-0">
       <ul className="flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:flex-col md:overflow-visible md:px-0 md:pb-0">
         {SECTIONS.map((s) => {
-          const active = pathname === s.href;
+          const active = pathname === s.href || (s.href === "/impostazioni/api" && pathname.startsWith(`${s.href}/`));
           return (
             <li key={s.href} className="shrink-0">
               <Link

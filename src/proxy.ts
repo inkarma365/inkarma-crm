@@ -1,6 +1,6 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { clientIp, TRUSTED_IP_HEADER } from "@/lib/client-ip";
-import { answersUnauthorizedJson, isPublicPath, publicPostTooLarge } from "@/lib/public-paths";
+import { answersUnauthorizedJson, apiBodyProblem, isPublicPath, publicPostTooLarge } from "@/lib/public-paths";
 import { loginUrl, NEXT_PATH_HEADER } from "@/lib/safe-next";
 import { type NextRequest, NextResponse } from "next/server";
 
@@ -11,6 +11,14 @@ export function proxy(request: NextRequest) {
   // forward(): even here the client-IP header is overwritten or dropped (/api/auth/x.png reaches Better Auth)
   if ((request.method === "GET" || request.method === "HEAD") && STATIC_FILE.test(pathname)) {
     return forward(request);
+  }
+  // external API: size and framing of the body are checked here, the key by the route's own wrapper
+  const bodyProblem = apiBodyProblem(request.method, pathname, request.headers);
+  if (bodyProblem) {
+    return NextResponse.json(
+      { error: { code: bodyProblem.code, message: bodyProblem.message }, requestId: crypto.randomUUID() },
+      { status: bodyProblem.status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } },
+    );
   }
   // unauthenticated public actions: refuse oversized bodies before they are read
   if (publicPostTooLarge(request.method, pathname, request.headers.get("content-length"))) {

@@ -5,9 +5,11 @@ import { getDb } from "@/db/client";
 import { getLocale, getT } from "@/i18n/server";
 import calendarActions from "@/i18n/messages/calendar-actions";
 import { requireUser } from "@/lib/session";
+import { confirmDomainAgentEdit } from "@/server/domains";
 import { userMessage } from "@/server/errors";
 import {
   cancelService,
+  confirmServiceAgentEdit,
   createService,
   deleteService,
   markDomainRenewed,
@@ -134,4 +136,27 @@ export async function markRenewalPaidAction(logId: string, customerId: string, r
     const p = pickPayment(raw);
     markRenewalPaid(getDb(), logId, { method: p.method, paidAt: p.paidAt, note: p.note }, uid);
   });
+}
+
+/**
+ * A person confirms a service or domain an agent wrote: its renewal reminders resume. The service
+ * layer refuses service accounts (assertPerson); the pages that show the item are revalidated.
+ */
+export async function confirmAgentEditAction(kind: "servizio" | "dominio", id: string, customerId?: string): Promise<ServiceActionResult> {
+  if ((kind !== "servizio" && kind !== "dominio") || !isId(id) || (customerId !== undefined && !isId(customerId))) {
+    return { ok: false, error: "Richiesta non valida" };
+  }
+  const user = await requireUser();
+  try {
+    if (kind === "servizio") confirmServiceAgentEdit(getDb(), id, user);
+    else confirmDomainAgentEdit(getDb(), id, user);
+    refresh(customerId);
+    if (kind === "dominio") {
+      revalidatePath("/domini");
+      revalidatePath(`/domini/${id}`);
+    }
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: userMessage(e, "confirmAgentEdit") };
+  }
 }

@@ -140,7 +140,7 @@ function originalSummary(m: MessageRow, withBody: boolean): DraftOriginal {
   };
 }
 
-function toViews(db: Db, user: MailUser, rows: DraftRow[], full: boolean): DraftView[] {
+export function toViews(db: Db, user: MailUser, rows: DraftRow[], full: boolean): DraftView[] {
   if (rows.length === 0) return [];
   const allowed = new Set(accessibleAccountIds(db, user));
   const accounts = new Map(
@@ -278,6 +278,12 @@ export function unapproved(row: DraftRow): Partial<typeof mailDraft.$inferInsert
 
 type Recipients = { to: Address[]; cc: Address[] };
 
+/** The recipients `createDraft` fills in for a reply (not a forward) when the caller gives none. */
+export function derivedReplyRecipients(db: Db, original: MessageRow, all: boolean): Recipients {
+  const r = replyRecipients(db, original, all);
+  return { to: r.to.slice(0, MAIL_LIMITS.recipients), cc: r.cc.slice(0, MAIL_LIMITS.recipients) };
+}
+
 /** Recipients of a reply: Reply-To or From; for a message we sent, the people it was sent to. */
 function replyRecipients(db: Db, original: MessageRow, all: boolean): Recipients {
   const own = db.select({ email: mailAccount.email }).from(mailAccount).all().map((a) => normalizeEmail(a.email));
@@ -399,8 +405,8 @@ export async function discardDraft(db: Db, user: MailUser, id: string, opts: { n
 
 /** Only a person with an account of the CRM may approve: never a system or assistant identity. */
 export function assertPerson(db: Db, user: MailUser): void {
-  const row = db.select({ banned: userTable.banned }).from(userTable).where(eq(userTable.id, user.id)).get();
-  if (!row || row.banned) throw userError(mailErrors, "drafts.notAllowed");
+  const row = db.select({ banned: userTable.banned, isService: userTable.isService }).from(userTable).where(eq(userTable.id, user.id)).get();
+  if (!row || row.banned || row.isService) throw userError(mailErrors, "drafts.notAllowed");
 }
 
 /** Mailboxes the content of a draft is taken from: where it is sent, plus the quoted/forwarded originals. */

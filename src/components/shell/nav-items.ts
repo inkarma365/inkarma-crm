@@ -9,6 +9,7 @@ import {
   Mail,
   MailCheck,
   Settings,
+  ShieldCheck,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -17,6 +18,8 @@ import {
 export type NavLabelKey =
   | "nav.today"
   | "nav.mail"
+  | "nav.approvals"
+  | "nav.approvalsShort"
   | "nav.tickets"
   | "nav.projects"
   | "nav.calendar"
@@ -37,15 +40,16 @@ export type NavItem = {
   icon: LucideIcon;
   adminOnly?: boolean;
   /** A live counter shown on the item. */
-  badge?: "mail" | "tickets";
+  badge?: "mail" | "tickets" | "approvals";
   /** Hidden unless the viewer has this feature (decided on the server, see `ShellFeatures`). */
-  requires?: "tickets";
+  requires?: "tickets" | "approvals";
 };
 
 /** Main destinations: shown in the sidebar and in the mobile bottom bar. */
 export const MAIN_NAV: NavItem[] = [
   { href: "/", labelKey: "nav.today", shortLabelKey: "nav.today", icon: LayoutDashboard },
   { href: "/posta", labelKey: "nav.mail", shortLabelKey: "nav.mail", icon: Mail, badge: "mail" },
+  { href: "/approvazioni", labelKey: "nav.approvals", shortLabelKey: "nav.approvalsShort", icon: ShieldCheck, badge: "approvals", requires: "approvals" },
   { href: "/assistenza", labelKey: "nav.tickets", shortLabelKey: "nav.tickets", icon: LifeBuoy, badge: "tickets", requires: "tickets" },
   { href: "/progetti", labelKey: "nav.projects", shortLabelKey: "nav.projects", icon: FolderKanban },
   { href: "/calendario", labelKey: "nav.calendar", shortLabelKey: "nav.calendar", icon: CalendarDays },
@@ -68,8 +72,8 @@ export function isActivePath(pathname: string, href: string): boolean {
 /** The only user data client shell components receive (keeps id/email out of the RSC payload). */
 export type ShellUser = { name: string; role: "admin" | "user" };
 
-/** What the viewer may use, computed on the server; `ticketBadge` is the first value of the Assistenza counter. */
-export type ShellFeatures = { tickets: boolean; ticketBadge: number };
+/** What the viewer may use, computed on the server; `ticketBadge` and `approvalsBadge` are the first values of their counters. */
+export type ShellFeatures = { tickets: boolean; ticketBadge: number; approvals: boolean; approvalsBadge: number };
 
 /** The items of `items` this viewer may see. */
 export const visibleNav = (items: NavItem[], features: ShellFeatures): NavItem[] => items.filter((i) => !i.requires || features[i.requires]);

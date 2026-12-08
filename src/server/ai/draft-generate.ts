@@ -273,12 +273,13 @@ function claimDraft(
   create: { accountId: string; kind: DraftKind; replyToMessageId: string | null },
   automatic: boolean,
   now: Date,
+  origin: "ai" | "api",
 ): Claim {
   let row = existing;
   if (!row) {
     const created = createDraft(db, user, create, { now });
     db.update(mailDraft)
-      .set({ status: "generazione", origin: "ai", ...(automatic ? { createdById: null } : {}) })
+      .set({ status: "generazione", origin, ...(automatic ? { createdById: null } : {}) })
       .where(eq(mailDraft.id, created.id))
       .run();
     row = db.select().from(mailDraft).where(eq(mailDraft.id, created.id)).get()!;
@@ -361,8 +362,12 @@ function resolve(db: Db, user: MailUser, req: ReturnType<typeof draftGenerateSch
 }
 
 /** Throws `UserError` («… non trovata») when the request points at something the user may not see. */
-export function checkGenerateAccess(db: Db, user: MailUser, input: DraftGenerateInput): void {
-  resolve(db, user, draftGenerateSchema.parse(input));
+export function checkGenerateAccess(db: Db, user: MailUser, input: DraftGenerateInput, deps?: AiDeps): void {
+  const { target, account } = resolve(db, user, draftGenerateSchema.parse(input));
+  if (!deps) return;
+  // the same refusals `writeDraft` raises, so a caller learns of them before spending any quota
+  assertAiAllowed(db, account, target);
+  if (!llmOf(deps)) throw new UserError(AI_OFF);
 }
 
 /** `aiEnabled` of the mailbox that writes and of the one the quoted email lives in. */
@@ -390,6 +395,8 @@ export type WriteOptions = {
   signal?: AbortSignal;
   /** Language of the progress steps (default Italian). */
   locale?: Locale;
+  /** `api`: written for an external agent (default `ai`). */
+  origin?: "ai" | "api";
 };
 
 /**
@@ -402,7 +409,7 @@ export async function writeDraft(
   input: DraftGenerateInput,
   deps: AiDeps,
   onEvent: (event: DraftEvent) => void,
-  { automatic = false, signal, locale = "it" }: WriteOptions = {},
+  { automatic = false, signal, locale = "it", origin = "ai" }: WriteOptions = {},
 ): Promise<DraftDone> {
   const req = draftGenerateSchema.parse(input);
   const { draft, target, account } = resolve(db, user, req);
@@ -421,6 +428,7 @@ export async function writeDraft(
     { accountId: account.id, kind, replyToMessageId: target?.id ?? null },
     automatic,
     deps.now(),
+    origin,
   );
   const { row } = claim;
   const meter = newMeter(model);
@@ -478,7 +486,7 @@ export async function writeDraft(
       .update(mailDraft)
       .set({
         status: "da_approvare",
-        origin: "ai",
+        origin,
         subject,
         body,
         instructions: req.instructions,
@@ -521,6 +529,25 @@ export async function writeDraft(
 
 const running = globalThis as { __crmAiGenerations?: Map<string, number> };
 
+/**
+ * One of the user's `MAX_GENERATIONS_PER_USER` concurrent generation slots. Returns the function that
+ * gives it back (call it in a `finally`), or null when the user already has them all running.
+ * Shared by the web UI and the external API: a service account counts as one user.
+ */
+export function acquireGenerationSlot(userId: string): (() => void) | null {
+  const counts = (running.__crmAiGenerations ??= new Map());
+  if ((counts.get(userId) ?? 0) >= MAX_GENERATIONS_PER_USER) return null;
+  counts.set(userId, (counts.get(userId) ?? 0) + 1);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    const left = (counts.get(userId) ?? 1) - 1;
+    if (left > 0) counts.set(userId, left);
+    else counts.delete(userId);
+  };
+}
+
 /** The message for the user; unexpected errors are logged without any mail content. */
 export function draftErrorMessage(e: unknown, locale: Locale = "it"): string {
   if (e instanceof UserError) return userMessage(e, "ai:bozza", locale);
@@ -540,20 +567,17 @@ export async function generateDraft(
   onEvent: (event: DraftEvent) => void,
   { signal, locale = "it" }: { signal?: AbortSignal; locale?: Locale } = {},
 ): Promise<DraftDone | null> {
-  const counts = (running.__crmAiGenerations ??= new Map());
-  if ((counts.get(user.id) ?? 0) >= MAX_GENERATIONS_PER_USER) {
+  const release = acquireGenerationSlot(user.id);
+  if (!release) {
     onEvent({ type: "error", message: tFor(ai, locale)("draft.tooMany") });
     return null;
   }
-  counts.set(user.id, (counts.get(user.id) ?? 0) + 1);
   try {
     return await writeDraft(db, user, req, deps, onEvent, { signal, locale });
   } catch (e) {
     onEvent({ type: "error", message: draftErrorMessage(e, locale) });
     return null;
   } finally {
-    const left = (counts.get(user.id) ?? 1) - 1;
-    if (left > 0) counts.set(user.id, left);
-    else counts.delete(user.id);
+    release();
   }
 }

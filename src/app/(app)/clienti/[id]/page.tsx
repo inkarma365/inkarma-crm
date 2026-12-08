@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { AddressSummary } from "@/components/address/address-summary";
+import { ContactChangedNotice } from "@/components/customer/contact-changed-notice";
 import { CustomerDocumentsCard } from "@/components/customer/documents-card";
 import { CustomerDomainsCard } from "@/components/customer/domains-card";
 import { CustomerEditDialog } from "@/components/customer/customer-edit-dialog";
@@ -72,6 +73,7 @@ export default async function ClientePage({ params }: { params: Promise<{ id: st
           </div>
           <CustomerEditDialog customer={c} />
         </div>
+        {c.contactChangedByServiceAt && <ContactChangedNotice customerId={c.id} />}
         <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
           {c.phone && (
             <a href={`tel:${c.phone.replace(/[^\d+]/g, "")}`} className="inline-flex min-h-11 items-center gap-1.5 underline-offset-4 hover:underline md:min-h-0">

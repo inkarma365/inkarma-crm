@@ -65,6 +65,7 @@ export function draftHeading(
   locale: Locale = "it",
 ): { title: string; detail: string | null; byAssistant: boolean } {
   const t = tFor(mailCompose, locale);
+  if (draft.origin === "api") return { title: "Proposta dall'agente", detail: null, byAssistant: true };
   if (draft.origin !== "ai") return { title: t(`kind.${draft.kind}`), detail: null, byAssistant: false };
   if (draft.edited) return { title: t("heading.edited"), detail: null, byAssistant: true };
   const detail = [draft.model ? modelName(draft.model) : null, costLabel(draft.costUsd, locale)].filter(Boolean).join(" · ");

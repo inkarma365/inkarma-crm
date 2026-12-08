@@ -15,6 +15,23 @@ export type NewsTranslation = { title: string; items: { title: string; text: str
 
 /** Croatian text of each release, by release number `n`; items in the same order as `NEWS`. */
 export const NEWS_HR: Readonly<Record<number, NewsTranslation>> = {
+  15: {
+    title: "Vanjski AI agenti: agent može raditi u CRM-u s vlastitim ključem",
+    items: [
+      {
+        title: "Ključevi i servisni računi",
+        text: "U novoj stavci Postavki za vanjske agente stvaraš servisni račun (identitet agenta, bez lozinke) i generiraš mu ključ. Ključ se vidi samo jednom: kopiraj ga odmah. Svaki ključ ima rok valjanosti i možeš ga ograničiti na određene IP adrese.",
+      },
+      {
+        title: "Uska prava koja se mogu smanjiti",
+        text: "Biraš „Sola lettura“ (samo čitanje), „Operativo“ (operativni rad) ili pojedinačna prava: najosjetljivija (kontakt s klijentima, zatvaranje projekata, pošta) biraju se samo ručno i istaknuta su. Nakon stvaranja prava i dnevna ograničenja mogu se samo smanjiti; za proširenje treba novi ključ.",
+      },
+      {
+        title: "Zapisnik, prekidač i opoziv",
+        text: "Zapisnik prikazuje svaki zahtjev agenta, s filtrima i izvozom u CSV. Ključ možeš odmah opozvati ili prekidačem isključiti sav vanjski pristup. Svi administratori dobivaju obavijest kada se ključ stvori, opozove ili smanji, a za izmjene je potrebna prijava mlađa od 15 minuta.",
+      },
+    ],
+  },
   14: {
     title: "Dodatne usluge, plaćanja i opomene",
     items: [

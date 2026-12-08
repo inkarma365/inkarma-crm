@@ -48,7 +48,13 @@ export function editJob(
   db: Db,
   jobId: string,
   rawPatch: JobEditPatch,
-  opts: { byUserId: string; expectedUpdatedAt: number },
+  opts: {
+    byUserId: string;
+    /** The project page's guard. Omit it when `check` guards the write instead (the API's If-Match). */
+    expectedUpdatedAt?: number;
+    /** Runs inside the transaction on the stored job, before anything else; it may throw to refuse (nothing is written). */
+    check?: (tx: Db, stored: Job) => void;
+  },
   deps: Deps,
 ): { job: Job; addedAssigneeIds: string[]; changes: string[] } {
   const patch = jobEditPatch.parse(rawPatch);
@@ -57,8 +63,9 @@ export function editJob(
     const tx = asTx(t);
     const prev = tx.select().from(job).where(eq(job.id, jobId)).get();
     if (!prev) throw userError(notifyErrors, "job.notFound");
+    opts.check?.(tx, prev);
     if (isTerminal(prev.status)) throw userError(notifyErrors, "job.closed");
-    if (prev.updatedAt.getTime() !== opts.expectedUpdatedAt) throw userError(notifyErrors, "job.stale");
+    if (opts.expectedUpdatedAt !== undefined && prev.updatedAt.getTime() !== opts.expectedUpdatedAt) throw userError(notifyErrors, "job.stale");
     const prevFields: EditableJobFields = { ...prev, ...currentSelection(tx, jobId) };
     const at = new Date(Math.max(deps.now().getTime(), prev.updatedAt.getTime() + 1));
     let r: ReturnType<typeof updateJobDetails>;

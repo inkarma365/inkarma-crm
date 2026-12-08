@@ -340,6 +340,11 @@ export const quoteSettingsSchema = z.strictObject({
   attachPdfByDefault: z.boolean({ error: m("quote.value") }),
 });
 
+/** The `api` block (Impostazioni › API): the kill switch of the external API (env API_DISABLED=1 always wins). */
+export const apiSettingsSchema = z.strictObject({
+  enabled: z.boolean({ error: "Indica se attivare l'API esterna" }),
+});
+
 // ── Assistenza (Impostazioni › Assistenza) ───────────────────────────────────────────────────
 
 const slaHours = z

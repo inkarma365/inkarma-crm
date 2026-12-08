@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { RenewButton } from "@/components/service/renew-button";
+import { AgentEditNotice } from "@/components/service/agent-edit-notice";
 import { AddServiceButton } from "@/components/service/service-form-dialog";
 import { ServiceRowActions } from "@/components/service/service-row-actions";
 import { type ServiceFormData, type ServiceFormOptions } from "@/components/service/types";
@@ -238,6 +239,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
                           {r.s.description} {r.addon && <Badge variant="secondary">aggiuntivo</Badge>}
                         </p>
                         <p className="text-xs text-muted-foreground">{[r.kind, r.domain, r.small].filter(Boolean).join(" · ")}</p>
+                        {r.s.agentEditedAt && <AgentEditNotice kind="servizio" id={r.s.id} customerId={customerId} />}
                       </td>
                       <td className="px-2 py-2.5 align-top">{tl(`services.period.${r.s.period}`)}</td>
                       <td className="px-2 py-2.5 text-right align-top whitespace-nowrap">{fmt.euro(r.s.priceCents)}</td>
@@ -259,6 +261,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
                           <ExternalLink className="size-3 text-muted-foreground" aria-hidden />
                         </Link>
                         <p className="text-xs text-muted-foreground">{t("services.managedRenewal")}</p>
+                        {d.agentEdited && <AgentEditNotice kind="dominio" id={d.id} customerId={customerId} />}
                       </td>
                       <td className="px-2 py-2.5 align-top">{t("services.yearly")}</td>
                       <td className="px-2 py-2.5 text-right align-top whitespace-nowrap">{d.renewalPriceCents != null ? fmt.euro(d.renewalPriceCents) : "—"}</td>
@@ -280,6 +283,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
                       {r.s.description} {r.addon && <Badge variant="secondary">aggiuntivo</Badge>}
                     </p>
                     <p className="text-xs text-muted-foreground">{[r.kind, r.domain, r.small].filter(Boolean).join(" · ")}</p>
+                    {r.s.agentEditedAt && <AgentEditNotice kind="servizio" id={r.s.id} customerId={customerId} />}
                     <p className="text-sm">
                       {fmt.euro(r.s.priceCents)} · {tl(`services.period.${r.s.period}`).toLowerCase()}{" "}
                       <span className="text-muted-foreground">{t("services.perYear", { annual: fmt.euro(annualCents(r.s.priceCents, r.s.period)) })}</span>
@@ -304,6 +308,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
                   </p>
                   <DueBadge dueKey={d.dueDate} todayKey={todayKey} t={t} fmt={fmt} />
                   </div>
+                  {d.agentEdited && <AgentEditNotice kind="dominio" id={d.id} customerId={customerId} />}
                   {domainRenewal(d)}
                 </li>
               ))}

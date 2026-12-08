@@ -85,6 +85,11 @@ export default async function ShareDetailPage({ params }: { params: Promise<{ id
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <ShareStatusBadge status={status} />
         <ShareKindBadge kind={share.kind} />
+        {share.proposedByActionId && (
+          <Badge variant="outline" className="font-normal">
+            Proposta dall&apos;agente
+          </Badge>
+        )}
         {share.passwordHash && (
           <Badge variant="outline" className="font-normal">
             <Lock aria-hidden /> {t("detail.withPassword")}

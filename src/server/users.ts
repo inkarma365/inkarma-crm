@@ -162,18 +162,20 @@ function serialized<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-/** Everybody, active users first, then by name. */
+/** Every person, active ones first, then by name (service accounts of the API are managed elsewhere). */
 export function listTeam(db: Db): TeamMember[] {
   return db
     .select(memberCols)
     .from(user)
+    .where(eq(user.isService, false))
     .orderBy(desc(sql`coalesce(${user.banned}, 0) = 0`), asc(user.name))
     .all()
     .map(toMember);
 }
 
 function getMember(db: Db, id: string): TeamMember {
-  const r = db.select(memberCols).from(user).where(eq(user.id, id)).get();
+  // a service account is not a person: no role change, deactivation or password reset from the team page
+  const r = db.select(memberCols).from(user).where(and(eq(user.id, id), eq(user.isService, false))).get();
   if (!r) throw userError(msg, "users.notFound");
   return toMember(r);
 }

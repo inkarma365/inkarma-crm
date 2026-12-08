@@ -51,6 +51,13 @@ export type Settings = {
   quote: QuoteSettings;
   /** Support tickets (docs/assistenza/DESIGN.md). */
   tickets: TicketSettings;
+  /** External API for AI agents (docs/api/DESIGN.md). Off by default. */
+  api: ApiSettings;
+};
+
+export type ApiSettings = {
+  /** Kill switch: off = 503 on /api/v1 and /api/mcp. */
+  enabled: boolean;
 };
 
 export type QuoteSettings = {
@@ -236,4 +243,5 @@ export const DEFAULT_SETTINGS: Settings = {
   links: [],
   quote: { amountNote: "", vatRate: 22, validityDays: 30, attachPdfByDefault: true },
   tickets: DEFAULT_TICKET_SETTINGS,
+  api: { enabled: false },
 };

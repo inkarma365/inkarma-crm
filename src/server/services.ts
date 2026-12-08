@@ -8,6 +8,8 @@ import { PAYMENT_METHODS, PAYMENT_NOTE_MAX, type PaymentMethod } from "@/domain/
 import { isReminderDays, REMINDER_DAYS_ERROR } from "@/domain/reminder-days";
 import { addDaysKey, isDateKey, romeDateKey } from "@/domain/rome-time";
 import { UserError, userError } from "@/server/errors";
+import { assertPerson } from "@/server/mail/drafts";
+import type { MailUser } from "@/server/mail/access";
 import { listRenewals, type RenewalItem } from "@/server/renewals";
 import { z } from "@/lib/zod-it";
 import msg from "@/i18n/messages/server-core";
@@ -98,32 +100,84 @@ function renewalAnchor(db: Db, i: { nextRenewalAt: string; startedAt: string | n
   return anchorDayFor(i.nextRenewalAt, i.startedAt);
 }
 
-function getService(db: Db, id: string): Service {
+/** The service, or a `UserError` "Servizio non trovato". */
+export function getService(db: Db, id: string): Service {
   const s = db.select().from(service).where(eq(service.id, id)).get();
   if (!s) throw userError(msg, "notFound.service");
   return s;
 }
 
-export function createService(db: Db, customerId: string, input: ServiceInput, byUserId: string, now: Date = new Date()): Service {
+/**
+ * `byServiceAccount`: the write comes from the external API. It sets `agentEditedAt`, which keeps
+ * the renewal reminders of the service suspended until a person confirms it (the reminder email is
+ * customer-facing and must never carry text an agent wrote without a person looking at it).
+ */
+export type ServiceWriteOptions = { byServiceAccount?: boolean };
+
+export function createService(
+  db: Db,
+  customerId: string,
+  input: ServiceInput,
+  byUserId: string,
+  now: Date = new Date(),
+  opts: ServiceWriteOptions = {},
+): Service {
   const i = serviceInput.parse(input);
   if (!db.select({ id: customer.id }).from(customer).where(eq(customer.id, customerId)).get()) throw userError(msg, "notFound.customer");
   checkDomain(db, customerId, i.domainId);
   checkParent(db, customerId, null, i.parentServiceId, null);
   return db
     .insert(service)
-    .values({ id: crypto.randomUUID(), customerId, ...i, renewalAnchorDay: renewalAnchor(db, i), createdById: byUserId, createdAt: now, updatedAt: now })
+    .values({
+      id: crypto.randomUUID(),
+      customerId,
+      ...i,
+      renewalAnchorDay: renewalAnchor(db, i),
+      createdById: byUserId,
+      createdAt: now,
+      updatedAt: now,
+      ...(opts.byServiceAccount ? { agentEditedAt: now } : {}),
+    })
     .returning()
     .get();
 }
 
-export function updateService(db: Db, id: string, input: ServiceInput, now: Date = new Date()): Service {
+/**
+ * `check` (optional) sees the stored service right before the write, in the same transaction: the
+ * external API passes its If-Match comparison here, so nothing can change in between.
+ */
+export type ServiceCheck = (current: Service) => void;
+
+export function updateService(
+  db: Db,
+  id: string,
+  input: ServiceInput,
+  now: Date = new Date(),
+  check?: ServiceCheck,
+  opts: ServiceWriteOptions = {},
+): Service {
   const i = serviceInput.parse(input);
-  const prev = getService(db, id);
-  checkDomain(db, prev.customerId, i.domainId);
-  checkParent(db, prev.customerId, id, i.parentServiceId, prev.parentServiceId);
-  // an edit that keeps the date keeps the anchor too (28 Feb of a series of the 31st)
-  const anchor = i.nextRenewalAt !== prev.nextRenewalAt ? { renewalAnchorDay: renewalAnchor(db, i) } : {};
-  return db.update(service).set({ ...i, ...anchor, updatedAt: now }).where(eq(service.id, id)).returning().get()!;
+  return db.transaction((tx) => {
+    const prev = getService(tx as unknown as Db, id);
+    check?.(prev);
+    checkDomain(tx as unknown as Db, prev.customerId, i.domainId);
+    checkParent(tx as unknown as Db, prev.customerId, id, i.parentServiceId, prev.parentServiceId);
+    // an edit that keeps the date keeps the anchor too (28 Feb of a series of the 31st)
+    const anchor = i.nextRenewalAt !== prev.nextRenewalAt ? { renewalAnchorDay: renewalAnchor(tx as unknown as Db, i) } : {};
+    return tx
+      .update(service)
+      .set({ ...i, ...anchor, updatedAt: now, ...(opts.byServiceAccount ? { agentEditedAt: now } : {}) })
+      .where(eq(service.id, id))
+      .returning()
+      .get()!;
+  });
+}
+
+/** A person confirms what an agent wrote: the renewal reminders of the service resume. Service accounts are refused. */
+export function confirmServiceAgentEdit(db: Db, id: string, user: MailUser): void {
+  assertPerson(db, user);
+  getService(db, id);
+  db.update(service).set({ agentEditedAt: null }).where(eq(service.id, id)).run();
 }
 
 export function deleteService(db: Db, id: string): void {
@@ -135,9 +189,15 @@ export function deleteService(db: Db, id: string): void {
  * Ended service: out of totals, renewals and reminders, but kept in the history. Its add-ons stay
  * active unless `withChildren` is asked for.
  */
-export function cancelService(db: Db, id: string, now: Date = new Date(), { withChildren = false } = {}): void {
-  getService(db, id);
+export function cancelService(
+  db: Db,
+  id: string,
+  now: Date = new Date(),
+  { withChildren = false, check }: { withChildren?: boolean; check?: ServiceCheck } = {},
+): void {
   db.transaction((tx) => {
+    const current = getService(tx as unknown as Db, id);
+    check?.(current);
     tx.update(service).set({ cancelledAt: now, updatedAt: now }).where(eq(service.id, id)).run();
     if (withChildren) {
       tx.update(service)
@@ -148,9 +208,15 @@ export function cancelService(db: Db, id: string, now: Date = new Date(), { with
   });
 }
 
-export function reactivateService(db: Db, id: string, now: Date = new Date()): void {
-  getService(db, id);
-  db.update(service).set({ cancelledAt: null, updatedAt: now }).where(eq(service.id, id)).run();
+/** `byServiceAccount`: an agent reactivating a service can restart its customer reminders, so they wait for a person's confirm. */
+export function reactivateService(db: Db, id: string, now: Date = new Date(), check?: ServiceCheck, opts: ServiceWriteOptions = {}): void {
+  db.transaction((tx) => {
+    check?.(getService(tx as unknown as Db, id));
+    tx.update(service)
+      .set({ cancelledAt: null, updatedAt: now, ...(opts.byServiceAccount ? { agentEditedAt: now } : {}) })
+      .where(eq(service.id, id))
+      .run();
+  });
 }
 
 // ── Renewals and payments ────────────────────────────────────────────────────────────────────
@@ -203,15 +269,20 @@ export function markServiceRenewed(
   byUserId: string | null,
   now: Date = new Date(),
   payment?: RenewalPaymentInput,
+  { check, byServiceAccount }: ServiceWriteOptions & { check?: ServiceCheck } = {},
 ): { from: string; to: string } {
   const p = payment ? renewalPaymentInput.parse(payment) : null;
   return db.transaction((tx) => {
     const s = tx.select().from(service).where(eq(service.id, id)).get();
     if (!s) throw userError(msg, "notFound.service");
+    check?.(s);
     if (s.cancelledAt) throw userError(msg, "services.cancelled");
     if (p?.expectedFrom && p.expectedFrom !== s.nextRenewalAt) throw new UserError(STALE_RENEWAL);
     const to = nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt, s.renewalAnchorDay);
-    tx.update(service).set({ nextRenewalAt: to, updatedAt: now }).where(eq(service.id, id)).run();
+    tx.update(service)
+      .set({ nextRenewalAt: to, updatedAt: now, ...(byServiceAccount ? { agentEditedAt: now } : {}) })
+      .where(eq(service.id, id))
+      .run();
     tx.insert(renewalLog)
       .values({
         id: crypto.randomUUID(),
@@ -352,6 +423,8 @@ export type CustomerDomainRow = {
   renewalPriceCents: number | null;
   /** Effective expiry day, null when unknown. */
   dueDate: string | null;
+  /** An agent wrote it and no person confirmed it yet: reminders are suspended. */
+  agentEdited: boolean;
 };
 
 export type CustomerServicesSummary = {
@@ -379,7 +452,7 @@ export function customerServicesSummary(db: Db, customerId: string): CustomerSer
     .from(domainName)
     .where(and(eq(domainName.customerId, customerId), eq(domainName.managedByUs, true)))
     .all()
-    .map((d) => ({ id: d.id, name: displayDomainName(d.name), renewalPriceCents: d.renewalPriceCents, dueDate: effectiveExpiryKey(d) }))
+    .map((d) => ({ id: d.id, name: displayDomainName(d.name), renewalPriceCents: d.renewalPriceCents, dueDate: effectiveExpiryKey(d), agentEdited: d.agentEditedAt !== null }))
     .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.name.localeCompare(b.name));
 
   const active = services.filter((s) => !s.cancelledAt);
