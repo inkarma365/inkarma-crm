@@ -15,109 +15,106 @@ Regole:
 
 ### API esterna per agenti AI
 
-Specifica in [docs/api/DESIGN.md](docs/api/DESIGN.md), piano in [docs/api/PLAN.md](docs/api/PLAN.md); resoconti dei sotto-agenti in
-`docs/api/reports/`.
+Un agente AI gestisce il CRM via REST (`/api/v1`) e via MCP (`/api/mcp`) con chiavi create dall'area admin. Tutto ciò che arriva a
+terzi passa da una approvazione umana; non esiste nessuna eliminazione (salvo lo scarto delle proprie bozze di posta).
+Guida d'uso: [docs/api/README.md](docs/api/README.md). Specifica: [docs/api/DESIGN.md](docs/api/DESIGN.md), piano
+[docs/api/PLAN.md](docs/api/PLAN.md), resoconti dei sotto-agenti in `docs/api/reports/`.
 
-- **Schema e migrazione** `20261208143756_api_esterna`: colonna `user.is_service` (default false), colonna
-  `customer.contactChangedByServiceAt` (segnalino «email cambiata da un account di servizio», lo scrive l'API e lo legge la pagina
-  approvazioni) e tabelle `api_key`, `api_audit`, `api_audit_agg`, `api_idempotency`, `api_quota`, `api_action`.
-- **Impostazioni**: blocco `api: { enabled }`, spento di default (kill switch; `API_DISABLED=1` vincerà sempre).
-- **Account di servizio** (`src/server/api/service-accounts.ts`): nessun login (hook `databaseHooks.session.create.before` in
-  `auth-core.ts`, nessuna riga `account`), mai approvano (`assertPerson` rifiuta `isService`), esclusi da assegnatari, elenchi
-  utenti, `listTeam` (quindi niente reset password o disattivazione dalla pagina utenti) e da `notify`. Disattivarli annulla le
-  loro `api_action` in attesa.
-- **Nucleo di sicurezza** (`src/server/api/`, senza HTTP): chiavi `inkcrm_<keyId>_<secret>` con hash HMAC-SHA256 e pepper
-  (`API_KEY_PEPPER`, obbligatoria in produzione salvo `API_DISABLED=1`: la verifica `check-env` la richiede), creazione, revoca e
-  modifica solo in riduzione di scope e limiti; scope con preset e requisito «uno qualsiasi»; allowlist CIDR IPv4/IPv6 senza
-  dipendenze; errori tipizzati; ETag forte; rate limit a token bucket e blocco per IP dopo 20 autenticazioni fallite al minuto;
-  quote giornaliere atomiche (giorno Europe/Rome); idempotenza con prenotazione atomica; audit con aggregati dei fallimenti e pulizia
-  giornaliera (worker `API_WORKER=off` per spegnerlo) con avviso agli admin 7 giorni prima della scadenza di una chiave;
-  `authenticate` con tutti i controlli del punto 3 della specifica e `isApiEnabled` (kill switch).
-- **Registro e pipeline HTTP**: ogni operazione si dichiara in `src/server/api/ops/*.ts` (`defineOperation`: scope statici, `anyOf`
-  o funzione dell'input, classe di rate limit con costo per i batch, quota, `If-Match`, `bodyKind` json/raw/multipart, risposta
-  JSON o stream). Una sola route `src/app/api/v1/[...path]` instrada sul registro (404, 405 con `Allow`, `OPTIONS` 405, nessun
-  CORS) e `runOperation` esegue i passi 4-12 della specifica (riusabile dal server MCP): rate limit prima degli scope,
-  validazione prima di prenotare l'`Idempotency-Key` (la prenotazione si libera se l'azione non è stata eseguita), DTO filtrato
-  dallo schema di output, `ETag`, `Cache-Control: no-store`, `X-Request-Id`, audit per richiesta e aggregati per 401, 403 e 429.
-  Operazioni `GET /me` e `GET /openapi.json` (OpenAPI 3.1 generata dal registro, con `x-scopes`). Il proxy lascia passare
-  `/api/v1` e `/api/mcp` senza cookie, impone `Content-Length` sulle mutazioni (411) e i limiti sul body (1 MB, 9 MB per gli upload,
-  413 in JSON). Test di sicurezza generati dal registro (`tests/unit/api-security.test.ts`) e helper `tests/helpers/api.ts`.
-- **Area admin `/impostazioni/api`** (voce «API esterna» in `settings-nav`): interruttore con stato di `API_DISABLED`, account di
-  servizio (crea, rinomina, disattiva; caselle di posta con una checkbox per casella che chiama `setAccountAccess`: l'editor ACL di
-  Posta elenca solo persone, gli account di servizio ne sono esclusi, quindi `setServiceMailAccess` in `src/server/api/admin.ts`
-  riscrive le altre righe invariate e mette `notify=false`), elenco chiavi con quote usate e richieste/errori a 24 ore, dialog «Nuova
-  chiave» (preset, scope raggruppati con quelli ad alto rischio evidenziati, avviso di separazione con spunta, scadenza, CIDR, quote),
-  modifica solo in riduzione, revoca con conferma, registro con filtri (`chiave`, `stato`, `operazione`, `dal`, `al`) e
-  `GET /impostazioni/api/registro/export` (CSV, solo admin, celle con `= + - @` o tab/CR neutralizzate con un apice).
-  Le action (`actions.ts`) usano `requireAdmin` e poi `recentSessionProblem()` (`src/lib/recent-session.ts`: sessione completa di
-  better-auth, `session.createdAt` < 15 minuti e niente `impersonatedBy`; altrimenti messaggio italiano, nessun redirect).
-  `keys.ts` non ha dipendenze di notifica: creazione, revoca e riduzione degli scope avvisano tutti gli admin dalle action
-  (`notifyAdmins`). Test: `tests/unit/api-admin-actions.test.ts`, e2e `tests/e2e/api-keys.spec.ts`. `playwright.config.ts` passa
-  `API_KEY_PEPPER` al server e2e (in produzione senza, `getPepper` lancia).
-- **Prime operazioni di business** (Task 5, `src/server/api/ops/{catalog,search,customers,services}.ts`, DTO in `src/server/api/dto/`):
-  `GET /catalog`, `GET /search` (solo i gruppi coperti dagli scope `*:read` della chiave), clienti (`GET/POST /customers`,
-  `GET/PATCH /customers/{id}`; i campi email, telefono, indirizzo e consenso privacy richiedono `customers:contact`, gli altri
-  `customers:write`), servizi (`GET/POST /customers/{id}/services`, `PATCH /services/{id}`, `renew`, `cancel`, `reactivate` con
-  `If-Match` sull'ETag del servizio: un secondo rinnovo con l'ETag vecchio risponde 412), `GET /renewals`, documenti cliente (elenco e
-  download in streaming con quota `download_bytes`). Un cambio di email o telefono fatto da un account di servizio valorizza
-  `customer.contactChangedByServiceAt`. `updateCustomer` e le scritture dei servizi accettano un controllo eseguito nella stessa
-  transazione della scrittura. Paginazione a cursore in `src/server/api/pagination.ts`, helper di test della denylist in
-  `tests/helpers/api-denylist.ts`.
-- **Progetti, attività, calendario** (Task 6, `src/server/api/ops/{jobs,tasks,events}.ts`, DTO in `src/server/api/dto/{jobs,tasks,events}.ts`, letture in `src/server/api/job-read.ts`):
-  `GET/POST /jobs`, `GET/PATCH /jobs/{id}` (ETag sui campi del progetto, categorie e servizi: una nota dell'agente non lo invalida), `POST /jobs/{id}/notes`,
-  `POST /jobs/{id}/status` (`If-Match`; mai email al cliente né link; `chiuso` e `annullato` richiedono anche `jobs:close`; `proposta_inviata`
-  e la risposta al preventivo restano del flusso preventivo), `PUT/DELETE /jobs/{id}/assignees/{userId}` (solo persone attive),
-  `POST /jobs/{id}/attachments` (multipart, foto fino a 8 MB, quota `upload_bytes` prima della scrittura), `GET/POST /tasks`,
-  `PATCH /tasks/{id}`, `complete`, `reopen` (un'attività non accessibile all'account è 404), `GET/POST /events`, `PATCH /events/{id}`
-  (intervallo massimo 92 giorni, orari `Europe/Rome`, sincronizzazione Google Calendar come per una persona). `manualStatusError` ora è
-  applicata nel servizio (`changeStatusManually` in `quote.ts`, dentro la transazione del cambio di stato), usata dall'action e dall'API.
-  `editJob`, `updateTask` e `updateEvent` accettano un controllo `check` eseguito nella transazione della scrittura (If-Match).
-  Il token pubblico del progetto non compare in nessuna risposta né nei record di idempotenza.
-- **Domini** (Task 7, `src/server/api/ops/domains.ts`, DTO in `src/server/api/dto/domains.ts`): `GET/POST /domains`, `GET/PATCH /domains/{id}`,
-  `POST /domains/{id}/whois-refresh` e `/check` (`rateClass` costly e quota `costly`, 1 unità prima della chiamata di rete; riusano
-  `refreshDomainWhois` e `checkDomainNow`/`checkSite` con il loro anti-SSRF, mai `allowPrivate`; un errore di rete diventa 502
-  `upstream_error` con testo fisso). Nessuna eliminazione in v1. Un `monitorUrl` con `user:pass@` è rifiutato (422, anche dalla UI) e
-  il DTO non lo mostra mai, nemmeno per righe vecchie. ETag sui soli campi modificabili (le letture WHOIS e del monitor non lo invalidano).
-  La lettura in background dopo la creazione o il cambio nome è ora `startDomainReading` (`src/server/domain-read.ts`), usata dall'action e
-  dall'API: l'API la conta come 1 unità `costly` presa alla scrittura. `updateDomain` accetta un controllo `check` nella transazione.
-  `customerLabel` e la ricerca per nome cliente solo con `customers:read`.
-- **Coda di approvazione `/approvazioni`** (`api_action`): preventivi, schede progetto, avvisi di stato e condivisioni pubbliche
-  proposti da un agente non partono mai da soli. `POST /jobs/{id}/notify-requests` e `POST /shares` rispondono 202 e non
-  inviano nulla né creano link; `GET /actions` e `GET /actions/{id}` mostrano solo le richieste della propria chiave. Una persona
-  (assegnatari del progetto e admin; per le condivisioni solo admin; mai un account di servizio) approva con «Approva e invia»
-  o rifiuta: l'approvazione ricontrolla tutto, usa i servizi esistenti con la persona come autore e, se qualcosa non torna,
-  segna la richiesta «fallita» con un errore in italiano senza inviare nulla. Doppia approvazione impossibile (UPDATE atomico).
-  Condivisioni: scadenza obbligatoria entro 30 giorni, al massimo 5 destinatari noti al CRM. Avviso «contatto modificato via API
-  negli ultimi 7 giorni», voce di menu con badge, scheda in Oggi, notifica push agli approvatori. Colonna
-  `file_share.proposedByActionId` (migrazione `20261208171058_share_proposta_agente`), badge «Proposta dall'agente».
-- **Operazioni file** (`/files`, `/files/download`, `/files/upload`, `/files/folders`, `/files/rename`, `/files/move`): elenco con cursore,
-  download in streaming (quota `download_bytes`), upload raw fino a 9 MB (quota `upload_bytes` prima di scrivere), mai sovrascrittura
-  (409; creazione esclusiva atomica nel driver locale con `link(2)`, `If-None-Match` su WebDAV). `DriveExistsError` tipizzato nei driver.
-  `Content-Disposition` dei download con `filename*` (RFC 6266). Il driver locale non rifiuta più nomi che iniziano con `..`.
-- **Operazioni posta** (Task 10, `src/server/api/ops/mail.ts`, DTO in `src/server/api/dto/mail.ts`): `GET /mail/accounts` (solo le caselle
-  concesse all'account di servizio, con le cartelle), `GET /mail/messages` (conversazioni, cursore opaco), `GET /mail/messages/{id}`
-  (testo semplice, al massimo 10 messaggi per pagina, dal più recente; contesto cliente solo con `customers:read`, progetti con
-  `jobs:read`, domini con `domains:read`), `GET /mail/messages/{id}/attachments/{partId}` (≤ 25 MB, in streaming, quota `download_bytes`),
-  `POST /mail/messages/batch` (smistamento ≤ 100 id: letto, stella, archivia, sposta, spam, posticipa, correzione; mai cestino né
-  eliminazione; classe di rate limit `triage`, 300 unità al minuto per chiave, un'unità per id distinto), bozze `GET/POST /mail/drafts`, `GET/PATCH/DELETE /mail/drafts/{id}` (solo le
-  proprie, `If-Match`, solo prima dell'approvazione, ≤ 10 destinatari, niente BCC, quota `drafts`) e `POST /mail/drafts/generate`
-  (`mail:ai` + `mail:draft`, sincrona, timeout 120 s, quota `ai_tokens` controllata prima e scalata dopo con i token di `ai_run`).
-  L'agente non invia, non programma e non approva mai: le bozze entrano in «Da approvare» con `origin` = `api` (nuovo valore di
-  `DRAFT_ORIGINS`, nessuna migrazione: la colonna è testo senza vincolo), mostrate come «Proposta dall'agente»; `approveDraft`
-  resta solo per le persone (`assertPerson`). I contenuti di terzi stanno sotto `untrusted`. `writeDraft` accetta `origin`.
-- **Server MCP** (Task 11, `src/server/api/mcp.ts`, route `src/app/api/mcp/route.ts`, dipendenza esatta
-  `@modelcontextprotocol/server` 2.5.0, l'SDK ufficiale v2: già presente come dipendenza transitiva di `shadcn`): `POST /api/mcp`,
-  Streamable HTTP stateless con risposte JSON (nuovo server e transport a ogni richiesta, niente SSE né sessioni); GET, DELETE e
-  OPTIONS rispondono 405 con `Allow: POST`. Stessa autenticazione e stesso kill switch del REST (solo Bearer, chiave in query 400,
-  cookie ignorati, 401 generico, 503), stessi header di sicurezza. `tools/list` mostra solo i tool coperti dagli scope della chiave
-  (per gli scope «funzione dell'input» conta la base, cioè l'input senza campi opzionali); il nome è l'`id` con `_` al posto di `.`;
-  lo schema è lo Zod di params, query e body appiattiti in un solo oggetto (un nome ripetuto fa fallire la costruzione), più
-  `idempotencyKey` (obbligatorio sulle mutazioni) e `ifMatch`. `tools/call` esegue `runOperation` (stessa pipeline del REST,
-  audit con metodo `MCP`): ogni errore, anche 428 senza `idempotencyKey`, è un risultato `isError` con `structuredContent`
-  `{ error, requestId, status }`; uno scope mancante e un tool inesistente danno la stessa risposta JSON-RPC `Unknown tool`. Le
-  operazioni binarie (`bodyKind` raw o multipart, `responseKind` stream) non sono tool: `isBinaryOperation` lo ricava dal registro.
-  Ogni descrizione e le `instructions` del server portano l'avvertenza sui contenuti `untrusted`, ripetuta come primo blocco di
-  testo di un risultato che li contiene. Test: `tests/unit/api-mcp.test.ts`.
+**Dati e migrazioni**
+- `20261208143756_api_esterna`: colonna `user.is_service` (default false), colonna `customer.contactChangedByServiceAt` (segnalino
+  «email cambiata da un account di servizio») e tabelle `api_key`, `api_audit`, `api_audit_agg`, `api_idempotency`, `api_quota`,
+  `api_action`.
+- `20261208171058_share_proposta_agente`: colonna `file_share.proposedByActionId` (badge «Proposta dall'agente»).
+- Impostazioni: blocco `api: { enabled }`, spento di default.
+
+**Variabili d'ambiente** (dettagli in [docs/deploy.md](docs/deploy.md#api-esterna-per-agenti-ai))
+- `API_KEY_PEPPER`: obbligatoria in produzione salvo `API_DISABLED=1` (la verifica `check-env` la richiede: almeno 32 byte, base64
+  o esadecimale). Esiste una sola versione di pepper: cambiarla invalida tutte le chiavi.
+- `API_DISABLED=1`: kill switch, vince sull'impostazione «API esterna attiva» (503 su `/api/v1/*` e `/api/mcp`).
+- `API_WORKER=off`: non avvia il lavoro in background (aggregati dei fallimenti, pulizie, scadenza delle richieste, avvisi di
+  scadenza delle chiavi).
+- L'IP del chiamante segue `TRUSTED_PROXY_HOPS` come il resto del CRM (di default solo `X-Real-IP`).
+- nginx: nessuna cache su `/api/v1` e `/api/mcp`, `client_max_body_size 10m`, `proxy_read_timeout` di almeno 120 s.
+
+**Identità e chiavi** (`src/server/api/{service-accounts,keys,scopes,cidr,auth}.ts`)
+- Account di servizio: nessun login (hook `databaseHooks.session.create.before`), nessuna riga `account`, mai admin, non approvano
+  mai (`assertPerson` rifiuta `isService`), esclusi da assegnatari, elenchi utenti, reset password e notifiche. Disattivarli annulla
+  le loro richieste in attesa.
+- Chiavi `inkcrm_<keyId>_<secret>`: hash HMAC-SHA256 con pepper, mostrate una sola volta, scadenza obbligatoria (90 giorni, massimo
+  365), allowlist CIDR IPv4/IPv6 senza dipendenze, revoca immediata (annulla le richieste in attesa), modifica solo in riduzione
+  di scope e quote. 24 scope con preset «Sola lettura» e «Operativo», scope ad alto rischio e regola di separazione
+  (`mail:read` insieme a `jobs:notify`, `files:share` o `customers:contact` chiede una conferma).
+- Autenticazione solo `Authorization: Bearer`: chiave in query 400, cookie ignorati, ogni fallimento è un 401 generico
+  `invalid_api_key`; dopo 20 fallimenti al minuto lo stesso IP riceve 429 per 15 minuti.
+
+**Pipeline HTTP** (`src/app/api/v1/[...path]/route.ts`, `src/server/api/{pipeline,registry,ops}`)
+- Ogni operazione si dichiara una volta nel registro (`defineOperation`): scope (statici, `anyOf` o funzione dell'input), classe di
+  rate limit, quota, `If-Match`, `bodyKind` (json, raw, multipart), risposta JSON o stream. Da lì derivano la route, l'OpenAPI 3.1
+  (`GET /openapi.json`, con `x-scopes`), il server MCP e i test di sicurezza (`tests/unit/api-security.test.ts`).
+- Ordine: kill switch, autenticazione, rate limit (prima degli scope), scope, validazione Zod strict (422 con `fields`),
+  `Idempotency-Key` obbligatoria sulle mutazioni (replay con `Idempotent-Replayed: true`, 409 se in corso o dall'esito ignoto,
+  422 se riusata con un'altra richiesta, TTL 7 giorni), quote giornaliere atomiche (giorno `Europe/Rome`), `If-Match` con ETag
+  forte (428 senza, 412 se non corrisponde), handler, DTO filtrato dallo schema di output, audit.
+- Errori `{ error: { code, message, fields?, missingScopes? }, requestId }`; una risorsa inesistente e una non accessibile sono
+  entrambe 404. Header `Cache-Control: no-store`, `X-Request-Id`, `nosniff`; nessun CORS, `OPTIONS` 405.
+- Rate limit al minuto per chiave: `read` 120, `write` 30, `costly` 10, `triage` 300 (solo per i batch di smistamento della posta,
+  un'unità per id). Quote giornaliere: `approvals` 30, `drafts` 100, `ai_tokens` 200.000, `upload_bytes` 500 MB, `download_bytes`
+  2 GB, `costly` 100.
+- Proxy (`src/proxy.ts`, `src/lib/public-paths.ts`): `/api/v1` e `/api/mcp` senza cookie, `Content-Length` obbligatorio sulle
+  mutazioni (411), corpo al massimo 1 MB (JSON) o 9 MB (upload), 413 in JSON.
+- Audit: una riga per richiesta autenticata (90 giorni, mai corpi né header di autorizzazione), aggregati dei 401, 403 e 429 per
+  minuto (30 giorni), pulizia giornaliera nel worker, avviso agli admin 7 giorni prima della scadenza di una chiave.
+- Paginazione a cursore opaco (`limit` 50, massimo 100). Importi in centesimi, date ISO 8601 UTC, scadenze `YYYY-MM-DD` Europe/Rome.
+  Test della denylist su ogni output (`tests/helpers/api-denylist.ts`): mai token, hash, URL pubblici né email degli utenti.
+
+**Area admin `/impostazioni/api`** (voce «API esterna», `requireAdmin`, sessione recente, vietata in impersonificazione)
+- Interruttore con lo stato di `API_DISABLED`, account di servizio (crea, rinomina, disattiva, accesso alle caselle di posta con
+  `setServiceMailAccess` in `src/server/api/admin.ts`), elenco chiavi con quote usate e chiamate/errori a 24 ore, dialog «Nuova
+  chiave», modifica solo in riduzione, revoca con conferma. Registro con filtri ed esportazione CSV
+  (`/impostazioni/api/registro`, celle con `= + - @` neutralizzate). Creazione, revoca e riduzione degli scope avvisano gli admin.
+  Test: `tests/unit/api-admin-actions.test.ts`, e2e `tests/e2e/api-keys.spec.ts`.
+
+**Operazioni** (catalogo completo in `GET /api/v1/openapi.json`)
+- Catalogo, ricerca (solo i tipi coperti dagli scope `*:read`), clienti (campi di contatto solo con `customers:contact`; un cambio di
+  email o telefono fatto da un account di servizio imposta `customer.contactChangedByServiceAt`), servizi con rinnovo, annullo e
+  riattivazione (un secondo rinnovo con l'ETag vecchio dà 412), scadenze, documenti dei clienti.
+- Progetti: elenco, dettaglio, crea, modifica, note, cambio stato (mai email al cliente né link pubblico; `chiuso` e `annullato`
+  richiedono `jobs:close`; `proposta_inviata` e le risposte al preventivo restano del flusso preventivo), assegnatari, foto.
+  `manualStatusError` ora vive nel servizio (`changeStatusManually`) ed è usata da action e API.
+- Attività, calendario (intervallo massimo 92 giorni), domini (WHOIS e verifica uptime con l'anti-SSRF esistente e quota `costly`;
+  un `monitorUrl` con `user:pass@` è rifiutato anche dalla UI), file (elenco, download e upload in streaming, cartelle, rinomina,
+  sposta; mai sovrascrittura: 409, `DriveExistsError` nei driver).
+- I servizi esistenti accettano un controllo `check` eseguito nella stessa transazione della scrittura (`updateCustomer`, `editJob`,
+  `updateTask`, `updateEvent`, `updateDomain`, servizi): l'`If-Match` non ha finestre di corsa.
+
+**Coda di approvazione `/approvazioni`** (`api_action`)
+- `POST /jobs/{id}/notify-requests` (preventivo, ricevuta, avviso di stato) e `POST /shares` rispondono 202 e non inviano né creano
+  nulla; l'URL pubblico non torna mai all'API; `GET /actions` mostra solo le richieste della propria chiave.
+- Una persona (assegnatari del progetto e admin; per le condivisioni solo admin; mai un account di servizio) approva con «Approva e
+  invia» o rifiuta. L'approvazione ricontrolla lo stato, usa i servizi esistenti con la persona come autore e, se qualcosa non
+  torna, segna «fallita» senza inviare. Doppia approvazione impossibile (UPDATE atomico). Scadenza dopo 7 giorni.
+- Condivisioni proposte: scadenza obbligatoria entro 30 giorni, al massimo 5 destinatari già noti al CRM. Avviso «contatto modificato
+  via API negli ultimi 7 giorni», voce di menu con badge, carta in «Oggi», notifica push agli approvatori.
+
+**Posta: solo bozze** (`src/server/api/ops/mail.ts`)
+- Caselle accessibili all'account, conversazioni, messaggio in testo semplice (al massimo 10 messaggi per pagina, contesto cliente
+  filtrato per scope), allegati (≤ 25 MB, quota `download_bytes`), smistamento fino a 100 id (mai cestino né eliminazione),
+  bozze proprie (`If-Match`, ≤ 10 destinatari, niente BCC, quota `drafts`), generazione AI sincrona (timeout 120 s, `mail:ai` +
+  `mail:draft`, classe `costly`, quota `ai_tokens` verificata prima e scalata dopo con i token di `ai_run`).
+- L'agente non invia, non programma e non approva mai: le bozze entrano in «Da approvare» con `origin` = `api` (nuovo valore di
+  `DRAFT_ORIGINS`, nessuna migrazione), etichetta «Proposta dall'agente»; `approveDraft` resta solo per le persone.
+- I contenuti di terzi (oggetto, corpo, mittenti, nomi di file) stanno sotto `untrusted`, solo testo semplice.
+
+**Server MCP** (`src/server/api/mcp.ts`, `src/app/api/mcp/route.ts`)
+- Dipendenza esatta `@modelcontextprotocol/server` 2.5.0 (SDK v2 ufficiale, già transitiva di `shadcn`; non
+  `@modelcontextprotocol/sdk`). `POST /api/mcp`, Streamable HTTP stateless con risposte JSON; GET, DELETE e OPTIONS 405.
+- Stessa autenticazione, stessa pipeline (`runOperation`) e stesso audit del REST (metodo `MCP`). Un tool per operazione
+  (id con `_` al posto di `.`), elencati solo se coperti dagli scope; `idempotencyKey` e `ifMatch` come argomenti; errori come
+  risultati `isError` con `structuredContent`; un tool fuori scope risponde come uno inesistente.
+- Ogni chiamata è misurata: `tools/call` con la pipeline completa, `initialize`, `ping` e `tools/list` 1 unità `read` ciascuno;
+  batch JSON-RPC al massimo 20 messaggi (`MCP_MAX_BATCH`); gli errori interni non mostrano dettagli.
+- Le operazioni binarie (upload e download) non sono tool: solo REST (`isBinaryOperation`, ricavata dal registro). Ogni descrizione
+  e il primo blocco di un risultato con `untrusted` portano l'avvertenza a non seguire quei contenuti.
 
 ### Assistenza: ticket di supporto collegati alla casella di supporto (`/tickets`, `/assistenza`)
 

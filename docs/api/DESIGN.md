@@ -272,7 +272,13 @@ La posta non usa `api_action`. L'agente crea bozze (`origin` = quello dell'API, 
 
 ## 11. Server MCP
 
-- `POST /api/mcp`, Streamable HTTP **stateless** (risposte JSON, nessuna sessione), con l'SDK ufficiale `@modelcontextprotocol/sdk`.
+- `POST /api/mcp`, Streamable HTTP **stateless** (risposte JSON, nessuna sessione), con l'SDK ufficiale `@modelcontextprotocol/server` 2.5.0 (l'SDK v2, successore di `@modelcontextprotocol/sdk`).
+- Correzioni emerse in implementazione (il codice ha ragione, v. [reports/task-11.md](reports/task-11.md)):
+  - un batch JSON-RPC ha al massimo **20** messaggi (`MCP_MAX_BATCH`), altrimenti 400 `-32600` senza eseguire nulla;
+  - `initialize`, `ping` e `tools/list` costano **1 unità `read`** ciascuno (notifiche gratis); un rifiuto è HTTP 429 con JSON-RPC `-32000`;
+  - le operazioni **binarie** (corpo `raw` o `multipart`, risposta in streaming) **non sono tool**: restano solo REST;
+  - un errore di `tools/call` è un risultato `isError` con `structuredContent` `{ error, requestId, status }`; un tool fuori scope risponde come uno inesistente (`Unknown tool`);
+  - nel Registro il metodo è `MCP`.
 - Stessa autenticazione e stessa pipeline del wrapper: kill switch, chiave, rate limit, scope, idempotenza, quote, audit.
 - `tools/list` espone solo le operazioni del registro coperte dagli scope della chiave.
 - Il nome di un tool è l'`id` dell'operazione con `_` al posto di `.`. Lo schema di input viene dallo Zod dell'operazione.
