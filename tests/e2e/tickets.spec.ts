@@ -189,9 +189,11 @@ test("lo staff trova la richiesta in /assistenza e risponde", async ({ page }) =
   const text = page.getByRole("textbox", { name: "Testo della risposta" });
   await expect(text).toBeEditable({ timeout: 30_000 });
   await text.fill("Buongiorno Maria, stiamo controllando il sito e La aggiorniamo a breve.");
-  await checkAxe(page, "scrivania: richiesta");
   const send = page.getByRole("button", { name: "Invia", exact: true });
   await expect(send).toBeEnabled();
+  // «Invia» fades in from disabled:opacity-50 (transition-all): scanning mid-fade fails color-contrast
+  await expect.poll(() => send.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+  await checkAxe(page, "scrivania: richiesta");
   await send.click();
   await expect(page.getByText("Risposta in invio").first()).toBeVisible({ timeout: 20_000 });
 
