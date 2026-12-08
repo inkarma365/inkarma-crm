@@ -31,6 +31,7 @@ import { consumeQuota } from "./quota";
 import { consumeRate, rateLimitHeaders } from "./rate-limit";
 import { registry } from "./registry";
 import type { ApiOperation, BodyKind, OperationContext, OperationInput, RawPayload, StreamResult } from "./registry/types";
+import { contentDisposition } from "@/server/files/http";
 import { type BodyData, httpBodyReader, JSON_BODY_MAX, UPLOAD_BODY_MAX } from "./request-body";
 import { revalidateSafe } from "./revalidate";
 import { createRouter, type Router } from "./router";
@@ -353,8 +354,8 @@ export function toResponse(o: OperationOutcome): Response {
     headers.set("Content-Type", s.contentType);
     if (s.contentLength !== undefined) headers.set("Content-Length", String(s.contentLength));
     if (s.filename) {
-      const ascii = s.filename.replace(/[^\x20-\x7e]|["\\;]/g, "_");
-      headers.set("Content-Disposition", `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(s.filename)}`);
+      // RFC 6266 / 8187: ASCII fallback plus filename*; control chars and quotes never reach the header
+      headers.set("Content-Disposition", contentDisposition(s.filename));
     }
     return new Response(s.stream, { status: o.status, headers });
   }

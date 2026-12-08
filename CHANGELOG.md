@@ -90,6 +90,10 @@ Specifica in [docs/api/DESIGN.md](docs/api/DESIGN.md), piano in [docs/api/PLAN.m
   Condivisioni: scadenza obbligatoria entro 30 giorni, al massimo 5 destinatari noti al CRM. Avviso «contatto modificato via API
   negli ultimi 7 giorni», voce di menu con badge, scheda in Oggi, notifica push agli approvatori. Colonna
   `file_share.proposedByActionId` (migrazione `20261208171058_share_proposta_agente`), badge «Proposta dall'agente».
+- **Operazioni file** (`/files`, `/files/download`, `/files/upload`, `/files/folders`, `/files/rename`, `/files/move`): elenco con cursore,
+  download in streaming (quota `download_bytes`), upload raw fino a 9 MB (quota `upload_bytes` prima di scrivere), mai sovrascrittura
+  (409; creazione esclusiva atomica nel driver locale con `link(2)`, `If-None-Match` su WebDAV). `DriveExistsError` tipizzato nei driver.
+  `Content-Disposition` dei download con `filename*` (RFC 6266). Il driver locale non rifiuta più nomi che iniziano con `..`.
 
 ### Assistenza: ticket di supporto collegati alla casella di supporto (`/tickets`, `/assistenza`)
 
