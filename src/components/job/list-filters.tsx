@@ -20,7 +20,7 @@ export type FilterOption = {
   dot?: string;
   /** Classes of the active chip instead of the default dark one (category colour). */
   activeClass?: string;
-  /** Toggle in a multi-select group: state is spoken in the link name instead of aria-current. */
+  /** Toggle in a multi-select group: state is in the link name (aria-label) instead of aria-current. */
   multi?: boolean;
 };
 
@@ -30,19 +30,25 @@ export function FilterChips({ label, options }: { label: string; options: Filter
     <nav aria-label={label} className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:px-0">
       <ul className="flex w-max gap-1.5 md:w-auto md:flex-wrap">
         {options.map((o) => (
-          <li key={o.href}>
+          // label too: removing the only active value gives the same URL as the "all" chip
+          <li key={`${o.href}|${o.label}`}>
             <Link
               href={o.href}
               scroll={false}
               aria-current={o.active && !o.multi ? "page" : undefined}
+              // the visible count is part of the name too (axe: label-content-name-mismatch)
+              aria-label={
+                o.multi
+                  ? `${o.label}${o.count !== undefined ? ` ${o.count}` : ""}${o.active ? ", filtro attivo — rimuovi" : " — aggiungi filtro"}`
+                  : undefined
+              }
               className={cn(
                 "inline-flex h-11 items-center gap-1.5 rounded-full border px-3 text-sm whitespace-nowrap transition-colors md:h-8",
                 o.active ? (o.activeClass ?? "border-foreground bg-foreground text-background") : "hover:bg-muted",
               )}
             >
               {o.dot && <span className={cn("size-2 rounded-full", o.dot)} aria-hidden />}
-              {o.label}
-              {o.multi && <span className="sr-only">{o.active ? ", filtro attivo — rimuovi" : " — aggiungi filtro"}</span>}
+              {o.label}{o.count !== undefined && " "}
               {o.count !== undefined && (
                 <span className={cn("tabular-nums", o.active && !o.activeClass ? "text-background/70" : "text-muted-foreground")}>{o.count}</span>
               )}

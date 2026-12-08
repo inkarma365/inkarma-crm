@@ -155,25 +155,28 @@ export default async function PublicQuotePage({ params }: Props) {
           </section>
         )}
 
-        {!q.superseded && (q.canRespond || answered) && (
-          <div className="mx-4 sm:mx-0">
-            <QuotePanel
-              bare
-              token={q.token}
-              code={q.code}
-              action={respondToQuoteLinkAction}
-              quote={{
-                amount: bd.headlineNote ? `${bd.headline} ${bd.headlineNote}` : bd.headline,
-                expiredOn: q.expired && q.validUntil ? formatDate(q.validUntil) : null,
-                description: q.description,
-                version: q.version,
-                sentAt: formatDate(q.sentAt),
-                canRespond: q.canRespond,
-                response: answered ? { decision: answered.decision, at: formatDate(answered.at) } : null,
-              }}
-            />
-          </div>
-        )}
+        {/* always mounted: after an answer the refresh may hide the form (cancelled, superseded) and the outcome message must stay */}
+        <div className="mx-4 empty:hidden sm:mx-0">
+          <QuotePanel
+            bare
+            token={q.token}
+            code={q.code}
+            action={respondToQuoteLinkAction}
+            quote={
+              !q.superseded && (q.canRespond || answered)
+                ? {
+                    amount: bd.headlineNote ? `${bd.headline} ${bd.headlineNote}` : bd.headline,
+                    expiredOn: q.expired && q.validUntil ? formatDate(q.validUntil) : null,
+                    description: q.description,
+                    version: q.version,
+                    sentAt: formatDate(q.sentAt),
+                    canRespond: q.canRespond,
+                    response: answered ? { decision: answered.decision, at: formatDate(answered.at) } : null,
+                  }
+                : null
+            }
+          />
+        </div>
 
         <div className="mx-4 flex flex-wrap gap-2 sm:mx-0">
           <Button asChild variant="outline" className="h-11 bg-background md:h-9">

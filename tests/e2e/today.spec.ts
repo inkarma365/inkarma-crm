@@ -137,7 +137,7 @@ test("Fissa in cima moves projects to In cima; the order survives a reload", asy
   }
   await expect(section(page, "Da fare").getByRole("link", { name: new RegExp(a.code) })).toHaveCount(0);
   const order = async () =>
-    (await pinned.getByRole("link").allTextContents()).map((t) => t.match(/(?:WEB|MKT)-\d{4}-\d+/)?.[0]).filter((c) => c === a.code || c === b.code);
+    (await pinned.getByRole("link").allTextContents()).map((t) => t.match(/[A-Z]+-\d{4}-\d+/)?.[0]).filter((c) => c === a.code || c === b.code);
   await expect.poll(order).toEqual([a.code, b.code]);
 
   await rowMenu(page, b.code, "Sposta su");

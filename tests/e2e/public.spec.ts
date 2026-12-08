@@ -1,4 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { E2E_DATA_DIR } from "./global-setup";
@@ -33,27 +34,45 @@ async function sendQuote(op: Page, job: Created, amount: string, description: st
   await expect(op.getByTestId("job-status")).toHaveText("Proposta inviata");
 }
 
-/** The public link, read from the quote email in the outbox (what the customer clicks). */
-async function publicLink(job: Created): Promise<string> {
+/** The quote links (`/preventivo-<token>`, oldest first is not guaranteed), read from the quote emails in the outbox. */
+async function quoteLinks(job: Created): Promise<string[]> {
   const outbox = path.resolve(process.cwd(), E2E_DATA_DIR, "outbox");
+  const links = new Set<string>();
+  for (const f of readdirSync(outbox).filter((x) => x.endsWith(".json"))) {
+    const m = JSON.parse(readFileSync(path.join(outbox, f), "utf8")) as { to: string; subject: string; text: string };
+    if (m.to !== job.email || !m.subject.includes(job.code)) continue;
+    const hit = m.text.match(/https?:\/\/\S+\/preventivo-[a-z0-9]+(?![\w/-])/);
+    if (hit) links.add(new URL(hit[0]).pathname);
+  }
+  return [...links];
+}
+
+/** The link the customer clicks in the quote email; `except` waits for a newer version's link. */
+async function publicLink(job: Created, except: string[] = []): Promise<string> {
   let link = "";
   await expect
-    .poll(() => {
-      for (const f of readdirSync(outbox).filter((x) => x.endsWith(".json"))) {
-        const m = JSON.parse(readFileSync(path.join(outbox, f), "utf8")) as { to: string; subject: string; text: string };
-        if (m.to !== job.email || !m.subject.includes(job.code)) continue;
-        const hit = m.text.match(/https?:\/\/\S+\/s\/[\w-]+/);
-        if (hit) link = hit[0];
-      }
+    .poll(async () => {
+      link = (await quoteLinks(job)).find((l) => !except.includes(l)) ?? "";
       return link;
     })
     .not.toBe("");
-  return new URL(link).pathname;
+  return link;
 }
 
-async function openPublic(page: Page, link: string) {
+/** The project page `/s/<token>` (the email's `{{link_progetto}}`), looked up the way a11y.spec does. */
+function projectLink(job: Created): string {
+  const db = new DatabaseSync(path.resolve(process.cwd(), E2E_DATA_DIR, "crm.sqlite"), { readOnly: true });
+  try {
+    const row = db.prepare("select publicToken from job where code = ?").get(job.code) as { publicToken: string };
+    return `/s/${row.publicToken}`;
+  } finally {
+    db.close();
+  }
+}
+
+async function openPublic(page: Page, link: string, waitHydration = true) {
   const res = await page.goto(link);
-  await expect(page.locator("[data-hydrated=true]").first()).toBeAttached({ timeout: 30_000 });
+  if (waitHydration) await expect(page.locator("[data-hydrated=true]").first()).toBeAttached({ timeout: 30_000 });
   return res!;
 }
 
@@ -70,9 +89,8 @@ test("public page shows the project without contacts or the internal brief", asy
   const op = await operator(browser);
   const job = await createJobViaIntake(op);
   await sendQuote(op, job, "250,00", "Realizzazione del sito con catalogo prodotti e modulo di richiesta");
-  const link = await publicLink(job);
-
-  const res = await openPublic(page, link);
+  await publicLink(job); // the quote email went out
+  const res = await openPublic(page, projectLink(job));
   expect(res.status()).toBe(200);
   expect(res.headers()["referrer-policy"]).toBe("no-referrer");
   expect(res.headers()["x-robots-tag"]).toContain("noindex");
@@ -109,8 +127,9 @@ test("customer approves the quote from the link", async ({ page, browser }) => {
 
   await respond(page, "Mario Rossi", "Approvo la proposta");
   await expect(page.getByText("Grazie, abbiamo registrato la sua approvazione")).toBeVisible();
-  await expect(page.getByTestId("public-status")).toHaveText("Approvato");
   await expect(page.getByRole("button", { name: "Approvo la proposta" })).toHaveCount(0);
+  await openPublic(page, projectLink(job), false); // status only: no answer form once answered or closed
+  await expect(page.getByTestId("public-status")).toHaveText("Approvato");
 
   // the operator sees the outcome and who answered
   await openJob(op, job);
@@ -154,8 +173,9 @@ test("an answer after the project was cancelled shows that the proposal is close
   const outcome = page.getByTestId("quote-outcome");
   await expect(outcome).toContainText("La proposta non è più in attesa di risposta");
   await expect(outcome).toBeFocused();
-  await expect(page.getByTestId("public-status")).toHaveText("Annullato");
   await expect(page.getByRole("button", { name: "Approvo la proposta" })).toHaveCount(0);
+  await openPublic(page, projectLink(job), false); // status only: no answer form once answered or closed
+  await expect(page.getByTestId("public-status")).toHaveText("Annullato");
   await op.close();
 });
 
@@ -171,7 +191,8 @@ test("an outdated proposal shows the new amount instead of recording the answer"
 
   await respond(page, "Mario Rossi", "Approvo la proposta");
   await expect(page.getByText("La proposta è stata aggiornata")).toBeVisible();
-  await expect(page.getByTestId("quote-outcome")).toContainText(EURO("300,00"));
+  await expect(page.getByTestId("quote-outcome")).toContainText(EURO("366,00")); // the customer sees the gross amount
+  await openPublic(page, projectLink(job), false); // status only: no answer form once answered or closed
   await expect(page.getByTestId("public-status")).toHaveText("Proposta inviata");
 
   // the revision is in the operator timeline and the answer is still pending
@@ -179,9 +200,11 @@ test("an outdated proposal shows the new amount instead of recording the answer"
   await expect(op.getByRole("list", { name: "Cronologia" })).toContainText("Proposta aggiornata");
   await expect(op.getByRole("region", { name: "Proposta" })).toContainText("In attesa di risposta");
 
-  // the customer can now answer the current version
+  // the customer can now answer the current version, from its own link (the new email)
+  await openPublic(page, await publicLink(job, [link]));
   await respond(page, "Mario Rossi", "Rifiuto");
   await expect(page.getByText("Abbiamo registrato il rifiuto della proposta")).toBeVisible();
+  await openPublic(page, projectLink(job), false); // status only: no answer form once answered or closed
   await expect(page.getByTestId("public-status")).toHaveText("Rifiutato");
   await op.close();
 });
