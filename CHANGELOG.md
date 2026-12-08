@@ -81,6 +81,15 @@ Specifica in [docs/api/DESIGN.md](docs/api/DESIGN.md), piano in [docs/api/PLAN.m
   La lettura in background dopo la creazione o il cambio nome è ora `startDomainReading` (`src/server/domain-read.ts`), usata dall'action e
   dall'API: l'API la conta come 1 unità `costly` presa alla scrittura. `updateDomain` accetta un controllo `check` nella transazione.
   `customerLabel` e la ricerca per nome cliente solo con `customers:read`.
+- **Coda di approvazione `/approvazioni`** (`api_action`): preventivi, schede progetto, avvisi di stato e condivisioni pubbliche
+  proposti da un agente non partono mai da soli. `POST /jobs/{id}/notify-requests` e `POST /shares` rispondono 202 e non
+  inviano nulla né creano link; `GET /actions` e `GET /actions/{id}` mostrano solo le richieste della propria chiave. Una persona
+  (assegnatari del progetto e admin; per le condivisioni solo admin; mai un account di servizio) approva con «Approva e invia»
+  o rifiuta: l'approvazione ricontrolla tutto, usa i servizi esistenti con la persona come autore e, se qualcosa non torna,
+  segna la richiesta «fallita» con un errore in italiano senza inviare nulla. Doppia approvazione impossibile (UPDATE atomico).
+  Condivisioni: scadenza obbligatoria entro 30 giorni, al massimo 5 destinatari noti al CRM. Avviso «contatto modificato via API
+  negli ultimi 7 giorni», voce di menu con badge, scheda in Oggi, notifica push agli approvatori. Colonna
+  `file_share.proposedByActionId` (migrazione `20261208171058_share_proposta_agente`), badge «Proposta dall'agente».
 
 ### Assistenza: ticket di supporto collegati alla casella di supporto (`/tickets`, `/assistenza`)
 
