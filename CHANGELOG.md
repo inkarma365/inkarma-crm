@@ -26,6 +26,8 @@ Regole:
   Il rinnovo via API non registra il pagamento (non compare in «Da incassare»); l'annullamento via API lascia attivi gli aggiuntivi.
 - **Solleciti**: la sospensione per modifiche dell'agente o contatti cambiati vale anche per loro.
 - **Da tradurre**: i testi nuovi di servizi aggiuntivi e API esterna sono ancora solo in italiano.
+- **Corretto**: su telefono, rinominando una categoria in Impostazioni il pulsante di conferma finiva sotto il numero dei progetti
+  (`categories-editor.tsx`: il modulo di modifica ora va a capo quando non ha spazio).
 
 ### API esterna per agenti AI
 

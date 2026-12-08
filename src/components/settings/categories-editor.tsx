@@ -379,7 +379,7 @@ function InlineName({
     );
   }
   return (
-    <form onSubmit={submit} className="flex min-w-0 flex-1 items-center gap-1" onKeyDown={(e) => e.key === "Escape" && close()}>
+    <form onSubmit={submit} className="flex min-w-0 flex-[1_1_14rem] items-center gap-1" onKeyDown={(e) => e.key === "Escape" && close()}>
       <Input
         autoFocus
         className="h-11 md:h-9"
