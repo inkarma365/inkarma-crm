@@ -26,6 +26,13 @@ Specifica in [docs/api/DESIGN.md](docs/api/DESIGN.md), piano in [docs/api/PLAN.m
   `auth-core.ts`, nessuna riga `account`), mai approvano (`assertPerson` rifiuta `isService`), esclusi da assegnatari, elenchi
   utenti, `listTeam` (quindi niente reset password o disattivazione dalla pagina utenti) e da `notify`. Disattivarli annulla le
   loro `api_action` in attesa.
+- **Nucleo di sicurezza** (`src/server/api/`, senza HTTP): chiavi `inkcrm_<keyId>_<secret>` con hash HMAC-SHA256 e pepper
+  (`API_KEY_PEPPER`, obbligatoria in produzione salvo `API_DISABLED=1`: la verifica `check-env` la richiede), creazione, revoca e
+  modifica solo in riduzione di scope e limiti; scope con preset e requisito «uno qualsiasi»; allowlist CIDR IPv4/IPv6 senza
+  dipendenze; errori tipizzati; ETag forte; rate limit a token bucket e blocco per IP dopo 20 autenticazioni fallite al minuto;
+  quote giornaliere atomiche (giorno Europe/Rome); idempotenza con prenotazione atomica; audit con aggregati dei fallimenti e pulizia
+  giornaliera (worker `API_WORKER=off` per spegnerlo) con avviso agli admin 7 giorni prima della scadenza di una chiave;
+  `authenticate` con tutti i controlli del punto 3 della specifica e `isApiEnabled` (kill switch).
 
 ### Assistenza: ticket di supporto collegati alla casella di supporto (`/tickets`, `/assistenza`)
 

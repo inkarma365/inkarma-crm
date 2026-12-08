@@ -23,6 +23,12 @@ export async function register() {
       const { startMailWorker } = await import("./server/mail/sync-worker");
       startMailWorker(getDb);
     }
+    // external API: failure aggregates, retention, expiring-key warnings (`API_WORKER=off` starts none)
+    if (process.env.API_WORKER !== "off" && process.env.NEXT_PHASE !== "phase-production-build") {
+      const { getDeps } = await import("./server/deps");
+      const { startApiWorker } = await import("./server/api/worker");
+      startApiWorker(getDb, getDeps);
+    }
     // Assistenza: email intake, reply reconciliation, ticket AI, SLA and cleanups (`TICKET_WORKER=off` starts none)
     if (process.env.TICKET_WORKER !== "off" && process.env.NEXT_PHASE !== "phase-production-build") {
       const { startTicketWorker } = await import("./server/tickets/worker");
