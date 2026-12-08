@@ -214,7 +214,7 @@ describe("renew, cancel, reactivate", () => {
     const { api, c } = fixture();
     const s = await created(api, c.id);
     expect((await api.call(`/services/${s.id}/renew`, { method: "POST" })).status).toBe(428);
-    expect((await api.call("/services/nope/renew", { method: "POST", ifMatch: "*" })).status).toBe(404);
+    expect((await api.call("/services/nope/renew", { method: "POST", ifMatch: '"x"' })).status).toBe(404);
     const cancelled = await api.call(`/services/${s.id}/cancel`, { method: "POST", ifMatch: s.etag });
     expect(cancelled.status).toBe(200);
     const renew = await api.call(`/services/${s.id}/renew`, { method: "POST", ifMatch: cancelled.headers.get("etag")! });
@@ -246,7 +246,7 @@ describe("renew, cancel, reactivate", () => {
     const { api, s } = fixture();
     const ro = api.addKey(["services:read"]);
     for (const p of ["renew", "cancel", "reactivate"]) {
-      const r = await api.call(`/services/${s.id}/${p}`, { method: "POST", ifMatch: "*", key: ro.plaintext });
+      const r = await api.call(`/services/${s.id}/${p}`, { method: "POST", ifMatch: '"x"', key: ro.plaintext });
       expect(r.status).toBe(403);
       expect(r.body.error.missingScopes).toEqual(["services:write"]);
     }

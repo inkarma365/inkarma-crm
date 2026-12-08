@@ -23,12 +23,15 @@ export function etagOf(dto: unknown): string {
 export type IfMatch = "missing" | "match" | "mismatch";
 
 /**
- * `If-Match` against the current DTO. Missing header → "missing" (the caller answers 428). `*` and
- * a list of ETags are accepted; the comparison is strong (a weak `W/` tag never matches).
+ * `If-Match` against the current DTO. Missing header → "missing" (the caller answers 428). A list of
+ * ETags is accepted; the comparison is strong (a weak `W/` tag never matches). `*` is refused and
+ * answers like a stale tag (412): an agent must send the ETag it read.
  */
 export function checkIfMatch(header: string | null | undefined, currentDto: unknown): IfMatch {
   if (header === null || header === undefined || header.trim() === "") return "missing";
   const current = etagOf(currentDto);
   const tags = header.split(",").map((t) => t.trim());
-  return tags.some((t) => t === "*" || t === current) ? "match" : "mismatch";
+  // `*` is refused: an agent must send the real ETag it read (optimistic locking is the point of If-Match)
+  if (tags.includes("*")) return "mismatch";
+  return tags.includes(current) ? "match" : "mismatch";
 }

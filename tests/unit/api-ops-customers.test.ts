@@ -431,13 +431,13 @@ describe("customers.update", () => {
     const { api, c } = fixture(["customers:read", "customers:write"]);
     const etag = await etagFor(api, c.id);
     const writer = api.addKey(["customers:write"]);
-    const r = await api.call(`/customers/${c.id}`, { method: "PATCH", body: { name: "Scritto" }, ifMatch: "*", key: writer.plaintext });
+    const r = await api.call(`/customers/${c.id}`, { method: "PATCH", body: { name: "Scritto" }, ifMatch: etag, key: writer.plaintext });
     expect(r.status).toBe(200);
     for (const k of ["email", "phone", "address", "addressParts", "privacyAcceptedAt"]) expect(r.body).not.toHaveProperty(k);
     expect(r.headers.get("etag")).toBe(await etagFor(api, c.id)); // still the ETag of the full customer
     expect(etag).not.toBe(r.headers.get("etag"));
-    expect((await api.call("/customers/nope", { method: "PATCH", body: { name: "X" }, ifMatch: "*", key: writer.plaintext })).status).toBe(404);
-    expect((await api.call(`/customers/${c.id}`, { method: "PATCH", body: {}, ifMatch: "*", key: writer.plaintext })).status).toBe(422);
+    expect((await api.call("/customers/nope", { method: "PATCH", body: { name: "X" }, ifMatch: '"x"', key: writer.plaintext })).status).toBe(404);
+    expect((await api.call(`/customers/${c.id}`, { method: "PATCH", body: {}, ifMatch: await etagFor(api, c.id), key: writer.plaintext })).status).toBe(422);
   });
 });
 

@@ -128,7 +128,7 @@ describe("tasks.update", () => {
 
   it("a task the service account cannot access is 404 for every operation, whatever the ETag; nothing changes", async () => {
     const { api, db, foreign } = fixture();
-    const patch = await api.call(`/tasks/${foreign.id}`, { method: "PATCH", body: { title: "Mio" }, ifMatch: "*" });
+    const patch = await api.call(`/tasks/${foreign.id}`, { method: "PATCH", body: { title: "Mio" }, ifMatch: '"x"' });
     expect(patch.status).toBe(404);
     expect(patch.body.error.code).toBe("not_found");
     expect((await api.call(`/tasks/${foreign.id}/complete`, { method: "POST" })).status).toBe(404);
@@ -142,15 +142,16 @@ describe("tasks.update", () => {
   it("reassigns to an active person only; 409 when the project is closed", async () => {
     const { api, db, j, me } = fixture();
     const t = addTask(db, { title: "Con progetto", assigneeId: me, jobId: j.id }, "u1", api.deps);
-    const bad = await api.call(`/tasks/${t.id}`, { method: "PATCH", body: { assigneeId: "ban" }, ifMatch: "*" });
+    const etagNow = async () => (await api.call("/tasks")).body.items.find((i: { id: string }) => i.id === t.id).etag;
+    const bad = await api.call(`/tasks/${t.id}`, { method: "PATCH", body: { assigneeId: "ban" }, ifMatch: await etagNow() });
     expect(bad.status).toBe(422);
-    const ok = await api.call(`/tasks/${t.id}`, { method: "PATCH", body: { assigneeId: "u2" }, ifMatch: "*" });
+    const ok = await api.call(`/tasks/${t.id}`, { method: "PATCH", body: { assigneeId: "u2" }, ifMatch: await etagNow() });
     expect(ok.body.assigneeId).toBe("u2");
     expect(api.notified.some((n) => n.userIds.join() === "u2")).toBe(true);
     db.update(job).set({ status: "annullato" }).where(eq(job.id, j.id)).run();
     // the task now belongs to Bruno: back it to the service account to test the project rule
     db.update(task).set({ assigneeId: me }).where(eq(task.id, t.id)).run();
-    expect((await api.call(`/tasks/${t.id}`, { method: "PATCH", body: { title: "x" }, ifMatch: "*" })).status).toBe(409);
+    expect((await api.call(`/tasks/${t.id}`, { method: "PATCH", body: { title: "x" }, ifMatch: await etagNow() })).status).toBe(409);
   });
 });
 

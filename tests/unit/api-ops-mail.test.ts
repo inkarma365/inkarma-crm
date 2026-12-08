@@ -517,8 +517,8 @@ describe("drafts: create, read, list", () => {
     f = await fixture();
     const human = createDraft(f.db, admin, { accountId: f.info.id, kind: "nuova", to: [{ name: "", address: "x@x.example" }], subject: "Di Anna", body: "umano" });
     expect((await f.api.call(`/mail/drafts/${human.id}`)).status).toBe(404);
-    expect((await f.api.call(`/mail/drafts/${human.id}`, { method: "PATCH", body: { subject: "Mio ora" }, ifMatch: "*" })).status).toBe(404);
-    expect((await f.api.call(`/mail/drafts/${human.id}`, { method: "DELETE", ifMatch: "*" })).status).toBe(404);
+    expect((await f.api.call(`/mail/drafts/${human.id}`, { method: "PATCH", body: { subject: "Mio ora" }, ifMatch: '"x"' })).status).toBe(404);
+    expect((await f.api.call(`/mail/drafts/${human.id}`, { method: "DELETE", ifMatch: '"x"' })).status).toBe(404);
     expect((await f.api.call("/mail/drafts/non-esiste")).status).toBe(404);
     const row = f.db.select().from(mailDraft).where(eq(mailDraft.id, human.id)).get()!;
     expect([row.subject, row.status]).toEqual(["Di Anna", "bozza"]);

@@ -174,24 +174,27 @@ describe("events.update", () => {
     const created = await api.call("/events", { method: "POST", body: { ...timed, jobId: j.id } });
     const id = created.body.id;
     const r = await api.call(`/events/${id}`, { method: "PATCH", body: { title: "Rinominato", assigneeIds: ["u2"] }, ifMatch: created.body.etag });
+    let tag = r.body.etag;
     expect(r.body).toMatchObject({ title: "Rinominato", jobId: j.id, startTime: "10:00", endTime: "11:30", assignees: [{ id: "u2" }] });
     expect(db.select().from(eventAssignee).where(eq(eventAssignee.eventId, id)).all().map((a) => a.userId)).toEqual(["u2"]);
-    const allDay = await api.call(`/events/${id}`, { method: "PATCH", body: { allDay: true }, ifMatch: "*" });
+    const allDay = await api.call(`/events/${id}`, { method: "PATCH", body: { allDay: true }, ifMatch: tag });
+    tag = allDay.body.etag;
     expect(allDay.body).toMatchObject({ allDay: true, startTime: null, date: "2026-12-10" });
-    const back = await api.call(`/events/${id}`, { method: "PATCH", body: { allDay: false }, ifMatch: "*" });
+    const back = await api.call(`/events/${id}`, { method: "PATCH", body: { allDay: false }, ifMatch: tag });
     expect(back.status).toBe(422); // times are missing
-    expect((await api.call(`/events/${id}`, { method: "PATCH", body: { allDay: false, startTime: "09:00", endTime: "10:00" }, ifMatch: "*" })).status).toBe(200);
+    expect((await api.call(`/events/${id}`, { method: "PATCH", body: { allDay: false, startTime: "09:00", endTime: "10:00" }, ifMatch: tag })).status).toBe(200);
   });
 
   it("404 unknown; 422 empty or with jobId; moving an event of a closed project is 409", async () => {
     const { api, db, j } = fixture();
-    expect((await api.call("/events/nope", { method: "PATCH", body: { title: "x" }, ifMatch: "*" })).status).toBe(404);
+    expect((await api.call("/events/nope", { method: "PATCH", body: { title: "x" }, ifMatch: '"x"' })).status).toBe(404);
     const created = await api.call("/events", { method: "POST", body: { ...timed, jobId: j.id } });
     const id = created.body.id;
-    expect((await api.call(`/events/${id}`, { method: "PATCH", body: {}, ifMatch: "*" })).status).toBe(422);
-    expect((await api.call(`/events/${id}`, { method: "PATCH", body: { jobId: null }, ifMatch: "*" })).status).toBe(422);
+    const tag = created.body.etag;
+    expect((await api.call(`/events/${id}`, { method: "PATCH", body: {}, ifMatch: tag })).status).toBe(422);
+    expect((await api.call(`/events/${id}`, { method: "PATCH", body: { jobId: null }, ifMatch: tag })).status).toBe(422);
     db.update(job).set({ status: "chiuso" }).where(eq(job.id, j.id)).run();
-    expect((await api.call(`/events/${id}`, { method: "PATCH", body: { date: "2026-12-11" }, ifMatch: "*" })).status).toBe(409);
-    expect((await api.call(`/events/${id}`, { method: "PATCH", body: { title: "Solo titolo" }, ifMatch: "*" })).status).toBe(200);
+    expect((await api.call(`/events/${id}`, { method: "PATCH", body: { date: "2026-12-11" }, ifMatch: tag })).status).toBe(409);
+    expect((await api.call(`/events/${id}`, { method: "PATCH", body: { title: "Solo titolo" }, ifMatch: tag })).status).toBe(200);
   });
 });

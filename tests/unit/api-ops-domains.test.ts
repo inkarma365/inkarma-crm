@@ -276,8 +276,8 @@ describe("domains.update", () => {
 
   it("404 for an unknown id; 422 for an empty body", async () => {
     const { api, d } = fixture();
-    expect((await api.call("/domains/nope", { method: "PATCH", body: { notes: "x" }, ifMatch: "*" })).status).toBe(404);
-    expect((await api.call(`/domains/${d.id}`, { method: "PATCH", body: {}, ifMatch: "*" })).status).toBe(422);
+    expect((await api.call("/domains/nope", { method: "PATCH", body: { notes: "x" }, ifMatch: '"x"' })).status).toBe(404);
+    expect((await api.call(`/domains/${d.id}`, { method: "PATCH", body: {}, ifMatch: '"x"' })).status).toBe(422);
   });
 
   it("a rename clears the old readings, starts the background read and takes 1 costly unit", async () => {

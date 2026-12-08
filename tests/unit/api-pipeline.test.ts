@@ -259,13 +259,14 @@ describe("idempotency", () => {
 
 describe("If-Match", () => {
   const good = etagOf({ id: "1", name: "n" });
-  it("matching ETag writes, mismatching is 412, `*` matches", async () => {
+  it("matching ETag writes, mismatching is 412, `*` is refused like a stale tag", async () => {
     const a = api();
     expect((await a.call("/fake/1", { method: "PATCH", body: { name: "x" }, ifMatch: good })).status).toBe(200);
     const bad = await a.call("/fake/1", { method: "PATCH", body: { name: "x" }, ifMatch: '"nope"' });
     expect([bad.status, bad.body.error.code]).toEqual([412, "precondition_failed"]);
-    expect((await a.call("/fake/1", { method: "PATCH", body: { name: "x" }, ifMatch: "*" })).status).toBe(200);
-    expect(fakeState.writes).toBe(2);
+    const star = await a.call("/fake/1", { method: "PATCH", body: { name: "x" }, ifMatch: "*" });
+    expect([star.status, star.body.error.code]).toEqual([412, "precondition_failed"]);
+    expect(fakeState.writes).toBe(1);
   });
 });
 

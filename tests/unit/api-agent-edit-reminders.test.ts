@@ -1,6 +1,8 @@
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { domainName, service, user } from "@/db/schema";
+import { toServiceDto } from "@/server/api/dto/services";
+import { etagOf } from "@/server/api/etag";
 import { createCustomer } from "@/server/customers";
 import { createDomain } from "@/server/domains";
 import { createService } from "@/server/services";
@@ -39,7 +41,7 @@ describe("agent writes suspend the renewal reminders", () => {
     });
     expect(created.status).toBe(201);
     expect(db.select().from(service).where(eq(service.id, created.body.id)).get()!.agentEditedAt).toEqual(API_NOW);
-    const patched = await api.call(`/services/${s.id}`, { method: "PATCH", body: { notes: "x" }, ifMatch: "*" });
+    const patched = await api.call(`/services/${s.id}`, { method: "PATCH", body: { notes: "x" }, ifMatch: etagOf(toServiceDto(s)) });
     expect(patched.status).toBe(200);
     expect(db.select().from(service).where(eq(service.id, s.id)).get()!.agentEditedAt).toEqual(API_NOW);
   });
@@ -50,7 +52,9 @@ describe("agent writes suspend the renewal reminders", () => {
     expect(created.status).toBe(201);
     expect(db.select().from(domainName).where(eq(domainName.id, created.body.id)).get()!.agentEditedAt).toEqual(API_NOW);
     expect(db.select().from(domainName).where(eq(domainName.id, d.id)).get()!.agentEditedAt).toBeNull();
-    const patched = await api.call(`/domains/${d.id}`, { method: "PATCH", body: { renewalPriceCents: 9900 }, ifMatch: "*" });
+    const key = api.addKey(["domains:read"]).plaintext;
+    const tag = (await api.call(`/domains/${d.id}`, { key })).headers.get("etag")!;
+    const patched = await api.call(`/domains/${d.id}`, { method: "PATCH", body: { renewalPriceCents: 9900 }, ifMatch: tag });
     expect(patched.status).toBe(200);
     expect(db.select().from(domainName).where(eq(domainName.id, d.id)).get()!.agentEditedAt).toEqual(API_NOW);
     await new Promise((r) => setTimeout(r, 10));

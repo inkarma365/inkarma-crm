@@ -97,7 +97,8 @@ describe("etag", () => {
     const e = etagOf(dto);
     expect(checkIfMatch(e, dto)).toBe("match");
     expect(checkIfMatch(`"zzz", ${e}`, dto)).toBe("match");
-    expect(checkIfMatch("*", dto)).toBe("match");
+    expect(checkIfMatch("*", dto)).toBe("mismatch");
+    expect(checkIfMatch(`*, ${e}`, dto)).toBe("mismatch");
     expect(checkIfMatch(etagOf({ id: "1", v: 2 }), dto)).toBe("mismatch");
     expect(checkIfMatch(`W/${e}`, dto)).toBe("mismatch");
     expect(checkIfMatch(null, dto)).toBe("missing");

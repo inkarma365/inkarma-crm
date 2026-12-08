@@ -213,12 +213,12 @@ describe("jobs.update", () => {
   it("null clears the deadline; a closed project is 409; unknown 404; empty body 422", async () => {
     const { api, db, j } = fixture();
     db.update(job).set({ deadline: "2027-01-01" }).where(eq(job.id, j.id)).run();
-    const r = await api.call(`/jobs/${j.id}`, { method: "PATCH", body: { deadline: null }, ifMatch: "*" });
+    const r = await api.call(`/jobs/${j.id}`, { method: "PATCH", body: { deadline: null }, ifMatch: await etagOf(api, j.id) });
     expect(r.body.deadline).toBeNull();
-    expect((await api.call(`/jobs/${j.id}`, { method: "PATCH", body: {}, ifMatch: "*" })).status).toBe(422);
-    expect((await api.call("/jobs/nope", { method: "PATCH", body: { title: "x" }, ifMatch: "*" })).status).toBe(404);
+    expect((await api.call(`/jobs/${j.id}`, { method: "PATCH", body: {}, ifMatch: await etagOf(api, j.id) })).status).toBe(422);
+    expect((await api.call("/jobs/nope", { method: "PATCH", body: { title: "x" }, ifMatch: '"x"' })).status).toBe(404);
     db.update(job).set({ status: "chiuso" }).where(eq(job.id, j.id)).run();
-    const closed = await api.call(`/jobs/${j.id}`, { method: "PATCH", body: { title: "x" }, ifMatch: "*" });
+    const closed = await api.call(`/jobs/${j.id}`, { method: "PATCH", body: { title: "x" }, ifMatch: await etagOf(api, j.id) });
     expect(closed.status).toBe(409);
   });
 });
@@ -260,8 +260,8 @@ describe("jobs.status.change", () => {
     expect((await api.call(`/jobs/${j.id}/status`, { method: "POST", body, ifMatch: etag })).status).toBe(200);
     // double submit with the old ETag: the second one is refused, one event only
     expect((await api.call(`/jobs/${j.id}/status`, { method: "POST", body: { to: "in_sviluppo" }, ifMatch: etag })).status).toBe(412);
-    expect((await api.call(`/jobs/${j.id}/status`, { method: "POST", body, ifMatch: "*" })).status).toBe(409);
-    expect((await api.call("/jobs/nope/status", { method: "POST", body, ifMatch: "*" })).status).toBe(404);
+    expect((await api.call(`/jobs/${j.id}/status`, { method: "POST", body, ifMatch: await etagOf(api, j.id) })).status).toBe(409);
+    expect((await api.call("/jobs/nope/status", { method: "POST", body, ifMatch: '"x"' })).status).toBe(404);
   });
 
   it("terminal statuses need jobs:close and then remove the future events", async () => {
@@ -273,33 +273,33 @@ describe("jobs.status.change", () => {
       api.deps,
     );
     for (const to of ["chiuso", "annullato"]) {
-      const r = await api.call(`/jobs/${j.id}/status`, { method: "POST", body: { to }, ifMatch: "*" });
+      const r = await api.call(`/jobs/${j.id}/status`, { method: "POST", body: { to }, ifMatch: await etagOf(api, j.id) });
       expect(r.status).toBe(403);
       expect(r.body.error.missingScopes).toEqual(["jobs:close"]);
     }
     expect(db.select().from(event).all()).toHaveLength(1);
     const closer = api.addKey([...ALL, "jobs:close"]);
-    const ok = await api.call(`/jobs/${j.id}/status`, { method: "POST", body: { to: "chiuso" }, ifMatch: "*", key: closer.plaintext });
+    const ok = await api.call(`/jobs/${j.id}/status`, { method: "POST", body: { to: "chiuso" }, ifMatch: await etagOf(api, j.id), key: closer.plaintext });
     expect(ok.status).toBe(200);
     expect(ok.body.status).toBe("chiuso");
     expect(db.select().from(event).all()).toHaveLength(0);
     // reopening is not a terminal status
-    const reopen = await api.call(`/jobs/${j.id}/status`, { method: "POST", body: { to: "in_sviluppo" }, ifMatch: "*" });
+    const reopen = await api.call(`/jobs/${j.id}/status`, { method: "POST", body: { to: "in_sviluppo" }, ifMatch: await etagOf(api, j.id) });
     expect(reopen.status).toBe(200);
   });
 
   it("the quote flow is not reachable by a status change", async () => {
     const { api, db, j } = fixture();
-    const to = await api.call(`/jobs/${j.id}/status`, { method: "POST", body: { to: "proposta_inviata" }, ifMatch: "*" });
+    const to = await api.call(`/jobs/${j.id}/status`, { method: "POST", body: { to: "proposta_inviata" }, ifMatch: await etagOf(api, j.id) });
     expect(to.status).toBe(422);
     db.update(job).set({ status: "proposta_inviata" }).where(eq(job.id, j.id)).run();
     for (const s of ["approvato", "rifiutato"]) {
-      expect((await api.call(`/jobs/${j.id}/status`, { method: "POST", body: { to: s }, ifMatch: "*" })).status).toBe(409);
+      expect((await api.call(`/jobs/${j.id}/status`, { method: "POST", body: { to: s }, ifMatch: await etagOf(api, j.id) })).status).toBe(409);
     }
     expect(db.select().from(job).where(eq(job.id, j.id)).get()!.status).toBe("proposta_inviata");
     // cancelling a pending quote is a plain terminal change
     const closer = api.addKey([...ALL, "jobs:close"]);
-    expect((await api.call(`/jobs/${j.id}/status`, { method: "POST", body: { to: "annullato" }, ifMatch: "*", key: closer.plaintext })).status).toBe(200);
+    expect((await api.call(`/jobs/${j.id}/status`, { method: "POST", body: { to: "annullato" }, ifMatch: await etagOf(api, j.id), key: closer.plaintext })).status).toBe(200);
   });
 
   it("changeStatusManually (the service the UI action uses) refuses the quote shortcuts", async () => {
