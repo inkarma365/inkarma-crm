@@ -52,3 +52,17 @@ Stato: DONE_WITH_CONCERNS (e2e non eseguibili su questa macchina, vedi sotto).
 - E2e Playwright non verificati su questa macchina (limite dell'ambiente, non del codice).
 - La configurazione di Claude Desktop con `mcp-remote` è un ponte di terzi non provato qui; l'ho segnalato nel testo.
 - Nessun difetto reale emerso dalla verifica.
+
+## Fix round 1 (solo documentazione)
+
+1. README e CHANGELOG: la frase sull'eliminazione è riscritta. L'API non elimina clienti, progetti, file, domini o email; può
+   scartare le proprie bozze, togliere un assegnatario e, con `jobs:close`, chiudere/annullare un progetto (elimina gli eventi
+   futuri collegati).
+2. Runbook passo 4: revoca e disattivazione dell'account annullano già le richieste `pending`; il rifiuto a mano vale per altre
+   chiavi; limiti di `/approvazioni` (nessun filtro per chiave, ultimi 30 giorni, una richiesta approvata non si rifiuta).
+3. Runbook passo 5 nuovo: Registro filtrato per chiave e per `customers.update`/`customers.create`, segnalino
+   `contactChangedByServiceAt` e avviso nelle approvazioni. I passi successivi sono rinumerati (7 e 8).
+4. Tabella scope: `GET /tasks` con `jobId` richiede anche `jobs:read`.
+5. DESIGN.md §11: aggiunto lo stato `approved` di `api_action`.
+6. nginx: `location ~ ^/api/(v1/|mcp$)`; sintassi valida (nessuna graffa, il `$` finale non è una variabile perché seguito da `)`).
+Non ho rieseguito i test (solo documenti).

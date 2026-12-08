@@ -16,7 +16,8 @@ Regole:
 ### API esterna per agenti AI
 
 Un agente AI gestisce il CRM via REST (`/api/v1`) e via MCP (`/api/mcp`) con chiavi create dall'area admin. Tutto ciò che arriva a
-terzi passa da una approvazione umana; non esiste nessuna eliminazione (salvo lo scarto delle proprie bozze di posta).
+terzi passa da una approvazione umana; nessuna operazione elimina clienti, progetti, file, domini o email. L'agente può solo scartare le proprie bozze di posta, togliere
+un assegnatario da un progetto e, con `jobs:close`, chiudere o annullare un progetto (che elimina gli eventi futuri collegati).
 Guida d'uso: [docs/api/README.md](docs/api/README.md). Specifica: [docs/api/DESIGN.md](docs/api/DESIGN.md), piano
 [docs/api/PLAN.md](docs/api/PLAN.md), resoconti dei sotto-agenti in `docs/api/reports/`.
 

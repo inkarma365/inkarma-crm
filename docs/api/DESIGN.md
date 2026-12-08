@@ -276,6 +276,7 @@ La posta non usa `api_action`. L'agente crea bozze (`origin` = quello dell'API, 
 - Correzioni emerse in implementazione (il codice ha ragione, v. [reports/task-11.md](reports/task-11.md)):
   - un batch JSON-RPC ha al massimo **20** messaggi (`MCP_MAX_BATCH`), altrimenti 400 `-32600` senza eseguire nulla;
   - `initialize`, `ping` e `tools/list` costano **1 unità `read`** ciascuno (notifiche gratis); un rifiuto è HTTP 429 con JSON-RPC `-32000`;
+  - gli stati di `api_action` comprendono anche `approved` (approvata, in esecuzione), tra `pending` e `done`/`failed`;
   - le operazioni **binarie** (corpo `raw` o `multipart`, risposta in streaming) **non sono tool**: restano solo REST;
   - un errore di `tools/call` è un risultato `isError` con `structuredContent` `{ error, requestId, status }`; un tool fuori scope risponde come uno inesistente (`Unknown tool`);
   - nel Registro il metodo è `MCP`.

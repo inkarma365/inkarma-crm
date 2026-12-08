@@ -529,7 +529,7 @@ la revoca. Una versione nuova del pepper richiederebbe una modifica al codice (`
 Le regole sono le stesse del vhost del punto 6, con questi punti in più per `/api/v1/` e `/api/mcp`:
 
 ```nginx
-  location ~ ^/api/(v1/|mcp) {
+  location ~ ^/api/(v1/|mcp$) {
     proxy_pass http://127.0.0.1:<porta>;
     proxy_http_version 1.1;
     proxy_set_header Host $host;

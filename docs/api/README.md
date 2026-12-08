@@ -14,8 +14,10 @@ L'agente parla al CRM in due modi, con le stesse chiavi e le stesse regole:
 - **MCP** su `/api/mcp` (vedi [MCP](#mcp)).
 
 Principio di fondo: l'agente prepara, una persona decide. Tutto ciò che arriva a terzi (email, preventivi, ricevute, avvisi di
-stato, link pubblici) passa da una approvazione umana. Non esiste nessuna eliminazione, tranne lo scarto delle **proprie** bozze di
-posta.
+stato, link pubblici) passa da una approvazione umana. L'API non ha nessuna operazione di
+eliminazione di clienti, progetti, file, domini o email. Può però **togliere o chiudere** alcune cose: scartare le **proprie**
+bozze di posta, togliere un assegnatario da un progetto (`DELETE /jobs/{id}/assignees/{userId}`) e, con `jobs:close`, chiudere o
+annullare un progetto, che **elimina gli eventi futuri del calendario** collegati. Lo scope `jobs:close` è per questo ad alto rischio.
 
 ## 1. Creare una chiave
 
@@ -85,7 +87,7 @@ Tabella verificata sul registro (`src/server/api/registry`, `src/server/api/scop
 | `jobs:write` | `POST /jobs`, `PATCH /jobs/{id}`, `POST /jobs/{id}/notes`, `POST /jobs/{id}/status` (stati non terminali), `PUT` e `DELETE /jobs/{id}/assignees/{userId}`, `POST /jobs/{id}/attachments` | |
 | `jobs:close` | `POST /jobs/{id}/status` verso `chiuso` o `annullato` (in aggiunta a `jobs:write`): chiude il progetto ed elimina gli eventi futuri collegati | sì |
 | `jobs:notify` | `POST /jobs/{id}/notify-requests`: propone preventivo, ricevuta o avviso di stato | sì |
-| `tasks:read` | `GET /tasks` | |
+| `tasks:read` | `GET /tasks` (con `jobId` serve anche `jobs:read`) | |
 | `tasks:write` | `POST /tasks`, `PATCH /tasks/{id}`, `POST /tasks/{id}/complete`, `reopen` | |
 | `calendar:read` | `GET /events` (intervallo massimo 92 giorni) | |
 | `calendar:write` | `POST /events`, `PATCH /events/{id}` | |
@@ -378,12 +380,17 @@ Subito, in quest'ordine:
    `/api/v1/*` e `/api/mcp` rispondono 503 finché non lo togli.
 3. **Controlla il Registro** (`/impostazioni/api/registro`): filtra per chiave e per data, guarda IP, operazioni e stati dal
    momento della probabile compromissione; esporta il CSV per conservarlo.
-4. **Controlla ciò che l'agente ha già fatto**: in `/approvazioni` cerca le richieste proposte da quella chiave. Quelle ancora in
-   attesa sono già annullate; **rifiuta a mano** le altre sospette e verifica quelle già approvate (email o link già partiti).
-   Controlla anche i contatti dei clienti modificati (l'avviso «contatto modificato via API») e le bozze «Proposta dall'agente»
-   nella Posta da scartare.
-5. Crea una chiave nuova con gli scope minimi, da un ambiente pulito, e aggiorna il client.
-6. **Ruota `API_KEY_PEPPER` solo se si è copiato il database** (il pepper protegge gli hash delle chiavi). Non c'è una
+4. **Approvazioni.** La revoca della chiave, o la disattivazione del suo account, ha **già annullato** (`cancelled`) tutte le sue
+   richieste `pending`: non serve rifiutarle. Il rifiuto a mano serve solo per richieste sospette di **altre** chiavi. Limiti di
+   `/approvazioni`: non c'è un filtro per chiave (la scheda indica la chiave che ha proposto), mostra solo gli ultimi 30 giorni e
+   una richiesta già approvata **non si può più rifiutare**: se un'email o un link è già partito, valuta di avvisare i destinatari.
+5. **Cerca i clienti i cui contatti sono stati cambiati dall'agente.** Nel Registro filtra per quella chiave e per le operazioni
+   `customers.update` e `customers.create` (esporta il CSV e leggi `resourceId`). Il CRM segna il cliente con
+   `contactChangedByServiceAt`: per sette giorni le richieste di approvazione che lo riguardano mostrano l'avviso «contatto
+   modificato via API negli ultimi 7 giorni». Verifica a mano email, telefono e indirizzo dei clienti trovati e ripristinali.
+6. Controlla anche le bozze «Proposta dall'agente» nella Posta (da scartare) e gli assegnatari e gli stati dei progetti toccati.
+7. Crea una chiave nuova con gli scope minimi, da un ambiente pulito, e aggiorna il client.
+8. **Ruota `API_KEY_PEPPER` solo se si è copiato il database** (il pepper protegge gli hash delle chiavi). Non c'è una
    procedura di rotazione: oggi esiste una sola versione del pepper, quindi cambiarlo invalida **tutte** le chiavi, e vanno
    ricreate una a una. Per una sola chiave rubata non serve: basta la revoca.
 
