@@ -1,9 +1,15 @@
+import type { PaymentMethod } from "@/domain/payment";
+
 /** Plain data shared by the server cards and the client dialogs (no server or db imports here). */
 export type ServiceFormOptions = {
   kinds: { value: string; label: string }[];
   periods: { value: string; label: string; months: number }[];
   /** The customer's domains a service can be linked to. */
   domains: { id: string; name: string }[];
+  /** The customer's services that are not add-ons themselves (choice of the main service). */
+  parents: { id: string; description: string; nextRenewalAt: string; paymentMethod: PaymentMethod | null; cancelled: boolean }[];
+  /** Notice days of the global settings, per billing period. */
+  defaultLeadDays: Record<string, number[]>;
 };
 
 export type ServiceFormData = {
@@ -20,6 +26,12 @@ export type ServiceFormData = {
   autoRenew: boolean;
   reminderEnabled: boolean;
   notes: string | null;
+  parentServiceId: string | null;
+  paymentMethod: PaymentMethod | null;
+  reminderDays: number[] | null;
+  /** Add-ons of this service: all of them and the ones still active. */
+  childCount: number;
+  activeChildCount: number;
 };
 
 /** "2027-03-12" → "12/03/2027" without going through a Date (no timezone surprises). */

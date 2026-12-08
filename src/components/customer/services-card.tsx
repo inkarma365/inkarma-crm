@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
+import { RenewButton } from "@/components/service/renew-button";
 import { AddServiceButton } from "@/components/service/service-form-dialog";
 import { ServiceRowActions } from "@/components/service/service-row-actions";
 import { formatKey, type ServiceFormData, type ServiceFormOptions } from "@/components/service/types";
@@ -17,10 +18,13 @@ import {
   SERVICE_KIND_LABELS,
   SERVICE_KINDS,
 } from "@/domain/billing-period";
+import { PAYMENT_METHOD_LABELS } from "@/domain/payment";
 import { romeDateKey } from "@/domain/rome-time";
+import { SERVICE_STATE_LABELS, serviceLeadDays, serviceState, type ServiceState } from "@/domain/service-state";
 import { formatEuro } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { customerServicesSummary, type Service } from "@/server/services";
+import { customerServicesSummary, latestServiceLogs, type Service } from "@/server/services";
+import { getSettings } from "@/server/settings";
 
 /** Renewal date with a colour: overdue red, within 30 days amber, else plain. */
 function DueBadge({ dueKey, todayKey, cancelled }: { dueKey: string | null; todayKey: string; cancelled?: boolean }) {
@@ -42,7 +46,40 @@ function DueBadge({ dueKey, todayKey, cancelled }: { dueKey: string | null; toda
   );
 }
 
-const toForm = (s: Service): ServiceFormData => ({
+const STATE_TONES: Record<ServiceState, string> = {
+  attivo: "border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+  in_scadenza: "border-amber-600/40 bg-amber-500/10 text-amber-800 dark:text-amber-400",
+  scaduto: "border-red-600/40 bg-red-500/10 text-red-700 dark:text-red-400",
+  da_incassare: "border-amber-600/40 bg-amber-500/10 text-amber-800 dark:text-amber-400",
+  cessato: "text-muted-foreground",
+};
+
+function StateBadge({ state }: { state: ServiceState }) {
+  return (
+    <Badge variant="outline" className={cn("whitespace-nowrap", STATE_TONES[state])}>
+      {SERVICE_STATE_LABELS[state]}
+    </Badge>
+  );
+}
+
+/** Main services with their add-ons right after them; add-ons whose main one is not listed stay on top level. */
+function withAddons(list: Service[]): { s: Service; addon: boolean }[] {
+  const ids = new Set(list.map((s) => s.id));
+  const nested = (s: Service) => !!s.parentServiceId && ids.has(s.parentServiceId);
+  return list
+    .filter((s) => !nested(s))
+    .flatMap((s) => [
+      { s, addon: !!s.parentServiceId },
+      ...list.filter((c) => c.parentServiceId === s.id).map((c) => ({ s: c, addon: true })),
+    ]);
+}
+
+const toForm = (s: Service, children: Service[]): ServiceFormData => ({
+  parentServiceId: s.parentServiceId,
+  paymentMethod: s.paymentMethod,
+  reminderDays: s.reminderDays,
+  childCount: children.length,
+  activeChildCount: children.filter((c) => !c.cancelledAt).length,
   id: s.id,
   kind: s.kind,
   description: s.description,
@@ -63,12 +100,18 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
   const db = getDb();
   const sum = customerServicesSummary(db, customerId);
   const todayKey = romeDateKey(new Date());
+  const { renewals } = getSettings(db);
+  const lastLogs = latestServiceLogs(db, customerId);
   const domainNames = new Map(sum.domains.map((d) => [d.id, d.name]));
   const options: ServiceFormOptions = {
     kinds: SERVICE_KINDS.map((k) => ({ value: k, label: SERVICE_KIND_LABELS[k] })),
     periods: BILLING_PERIODS.map((p) => ({ value: p, label: PERIOD_LABELS[p], months: PERIOD_MONTHS[p] })),
     // every domain of the customer (also the ones not managed by us), for the "linked domain" choice
     domains: db.select({ id: domainName.id, name: domainName.name }).from(domainName).where(eq(domainName.customerId, customerId)).all(),
+    parents: sum.services
+      .filter((s) => !s.parentServiceId)
+      .map((s) => ({ id: s.id, description: s.description, nextRenewalAt: s.nextRenewalAt, paymentMethod: s.paymentMethod, cancelled: !!s.cancelledAt })),
+    defaultLeadDays: Object.fromEntries(BILLING_PERIODS.map((p) => [p, serviceLeadDays({ period: p, reminderDays: null }, renewals)])),
   };
   const nameOf = (id: string | null) => (id ? (domainNames.get(id) ?? options.domains.find((d) => d.id === id)?.name ?? null) : null);
 
@@ -76,19 +119,27 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
   const cancelled = sum.services.filter((s) => s.cancelledAt);
   const empty = active.length === 0 && sum.domains.length === 0;
 
-  const serviceRow = (s: Service) => {
+  const serviceRow = ({ s, addon }: { s: Service; addon: boolean }) => {
     const isCancelled = !!s.cancelledAt;
     const domain = nameOf(s.domainId);
     return {
       s,
+      addon,
+      state: serviceState(s, lastLogs.get(s.id), renewals, todayKey),
       isCancelled,
       kind: SERVICE_KIND_LABELS[s.kind],
       domain,
-      small: [s.provider, s.costCents != null ? `costo ${formatEuro(s.costCents)}` : null].filter(Boolean).join(" · "),
+      small: [
+        s.paymentMethod ? `pagamento: ${PAYMENT_METHOD_LABELS[s.paymentMethod]}` : null,
+        s.provider,
+        s.costCents != null ? `costo ${formatEuro(s.costCents)}` : null,
+      ]
+        .filter(Boolean)
+        .join(" · "),
       actions: (
         <ServiceRowActions
           customerId={customerId}
-          service={toForm(s)}
+          service={toForm(s, sum.services.filter((c) => c.parentServiceId === s.id))}
           options={options}
           cancelled={isCancelled}
           renewTo={nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt)}
@@ -96,8 +147,24 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
       ),
     };
   };
-  const rows = active.map(serviceRow);
-  const cancelledRows = cancelled.map(serviceRow);
+  const rows = withAddons(active).map(serviceRow);
+  const cancelledRows = withAddons(cancelled).map(serviceRow);
+  const domainRenewal = (d: (typeof sum.domains)[number]) =>
+    d.dueDate && (
+      <RenewButton
+        compact
+        item={{
+          kind: "dominio",
+          id: d.id,
+          customerId,
+          label: `Dominio ${d.name}`,
+          from: d.dueDate,
+          to: nextRenewalKey(d.dueDate, "annuale"),
+          amountCents: d.renewalPriceCents,
+          paymentMethod: null,
+        }}
+      />
+    );
 
   return (
     <section aria-labelledby="servizi-titolo" className="mb-6">
@@ -148,14 +215,21 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
                 <tbody className="divide-y">
                   {rows.map((r) => (
                     <tr key={r.s.id}>
-                      <td className="px-4 py-2.5 align-top">
-                        <p className="font-medium">{r.s.description}</p>
+                      <td className={cn("px-4 py-2.5 align-top", r.addon && "pl-10")}>
+                        <p className="font-medium">
+                          {r.s.description} {r.addon && <Badge variant="secondary">aggiuntivo</Badge>}
+                        </p>
                         <p className="text-xs text-muted-foreground">{[r.kind, r.domain, r.small].filter(Boolean).join(" · ")}</p>
                       </td>
                       <td className="px-2 py-2.5 align-top">{PERIOD_LABELS[r.s.period]}</td>
                       <td className="px-2 py-2.5 text-right align-top whitespace-nowrap">{formatEuro(r.s.priceCents)}</td>
                       <td className="px-2 py-2.5 text-right align-top whitespace-nowrap">{formatEuro(annualCents(r.s.priceCents, r.s.period))}</td>
-                      <td className="px-2 py-2.5 align-top"><DueBadge dueKey={r.s.nextRenewalAt} todayKey={todayKey} /></td>
+                      <td className="px-2 py-2.5 align-top">
+                        <div className="flex flex-col items-start gap-1">
+                          <DueBadge dueKey={r.s.nextRenewalAt} todayKey={todayKey} />
+                          <StateBadge state={r.state} />
+                        </div>
+                      </td>
                       <td className="px-2 py-1 align-top">{r.actions}</td>
                     </tr>
                   ))}
@@ -172,7 +246,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
                       <td className="px-2 py-2.5 text-right align-top whitespace-nowrap">{d.renewalPriceCents != null ? formatEuro(d.renewalPriceCents) : "—"}</td>
                       <td className="px-2 py-2.5 text-right align-top whitespace-nowrap">{d.renewalPriceCents != null ? formatEuro(d.renewalPriceCents) : "—"}</td>
                       <td className="px-2 py-2.5 align-top"><DueBadge dueKey={d.dueDate} todayKey={todayKey} /></td>
-                      <td />
+                      <td className="px-2 py-1 align-top">{domainRenewal(d)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -182,21 +256,27 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
             {/* mobile: one card per item */}
             <ul className="divide-y md:hidden">
               {rows.map((r) => (
-                <li key={r.s.id} className="flex items-start gap-2 px-4 py-3">
+                <li key={r.s.id} className={cn("flex items-start gap-2 px-4 py-3", r.addon && "pl-9")}>
                   <div className="min-w-0 flex-1 space-y-1">
-                    <p className="font-medium break-words">{r.s.description}</p>
+                    <p className="font-medium break-words">
+                      {r.s.description} {r.addon && <Badge variant="secondary">aggiuntivo</Badge>}
+                    </p>
                     <p className="text-xs text-muted-foreground">{[r.kind, r.domain, r.small].filter(Boolean).join(" · ")}</p>
                     <p className="text-sm">
                       {formatEuro(r.s.priceCents)} · {PERIOD_LABELS[r.s.period].toLowerCase()}{" "}
                       <span className="text-muted-foreground">({formatEuro(annualCents(r.s.priceCents, r.s.period))} l&apos;anno)</span>
                     </p>
-                    <DueBadge dueKey={r.s.nextRenewalAt} todayKey={todayKey} />
+                    <div className="flex flex-wrap gap-1">
+                      <DueBadge dueKey={r.s.nextRenewalAt} todayKey={todayKey} />
+                      <StateBadge state={r.state} />
+                    </div>
                   </div>
                   {r.actions}
                 </li>
               ))}
               {sum.domains.map((d) => (
-                <li key={d.id} className="space-y-1 bg-muted/30 px-4 py-3">
+                <li key={d.id} className="flex items-start gap-2 bg-muted/30 px-4 py-3">
+                  <div className="min-w-0 flex-1 space-y-1">
                   <Link href={`/domini/${d.id}`} className="inline-flex min-h-11 items-center gap-1 font-medium underline-offset-4 hover:underline">
                     Dominio {d.name}
                     <ExternalLink className="size-3 text-muted-foreground" aria-hidden />
@@ -205,6 +285,8 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
                     {d.renewalPriceCents != null ? `${formatEuro(d.renewalPriceCents)} · annuale` : "Prezzo di rinnovo non indicato"}
                   </p>
                   <DueBadge dueKey={d.dueDate} todayKey={todayKey} />
+                  </div>
+                  {domainRenewal(d)}
                 </li>
               ))}
             </ul>
@@ -218,7 +300,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
             </summary>
             <ul className="divide-y border-t">
               {cancelledRows.map((r) => (
-                <li key={r.s.id} className="flex items-start gap-2 px-4 py-3 text-muted-foreground">
+                <li key={r.s.id} className={cn("flex items-start gap-2 px-4 py-3 text-muted-foreground", r.addon && "pl-9")}>
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <p className="font-medium break-words">
                       {r.s.description} <Badge variant="secondary">Cessato</Badge>

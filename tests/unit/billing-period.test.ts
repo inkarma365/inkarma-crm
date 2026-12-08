@@ -17,6 +17,10 @@ describe("billing period", () => {
     expect(nextRenewalKey("2028-02-29", "annuale")).toBe("2029-02-28");
     expect(nextRenewalKey("2027-01-01", "triennale")).toBe("2030-01-01");
   });
+  it("keeps the day of a renewal moved off the start day (an add-on aligned to its main service)", () => {
+    expect(nextRenewalKey("2027-03-15", "annuale", "2026-12-08")).toBe("2028-03-15");
+    expect(nextRenewalKey("2027-04-30", "mensile", "2026-01-31")).toBe("2027-05-31");
+  });
   it("annualizes", () => {
     expect(annualCents(1000, "mensile")).toBe(12000);
     expect(annualCents(3000, "trimestrale")).toBe(12000);

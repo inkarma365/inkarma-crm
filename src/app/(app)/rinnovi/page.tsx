@@ -1,16 +1,18 @@
 import { AlertTriangle, BellOff, CalendarCheck, MailX, Send } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { MarkPaidButton } from "@/components/service/mark-paid-button";
 import { RenewButton } from "@/components/service/renew-button";
 import { formatKey, monthLabel } from "@/components/service/types";
 import { PageHeader } from "@/components/shell/page-header";
 import { getDb } from "@/db/client";
-import { daysUntil, PERIOD_LABELS } from "@/domain/billing-period";
+import { daysUntil, nextRenewalKey, PERIOD_LABELS } from "@/domain/billing-period";
+import { PAYMENT_METHOD_LABELS } from "@/domain/payment";
 import { romeDateKey } from "@/domain/rome-time";
 import { formatDate, formatEuro } from "@/lib/format";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { renewalsOverview, type RenewalRow } from "@/server/services";
+import { listUnpaidRenewals, renewalsOverview, type RenewalRow, type UnpaidRenewal } from "@/server/services";
 
 export const metadata: Metadata = { title: "Rinnovi · inKarma CRM" };
 
@@ -26,10 +28,13 @@ function Kpi({ label, value, hint, warn }: { label: string; value: string; hint?
   );
 }
 
-function Flags({ r }: { r: RenewalRow }) {
+function Flags({ r, late }: { r: RenewalRow; late: boolean }) {
   const flag = "inline-flex items-center gap-1 text-xs";
+  // a negative stage is an overdue reminder («sollecito»)
+  const sent = r.reminder && r.reminder.leadDays < 0 ? "Sollecito" : "Promemoria";
   return (
     <span className="flex flex-wrap gap-x-3 gap-y-0.5">
+      {late && r.kind === "servizio" && <span className={cn(flag, "font-medium text-red-700 dark:text-red-400")}>scaduto · da pagare</span>}
       {!r.reminderEnabled && (
         <span className={cn(flag, "text-muted-foreground")}>
           <BellOff className="size-3" aria-hidden /> Promemoria disattivato
@@ -42,12 +47,12 @@ function Flags({ r }: { r: RenewalRow }) {
       )}
       {r.reminder?.status === "inviata" && r.reminder.at && (
         <span className={cn(flag, "text-muted-foreground")}>
-          <Send className="size-3" aria-hidden /> Promemoria inviato il {formatDate(r.reminder.at)}
+          <Send className="size-3" aria-hidden /> {sent} inviato il {formatDate(r.reminder.at)}
         </span>
       )}
       {r.reminder?.status === "errore" && (
         <span className={cn(flag, "text-destructive")}>
-          <AlertTriangle className="size-3" aria-hidden /> Promemoria non partito
+          <AlertTriangle className="size-3" aria-hidden /> {sent} non partito
         </span>
       )}
     </span>
@@ -76,19 +81,72 @@ function Row({ r, todayKey }: { r: RenewalRow; todayKey: string }) {
           ) : (
             r.label
           )}
+          {r.parentDescription && <span className="text-sm text-muted-foreground"> (aggiuntivo di: {r.parentDescription})</span>}
         </p>
-        <Flags r={r} />
+        <Flags r={r} late={late} />
       </div>
       <p className="text-sm whitespace-nowrap md:text-right">
         {r.amountCents != null ? <span className="font-medium">{formatEuro(r.amountCents)}</span> : <span className="text-muted-foreground">Importo non indicato</span>}
         <span className="text-muted-foreground"> · {PERIOD_LABELS[r.period].toLowerCase()}</span>
       </p>
-      <div className="md:w-32 md:text-right">
-        {r.kind === "servizio" && r.renewTo && (
-          <RenewButton serviceId={r.id} from={r.dueDate} to={r.renewTo} customerId={r.customerId} />
-        )}
+      <div className="md:w-44 md:text-right">
+        <RenewButton
+          item={{
+            kind: r.kind,
+            id: r.id,
+            customerId: r.customerId,
+            label: r.label,
+            from: r.dueDate,
+            to: r.renewTo ?? nextRenewalKey(r.dueDate, r.period),
+            amountCents: r.amountCents,
+            paymentMethod: r.paymentMethod,
+          }}
+        />
       </div>
     </li>
+  );
+}
+
+/** Renewals recorded as «da incassare», whatever the period filter. */
+function Unpaid({ items }: { items: UnpaidRenewal[] }) {
+  const total = items.reduce((n, i) => n + (i.amountCents ?? 0), 0);
+  return (
+    <section id="da-incassare" aria-labelledby="da-incassare-titolo" className="mb-6 scroll-mt-20">
+      <h2 id="da-incassare-titolo" className="mb-2 font-semibold">
+        Da incassare{" "}
+        <span className="font-normal text-muted-foreground">
+          · {items.length} {items.length === 1 ? "voce" : "voci"} · {formatEuro(total)}
+        </span>
+      </h2>
+      <ul className="divide-y rounded-lg border border-amber-600/40 bg-amber-500/5">
+        {items.map((i) => (
+          <li key={i.id} className="grid gap-x-4 gap-y-1 px-4 py-3 md:grid-cols-[7rem_1fr_auto_auto] md:items-center">
+            <p className="text-sm font-medium whitespace-nowrap">
+              {formatDate(i.at)}
+              <span className="block text-xs font-normal text-muted-foreground">rinnovato</span>
+            </p>
+            <div className="min-w-0 space-y-0.5">
+              <p className="break-words">
+                <Link href={`/clienti/${i.customerId}`} className="font-medium underline-offset-4 hover:underline">
+                  {i.customerLabel}
+                </Link>
+                <span className="text-muted-foreground"> · </span>
+                {i.label}
+              </p>
+              <p className="text-xs break-words text-muted-foreground">
+                {[`fino al ${formatKey(i.toDate)}`, i.paymentMethod ? PAYMENT_METHOD_LABELS[i.paymentMethod] : null, i.paymentNote].filter(Boolean).join(" · ")}
+              </p>
+            </div>
+            <p className="text-sm whitespace-nowrap md:text-right">
+              {i.amountCents != null ? <span className="font-medium">{formatEuro(i.amountCents)}</span> : <span className="text-muted-foreground">Importo non indicato</span>}
+            </p>
+            <div className="md:w-44 md:text-right">
+              <MarkPaidButton logId={i.id} customerId={i.customerId} label={i.label} paymentMethod={i.paymentMethod} paymentNote={i.paymentNote} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -101,6 +159,7 @@ export default async function RinnoviPage({ searchParams }: { searchParams: Prom
   const todayKey = romeDateKey(new Date());
   const { overdue, months, kpi } = renewalsOverview(getDb(), { days, todayKey });
   const upcomingCount = months.reduce((n, m) => n + m.items.length, 0);
+  const unpaid = listUnpaidRenewals(getDb());
 
   return (
     <>
@@ -132,6 +191,8 @@ export default async function RinnoviPage({ searchParams }: { searchParams: Prom
           </Link>
         ))}
       </nav>
+
+      {unpaid.length > 0 && <Unpaid items={unpaid} />}
 
       {overdue.length > 0 && (
         <section aria-labelledby="scaduti" className="mb-6">

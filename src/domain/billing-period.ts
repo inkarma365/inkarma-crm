@@ -58,10 +58,16 @@ export function addMonthsClamped(key: string, months: number, anchorDay?: number
 
 /**
  * The renewal date after `current` for a service billed every `period`. `startedAt` (a day key),
- * when known, anchors the day of month (see addMonthsClamped).
+ * when known, anchors the day of month (see addMonthsClamped), as long as `current` still belongs
+ * to that series: a renewal date set on another day (e.g. an add-on aligned to its main service)
+ * keeps its own day.
  */
 export function nextRenewalKey(current: string, period: BillingPeriod, startedAt?: string | null): string {
-  const anchor = startedAt && isDateKey(startedAt) ? splitKey(startedAt)[2] : undefined;
+  let anchor = startedAt && isDateKey(startedAt) ? splitKey(startedAt)[2] : undefined;
+  if (anchor !== undefined && isDateKey(current)) {
+    const [y, m, d] = splitKey(current);
+    if (d !== Math.min(anchor, daysInMonth(y, m))) anchor = undefined;
+  }
   return addMonthsClamped(current, PERIOD_MONTHS[period], anchor);
 }
 

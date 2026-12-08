@@ -1,87 +1,156 @@
 "use client";
 
 import { Loader2, RefreshCw } from "lucide-react";
-import { useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { markServiceRenewedAction } from "@/components/service/actions";
+import { registerRenewalAction } from "@/components/service/actions";
+import { PaymentFields, todayKey, type PaymentDraft } from "@/components/service/payment-fields";
 import { formatKey } from "@/components/service/types";
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { centsToInput, parseEuro } from "@/domain/money";
+import type { PaymentMethod } from "@/domain/payment";
 
-/** "Rinnovato" with a confirmation that shows the date it will move to (computed by the server). */
-export function RenewDialog({
-  open,
-  onOpenChange,
-  serviceId,
-  customerId,
-  from,
-  to,
-}: {
-  open: boolean;
-  onOpenChange: (o: boolean) => void;
-  serviceId: string;
-  customerId?: string;
+/** What is being renewed; `to` is computed by the server. */
+export type RenewalTarget = {
+  kind: "servizio" | "dominio";
+  id: string;
+  customerId: string;
+  label: string;
   from: string;
   to: string;
-}) {
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
-  function confirm() {
-    setError(null);
-    start(async () => {
-      const r = await markServiceRenewedAction(serviceId, customerId);
-      if (!r.ok) return setError(r.error);
-      toast.success("Rinnovo registrato");
-      onOpenChange(false);
-    });
-  }
+  amountCents: number | null;
+  paymentMethod: PaymentMethod | null;
+};
+
+type Paid = "si" | "no" | "nd";
+
+/** «Registra rinnovo»: moves the due date ahead and records amount and payment. */
+export function RenewDialog({ open, onOpenChange, item }: { open: boolean; onOpenChange: (o: boolean) => void; item: RenewalTarget }) {
   return (
-    <AlertDialog open={open} onOpenChange={(o) => !pending && onOpenChange(o)}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Segnare come rinnovato?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Il prossimo rinnovo passa dal {formatKey(from)} al {formatKey(to)}.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <AlertDialogFooter>
-          <AlertDialogCancel className="h-11 md:h-9" disabled={pending}>
-            Annulla
-          </AlertDialogCancel>
-          {/* plain Button: AlertDialogAction would close the dialog before the action resolves */}
-          <Button type="button" className="h-11 md:h-9" onClick={confirm} disabled={pending}>
-            {pending && <Loader2 className="animate-spin" aria-hidden />}
-            Rinnovato
-          </Button>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
+        {open && <RenewForm item={item} onDone={() => onOpenChange(false)} />}
+      </DialogContent>
+    </Dialog>
   );
 }
 
-/** The "Rinnovato" button of the /rinnovi rows. */
-export function RenewButton(props: { serviceId: string; customerId?: string; from: string; to: string }) {
+function RenewForm({ item, onDone }: { item: RenewalTarget; onDone: () => void }) {
+  const uid = useId();
+  const domain = item.kind === "dominio";
+  const [amount, setAmount] = useState(item.amountCents != null ? centsToInput(item.amountCents) : "");
+  // for a domain the payment is optional: nothing is assumed
+  const [paid, setPaid] = useState<Paid>(domain ? "nd" : "si");
+  const [draft, setDraft] = useState<PaymentDraft>({ method: item.paymentMethod ?? "", paidAt: todayKey(), note: "" });
+  const [error, setError] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const choices: [Paid, string][] = [
+    ["si", "Sì, pagato"],
+    ["no", "No, da incassare"],
+    ...(domain ? ([["nd", "Non indicare"]] as [Paid, string][]) : []),
+  ];
+
+  function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const amountCents = amount.trim() ? parseEuro(amount.trim()) : null;
+    if (amount.trim() && amountCents === null) return setError("Importo non valido (esempio: 120,00)");
+    start(async () => {
+      const r = await registerRenewalAction(item.kind, item.id, item.customerId, {
+        amountCents,
+        paid: paid === "nd" ? null : paid === "si",
+        method: draft.method,
+        paidAt: paid === "si" ? draft.paidAt : null,
+        note: draft.note,
+        expectedFrom: item.from,
+      });
+      if (!r.ok) return setError(r.error);
+      toast.success("Rinnovo registrato");
+      onDone();
+    });
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="grid gap-4">
+      <DialogHeader>
+        <DialogTitle>Registra rinnovo</DialogTitle>
+        <DialogDescription>
+          «{item.label}»: la scadenza passa dal {formatKey(item.from)} al {formatKey(item.to)}.
+          {domain && " Registra solo un rinnovo già fatto presso il registrar."}
+        </DialogDescription>
+      </DialogHeader>
+
+      <div className="grid gap-2">
+        <Label htmlFor={`${uid}-amount`}>Importo (€, IVA esclusa)</Label>
+        <Input
+          id={`${uid}-amount`}
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          inputMode="decimal"
+          className="h-11 md:h-9"
+          disabled={pending}
+          autoComplete="off"
+        />
+      </div>
+
+      <fieldset className="grid gap-1" disabled={pending}>
+        <legend className="mb-1 text-sm font-medium">Pagato</legend>
+        <RadioGroup value={paid} onValueChange={(v) => setPaid(v as Paid)} className="gap-1">
+          {choices.map(([value, label]) => (
+            <div key={value} className="flex min-h-11 items-center gap-3 md:min-h-6">
+              <RadioGroupItem value={value} id={`${uid}-${value}`} />
+              <Label htmlFor={`${uid}-${value}`} className="flex-1 cursor-pointer font-normal">
+                {label}
+              </Label>
+            </div>
+          ))}
+        </RadioGroup>
+      </fieldset>
+
+      <PaymentFields value={draft} onChange={setDraft} withDate={paid === "si"} disabled={pending} />
+
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <DialogFooter>
+        <DialogClose asChild>
+          <Button type="button" variant="outline" className="h-11 md:h-9" disabled={pending}>
+            Annulla
+          </Button>
+        </DialogClose>
+        <Button type="submit" className="h-11 md:h-9" disabled={pending}>
+          {pending && <Loader2 className="animate-spin" aria-hidden />}
+          Registra rinnovo
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+/** The «Registra rinnovo» button of the renewal lists; `compact` shows only the icon. */
+export function RenewButton({ item, compact }: { item: RenewalTarget; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button type="button" variant="outline" size="sm" className="h-11 md:h-8" onClick={() => setOpen(true)}>
+      <Button
+        type="button"
+        variant={compact ? "ghost" : "outline"}
+        size={compact ? "icon" : "sm"}
+        className={compact ? "size-11 md:size-8" : "h-11 md:h-8"}
+        aria-label={compact ? `Registra rinnovo di ${item.label}` : undefined}
+        title={compact ? "Registra rinnovo" : undefined}
+        onClick={() => setOpen(true)}
+      >
         <RefreshCw aria-hidden />
-        Rinnovato
+        {!compact && "Registra rinnovo"}
       </Button>
-      <RenewDialog open={open} onOpenChange={setOpen} {...props} />
+      <RenewDialog open={open} onOpenChange={setOpen} item={item} />
     </>
   );
 }

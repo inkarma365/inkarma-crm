@@ -39,6 +39,10 @@ function item(overrides: Partial<RenewalItem> = {}): RenewalItem {
     serviceKind: "hosting",
     reminderEnabled: true,
     autoRenew: true,
+    reminderDays: null,
+    paymentMethod: null,
+    parentServiceId: null,
+    parentDescription: null,
     ...overrides,
   };
 }
