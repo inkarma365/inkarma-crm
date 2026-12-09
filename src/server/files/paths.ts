@@ -1,14 +1,32 @@
+import fileMessages from "@/i18n/messages/server-files";
+import { userError } from "@/server/errors";
 // Path rules shared by every storage driver (DESIGN-FILE.md §4). Agent F1.
 import path from "node:path";
 import { UserError } from "@/server/errors";
+import { ref, renderRef, type MessageRef } from "@/i18n/ref";
+import type { Params, TextKey } from "@/i18n/translate";
+import storedMessages from "@/i18n/messages/server-stored";
 
 export class DriveNotFoundError extends UserError {
-  constructor(message = "File o cartella non trovati") {
-    super(message);
+  constructor(message = "File o cartella non trovati", reference?: MessageRef) {
+    super(message, reference ?? (message === "File o cartella non trovati" ? ref(fileMessages, "driveNotFound") : undefined));
     this.name = "DriveNotFoundError";
   }
 }
 
+/** "Not found" with its own wording: Italian `message`, translatable through `ref`. */
+export function driveNotFound(key: TextKey<typeof storedMessages.it>, params?: Params): DriveNotFoundError {
+  const reference = ref(storedMessages, key, params);
+  return new DriveNotFoundError(renderRef(reference, "it"), reference);
+}
+
+/** The target of a create / rename / move already exists (typed, so callers never parse the Italian message). */
+export class DriveExistsError extends UserError {
+  constructor(message = "Esiste già un elemento con questo nome", reference?: MessageRef) {
+    super(message, reference ?? (message === "Esiste già un elemento con questo nome" ? ref(fileMessages, "message25") : undefined));
+    this.name = "DriveExistsError";
+  }
+}
 const MAX_SEGMENT_BYTES = 255;
 const MAX_PATH_CHARS = 1024;
 // C0 controls and DEL: they break headers, XML and terminals, and NUL truncates C strings
@@ -21,18 +39,18 @@ const CONTROL_ALL = /[\u0000-\u001f\u007f]/g;
  * Percent sequences are NOT decoded: "%2e%2e" is a harmless literal name (drivers encode it again).
  */
 export function normalizeDrivePath(raw: string): string {
-  if (typeof raw !== "string") throw new UserError("Percorso non valido");
-  if (raw.length > MAX_PATH_CHARS) throw new UserError("Percorso troppo lungo");
-  if (CONTROL.test(raw) || raw.includes("\\")) throw new UserError("Percorso non valido");
+  if (typeof raw !== "string") throw userError(fileMessages, "message8");
+  if (raw.length > MAX_PATH_CHARS) throw userError(fileMessages, "message37");
+  if (CONTROL.test(raw) || raw.includes("\\")) throw userError(fileMessages, "message8");
   const segments: string[] = [];
   for (const seg of raw.split("/")) {
     if (seg === "" || seg === ".") continue;
-    if (seg === "..") throw new UserError("Percorso non valido");
-    if (Buffer.byteLength(seg) > MAX_SEGMENT_BYTES) throw new UserError("Nome troppo lungo");
+    if (seg === "..") throw userError(fileMessages, "message8");
+    if (Buffer.byteLength(seg) > MAX_SEGMENT_BYTES) throw userError(fileMessages, "message38");
     segments.push(seg);
   }
   const out = segments.join("/");
-  if (out.length > MAX_PATH_CHARS) throw new UserError("Percorso troppo lungo");
+  if (out.length > MAX_PATH_CHARS) throw userError(fileMessages, "message37");
   return out;
 }
 
@@ -43,9 +61,9 @@ export function normalizeDrivePath(raw: string): string {
  * Too long names are shortened keeping the extension.
  */
 export function sanitizeEntryName(raw: string): string {
-  if (typeof raw !== "string") throw new UserError("Nome non valido");
+  if (typeof raw !== "string") throw userError(fileMessages, "message39");
   let name = raw.replace(CONTROL_ALL, "").replace(/[/\\]/g, "_").trim();
-  if (name === "" || name === "." || name === "..") throw new UserError("Nome non valido");
+  if (name === "" || name === "." || name === "..") throw userError(fileMessages, "message39");
   if (Buffer.byteLength(name) > MAX_SEGMENT_BYTES) name = shortenName(name);
   return name;
 }
@@ -105,5 +123,5 @@ export function guessMime(name: string): string {
 /** Parses a user-supplied storage id (query string, JSON body). */
 export function parseStorageIdParam(raw: unknown): "locale" | "hetzner" {
   if (raw === "locale" || raw === "hetzner") return raw;
-  throw new UserError("Archivio non valido");
+  throw userError(fileMessages, "message2");
 }

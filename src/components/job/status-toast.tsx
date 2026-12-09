@@ -5,13 +5,18 @@ import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import type { EmailStatus } from "@/server/status";
-import { WHATSAPP_UNAVAILABLE, WhatsAppButton } from "./whatsapp-button";
+import type { Translator } from "@/i18n/translate";
+import type jobsStatus from "@/i18n/messages/jobs-status";
+import { WhatsAppButton } from "./whatsapp-button";
 
-const EMAIL_RESULT: Record<EmailStatus, string> = {
-  inviata: "Email inviata al cliente.",
-  non_inviata_no_email: "Email non inviata: il cliente non ha un'email.",
-  disattivata: "Email al cliente non inviata.",
-  errore: "Invio dell'email non riuscito: avvisa il cliente in altro modo.",
+/** The status namespace translator, passed in by the client caller (`useT(jobsStatus)`). */
+export type StatusT = Translator<typeof jobsStatus.it>;
+
+const EMAIL_RESULT_KEY: Record<EmailStatus, "emailSent" | "emailNoAddress" | "emailDisabled" | "emailError"> = {
+  inviata: "emailSent",
+  non_inviata_no_email: "emailNoAddress",
+  disattivata: "emailDisabled",
+  errore: "emailError",
 };
 
 const DURATION_MS = 12_000;
@@ -47,8 +52,9 @@ function ToastActions({ toastId, onKeep, children }: { toastId: string; onKeep: 
  * (default: the page's main region), so a keyboard user does not restart from the top.
  */
 export function showStatusToast(
+  t: StatusT,
   r: { eventId: string; label: string; emailStatus: EmailStatus; whatsappUrl: string | null },
-  title = `Stato: ${r.label}`,
+  title: string = t("toast.statusTitle", { label: r.label }),
   followUp?: StatusToastFollowUp,
   focusBack?: () => HTMLElement | null,
 ): string {
@@ -62,8 +68,8 @@ export function showStatusToast(
     }
     toast.dismiss(id);
   };
-  const emailLine = EMAIL_RESULT[r.emailStatus];
-  const description = r.whatsappUrl ? emailLine : `${emailLine} WhatsApp: ${WHATSAPP_UNAVAILABLE.toLowerCase()}.`;
+  const emailLine = t(`toast.${EMAIL_RESULT_KEY[r.emailStatus]}`);
+  const description = r.whatsappUrl ? emailLine : t("toast.whatsappMissing", { email: emailLine });
   let kept = false;
   const show = (duration: number) =>
     toast.success(title, {

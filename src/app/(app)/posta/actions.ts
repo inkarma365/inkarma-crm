@@ -7,6 +7,8 @@
  */
 import { getDb } from "@/db/client";
 import type { Category, Priority } from "@/domain/mail/types";
+import { getLocale, getT } from "@/i18n/server";
+import mailCompose from "@/i18n/messages/mail-compose";
 import { requireUser, type SessionUser } from "@/lib/session";
 import { retriage } from "@/server/ai/triage";
 import { userMessage } from "@/server/errors";
@@ -30,7 +32,7 @@ type Fail = { ok: false; error: string };
 export type MailActionResult = { ok: true; done: string[]; failed: ActionResult["failed"] } | Fail;
 export type SimpleResult = { ok: true } | Fail;
 
-const BAD: Fail = { ok: false, error: "Richiesta non valida" };
+const bad = async (): Promise<Fail> => ({ ok: false, error: (await getT(mailCompose))("errors.badRequest") });
 const MAX_IDS = 500;
 
 const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 100;
@@ -42,12 +44,12 @@ async function onMessages(
   run: (user: SessionUser, ids: string[]) => Promise<ActionResult>,
 ): Promise<MailActionResult> {
   const user = await requireUser();
-  if (!isIds(ids)) return BAD;
+  if (!isIds(ids)) return bad();
   try {
     const result = await run(user, ids);
     return { ok: true, done: result.ok, failed: result.failed };
   } catch (e) {
-    return { ok: false, error: userMessage(e, context) };
+    return { ok: false, error: userMessage(e, context, await getLocale()) };
   }
 }
 
@@ -73,7 +75,7 @@ export async function deleteForeverAction(ids: string[]): Promise<MailActionResu
 
 /** `target`: a folder id of the message's mailbox, or a special use (`inbox`, `archive`…). */
 export async function moveAction(ids: string[], target: string): Promise<MailActionResult> {
-  if (!isId(target)) return BAD;
+  if (!isId(target)) return bad();
   return onMessages(ids, "posta:sposta", (user, list) => moveTo(getDb(), user, list, target));
 }
 
@@ -87,37 +89,37 @@ export async function notSpamAction(ids: string[]): Promise<MailActionResult> {
 
 /** `until`: epoch ms, or null to bring the conversations back now. */
 export async function snoozeAction(ids: string[], until: number | null): Promise<MailActionResult> {
-  if (until !== null && (typeof until !== "number" || !Number.isFinite(until))) return BAD;
+  if (until !== null && (typeof until !== "number" || !Number.isFinite(until))) return bad();
   return onMessages(ids, "posta:rimanda", (user, list) => snooze(getDb(), user, list, until === null ? null : new Date(until)));
 }
 
 export async function correctTriageAction(ids: string[], change: { category?: Category; priority?: Priority }): Promise<MailActionResult> {
-  if (!change || typeof change !== "object") return BAD;
+  if (!change || typeof change !== "object") return bad();
   const { category, priority } = change;
   return onMessages(ids, "posta:correggi", (user, list) => setTriageOverride(getDb(), user, list, { category, priority }));
 }
 
 export async function retriageAction(messageId: string): Promise<SimpleResult> {
   const user = await requireUser();
-  if (!isId(messageId)) return BAD;
+  if (!isId(messageId)) return bad();
   try {
     await retriage(getDb(), user, messageId);
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "posta:smista") };
+    return { ok: false, error: userMessage(e, "posta:smista", await getLocale()) };
   }
 }
 
 /** «Sempre da questo mittente»: the address comes from the stored message, never from the browser. */
 export async function alwaysShowImagesAction(messageId: string): Promise<SimpleResult> {
   const user = await requireUser();
-  if (!isId(messageId)) return BAD;
+  if (!isId(messageId)) return bad();
   try {
     const db = getDb();
     const { message } = requireMessage(db, user, messageId);
     setSenderImages(db, message.fromAddress, true);
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "posta:immagini") };
+    return { ok: false, error: userMessage(e, "posta:immagini", await getLocale()) };
   }
 }

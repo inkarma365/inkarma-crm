@@ -6,12 +6,18 @@ import { cleanPath } from "@/components/files/paths";
 import type { ClientEntry, Listing, StorageId } from "@/components/files/types";
 import { PageHeader } from "@/components/shell/page-header";
 import { Button } from "@/components/ui/button";
+import { getLocale, getT } from "@/i18n/server";
+import filesBrowser from "@/i18n/messages/files-browser";
+import filesPages from "@/i18n/messages/files-pages";
+import labels from "@/i18n/messages/labels";
 import { requireUser } from "@/lib/session";
-import { UserError } from "@/server/errors";
+import { UserError, userMessage } from "@/server/errors";
 import { normalizeDrivePath, configuredStorages, getDriver } from "@/server/files/storage";
-import { STORAGE_LABELS, type DriveEntry } from "@/server/files/types";
+import type { DriveEntry } from "@/server/files/types";
 
-export const metadata: Metadata = { title: "File e trasferimenti · inKarma CRM" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getT(filesPages))("meta.files") };
+}
 
 const toClient = (e: DriveEntry): ClientEntry => ({
   name: e.name,
@@ -28,8 +34,12 @@ const toClient = (e: DriveEntry): ClientEntry => ({
  */
 export default async function FilePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireUser();
+  const t = await getT(filesPages);
+  const tb = await getT(filesBrowser);
+  const tl = await getT(labels);
   const sp = await searchParams;
   const storages = configuredStorages();
+  const locale = await getLocale();
   const storage: StorageId = sp.storage === "hetzner" ? "hetzner" : "locale";
   const configured = storages.find((s) => s.id === storage)?.configured ?? false;
 
@@ -37,12 +47,12 @@ export default async function FilePage({ searchParams }: { searchParams: Promise
   let initialError: string | null = null;
   const rawPath = typeof sp.path === "string" ? sp.path : "";
   const clean = cleanPath(rawPath);
-  if (clean === null) initialError = "Percorso non valido";
+  if (clean === null) initialError = t("files.invalidPath");
   else {
     try {
       path = normalizeDrivePath(clean);
     } catch {
-      initialError = "Percorso non valido";
+      initialError = t("files.invalidPath");
     }
   }
 
@@ -53,7 +63,7 @@ export default async function FilePage({ searchParams }: { searchParams: Promise
       const [entries, space] = await Promise.all([driver.list(path), driver.space().catch(() => ({ usedBytes: null, freeBytes: null }))]);
       listing = { entries: entries.map(toClient), space };
     } catch (e) {
-      initialError = e instanceof UserError ? e.message : `${STORAGE_LABELS[storage]} non raggiungibile: riprova più tardi`;
+      initialError = e instanceof UserError ? userMessage(e, "file/list", locale) : tb("listing.unreachable", { storage: tl(storage === "hetzner" ? "storage.hetzner" : "storage.locale") });
       if (!(e instanceof UserError)) console.error("[file] list", e instanceof Error ? `${e.name}: ${e.message}` : "errore");
     }
   }
@@ -61,20 +71,20 @@ export default async function FilePage({ searchParams }: { searchParams: Promise
   return (
     <>
       <PageHeader
-        title="File e trasferimenti"
-        description="Sfoglia, carica e condividi i file con un link, senza passare dalla posta."
+        title={t("files.title")}
+        description={t("files.description")}
         actions={
           <>
             <Button asChild variant="outline" className="h-11 md:h-9">
               <Link href="/file/condivisioni">
                 <Link2 aria-hidden />
-                <span className="max-sm:sr-only">Condivisioni</span>
+                <span className="max-sm:sr-only">{t("files.shares")}</span>
               </Link>
             </Button>
             <Button asChild className="h-11 md:h-9">
               <Link href="/file/trasferimento">
                 <Send aria-hidden />
-                <span className="max-sm:sr-only">Nuovo trasferimento</span>
+                <span className="max-sm:sr-only">{t("files.newTransfer")}</span>
               </Link>
             </Button>
           </>

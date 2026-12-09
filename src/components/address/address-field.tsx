@@ -7,8 +7,11 @@ import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { localizeMessage } from "@/i18n/zod";
 import { addressFieldErrors, isAddressEmpty, provinceCode, type AddressParts } from "@/domain/address";
 import { missingParts, type RequiredPart } from "@/domain/places-mapping";
+import { useLocale, useT } from "@/i18n/client";
+import customersAddress from "@/i18n/messages/customers-address";
 import { cn } from "@/lib/utils";
 import { AddressSourceBadge, AddressSummary, addressState } from "./address-summary";
 import { usePlacesSuggest, type AddressSuggestProvider } from "./places-suggest";
@@ -23,9 +26,9 @@ const LOCATING_KEYS: (keyof AddressParts)[] = ["street", "postalCode", "city", "
 
 const COUNTRIES = ["IT", "SM", "VA", "CH", "AT", "FR", "DE", "ES", "PT", "BE", "NL", "LU", "SI", "HR", "GB"];
 
-function countryLabel(code: string): string {
+function countryLabel(code: string, locale: string): string {
   try {
-    return new Intl.DisplayNames(["it"], { type: "region" }).of(code) ?? code;
+    return new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? code;
   } catch {
     return code;
   }
@@ -58,7 +61,7 @@ function numberText(p: AddressParts): string {
 export function AddressField({
   value,
   onChange,
-  label = "Indirizzo",
+  label: labelProp,
   idPrefix: idPrefixProp,
   errors,
   disabled,
@@ -77,6 +80,9 @@ export function AddressField({
   suggest?: AddressSuggestProvider;
   className?: string;
 }) {
+  const t = useT(customersAddress);
+  const locale = useLocale();
+  const label = labelProp ?? t("label");
   const uid = useId();
   const idPrefix = idPrefixProp ?? `addr${uid.replace(/[^a-zA-Z0-9]/g, "")}`;
   const id = (k: keyof AddressParts) => addressInputId(idPrefix, k);
@@ -118,11 +124,11 @@ export function AddressField({
     const missing = missingParts(next);
     const invalid = addressFieldErrors(next);
     const messages: Record<RequiredPart, string> = {
-      street: "Manca la via.",
-      number: "Google non ha il civico: aggiungilo. Senza civico scrivi SNC.",
-      postalCode: "Manca il CAP.",
-      city: "Manca la città.",
-      province: "Scrivi la sigla della provincia, es. FE.",
+      street: t("pick.street"),
+      number: t("pick.number"),
+      postalCode: t("pick.postalCode"),
+      city: t("pick.city"),
+      province: t("pick.province"),
     };
     setBlurErrors({ ...Object.fromEntries(missing.map((k) => [k, messages[k]])), ...invalid });
     const first = missing[0] ?? (Object.keys(invalid)[0] as keyof AddressParts | undefined);
@@ -149,7 +155,10 @@ export function AddressField({
     validateOnBlur("province", next);
   }
 
-  const err = (k: keyof AddressParts) => errors?.[k] ?? blurErrors[k];
+  const err = (k: keyof AddressParts) => {
+    const message = errors?.[k] ?? blurErrors[k];
+    return message && localizeMessage(message, locale);
+  };
   const numberErr = err("number") ?? err("kmNumber");
 
   const text = (
@@ -190,14 +199,14 @@ export function AddressField({
   const notesField = (
     <div className="grid min-w-0 gap-1.5" data-invalid={!!err("notes") || undefined}>
       <Label htmlFor={id("notes")} className="text-xs font-normal text-muted-foreground">
-        Citofono o note per il corriere
+        {t("field.notes")}
       </Label>
       <Input
         id={id("notes")}
         value={value.notes ?? ""}
         onChange={(e) => set({ notes: e.target.value === "" ? null : e.target.value })}
         onBlur={() => validateOnBlur("notes")}
-        placeholder="Es. scala B, citofono Rossi"
+        placeholder={t("field.notesPlaceholder")}
         aria-invalid={!!err("notes") || undefined}
         aria-describedby={err("notes") ? `${id("notes")}-error` : undefined}
         className="h-11 md:h-9"
@@ -223,6 +232,7 @@ export function AddressField({
             <AddressSummary
               parts={value}
               showNotes={false}
+              t={t}
               action={
                 <Button
                   ref={editRef}
@@ -231,7 +241,7 @@ export function AddressField({
                   size="sm"
                   className="-my-1 -mr-2 h-11 shrink-0 text-brand hover:text-brand md:h-8"
                   aria-expanded={false}
-                  aria-label={`Modifica ${label.toLowerCase()}`}
+                  aria-label={t("edit.ariaLabel", { label: label.toLowerCase() })}
                   disabled={disabled}
                   onClick={() => {
                     setEditing(true);
@@ -239,7 +249,7 @@ export function AddressField({
                   }}
                 >
                   <Pencil aria-hidden />
-                  Modifica
+                  {t("edit.button")}
                 </Button>
               }
             />
@@ -258,20 +268,18 @@ export function AddressField({
       data-suggest={provider ? "on" : "off"}
     >
       <legend className="flex min-h-6 items-center pr-36 text-sm leading-snug font-medium">{label}</legend>
-      {!empty && <AddressSourceBadge id={badgeId} state={addressState(value)} className="absolute top-0 right-0 m-0!" />}
+      {!empty && <AddressSourceBadge id={badgeId} state={addressState(value)} className="absolute top-0 right-0 m-0!" t={t} />}
       {legacy && (
         <div className="flex gap-2 rounded-lg border border-amber-500/30 bg-amber-500/8 px-3 py-2 text-sm">
           <Info className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden />
-          <p className="min-w-0 break-words">
-            <span className="font-medium">Da completare:</span> «{legacy}». Compila i campi qui sotto per poter spedire.
-          </p>
+          <p className="min-w-0 break-words">{t("field.legacy", { text: legacy })}</p>
         </div>
       )}
       <div className="grid grid-cols-12 gap-x-3 gap-y-3">
-        {text("street", "Via", "col-span-8 md:col-span-9", { placeholder: "Via e nome", enterKeyHint: "next" })}
+        {text("street", t("field.street"), "col-span-8 md:col-span-9", { placeholder: t("field.streetPlaceholder"), enterKeyHint: "next" })}
         <div className="col-span-4 grid min-w-0 content-start gap-1.5 md:col-span-3" data-invalid={!!numberErr || undefined}>
           <Label htmlFor={id("number")} className="text-xs font-normal text-muted-foreground">
-            Civico
+            {t("field.number")}
           </Label>
           <Input
             id={id("number")}
@@ -291,20 +299,20 @@ export function AddressField({
             </FieldError>
           )}
         </div>
-        {text("postalCode", "CAP", "col-span-4 md:col-span-3", { inputMode: "numeric", placeholder: "44121", enterKeyHint: "next" })}
-        {text("city", "Città", "col-span-5 md:col-span-4", { enterKeyHint: "next" })}
+        {text("postalCode", t("field.postalCode"), "col-span-4 md:col-span-3", { inputMode: "numeric", placeholder: "44121", enterKeyHint: "next" })}
+        {text("city", t("field.city"), "col-span-5 md:col-span-4", { enterKeyHint: "next" })}
         {text(
           "province",
           <>
-            <span aria-hidden>Prov.</span>
-            <span className="sr-only">Provincia</span>
+            <span aria-hidden>{t("field.provinceShort")}</span>
+            <span className="sr-only">{t("field.province")}</span>
           </>,
           "col-span-3 md:col-span-2",
           { placeholder: "FE", autoCapitalize: "characters", onBlur: onProvinceBlur, className: "h-11 uppercase placeholder:normal-case md:h-9" },
         )}
         <div className="col-span-12 grid min-w-0 content-start gap-1.5 md:col-span-3">
           <Label htmlFor={id("country")} className="text-xs font-normal text-muted-foreground">
-            Nazione
+            {t("field.country")}
           </Label>
           <Select value={value.country || "IT"} onValueChange={(c) => set({ country: c })} disabled={disabled}>
             <SelectTrigger id={id("country")} className="h-11! w-full min-w-0 md:h-9!">
@@ -313,7 +321,7 @@ export function AddressField({
             <SelectContent>
               {countries.map((c) => (
                 <SelectItem key={c} value={c}>
-                  {countryLabel(c)}
+                  {countryLabel(c, locale)}
                 </SelectItem>
               ))}
             </SelectContent>

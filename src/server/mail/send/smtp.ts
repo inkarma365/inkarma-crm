@@ -8,6 +8,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import nodemailer from "nodemailer";
 import type { AccountCredentials } from "@/server/mail/accounts";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { ref, renderRef, type MessageRef } from "@/i18n/ref";
 import { UserError } from "@/server/errors";
 import { outboxDir, SMTP_TIMEOUTS } from "@/server/mailer";
 
@@ -42,32 +44,39 @@ export type SmtpPort = {
 };
 
 export class SmtpError extends UserError {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, reference?: MessageRef) {
+    super(message, reference);
     this.name = "SmtpError";
   }
 }
 
 type NodemailerFailure = { code?: unknown; command?: unknown; responseCode?: unknown; message?: unknown };
 
-/** The sentence for the user. Never includes the server's own text (it can carry hosts or the login). */
-export function smtpErrorMessage(error: unknown): string {
+/** The sentence for the user, as a reference. Never includes the server's own text (it can carry hosts or the login). */
+export function smtpErrorRef(error: unknown): MessageRef {
   const e = (error ?? {}) as NodemailerFailure;
   const code = typeof e.code === "string" ? e.code : "";
   const status = typeof e.responseCode === "number" ? e.responseCode : 0;
   const text = typeof e.message === "string" ? e.message : "";
-  if (code === "EAUTH" || status === 535) return "Il server SMTP ha rifiutato la password della casella";
-  if (/certificate|self[- ]signed|altnames|CERT_/i.test(`${code} ${text}`)) return "Certificato del server SMTP non valido";
-  if (code === "ETLS") return "Il server SMTP non offre una connessione cifrata: controlla porta e sicurezza";
+  if (code === "EAUTH" || status === 535) return ref(mailErrors, "smtp.authRejected");
+  if (/certificate|self[- ]signed|altnames|CERT_/i.test(`${code} ${text}`)) return ref(mailErrors, "smtp.certificate");
+  if (code === "ETLS") return ref(mailErrors, "smtp.noTls");
   if (e.command === "DATA" && !status && (code === "ETIMEDOUT" || code === "ECONNECTION" || code === "ESOCKET")) {
-    return "La connessione si è interrotta durante l'invio: controlla con il destinatario prima di riprovare";
+    return ref(mailErrors, "smtp.interrupted");
   }
   if (["ECONNECTION", "ETIMEDOUT", "ESOCKET", "EDNS", "ECONNREFUSED", "ENOTFOUND"].includes(code)) {
-    return "Server SMTP non raggiungibile";
+    return ref(mailErrors, "smtp.unreachable");
   }
-  if (code === "EENVELOPE") return `Il server SMTP ha rifiutato un destinatario o il mittente${status ? ` (codice ${status})` : ""}`;
-  if (status === 552 || status === 523) return "Il server SMTP ha rifiutato il messaggio: è troppo grande";
-  return `Il server SMTP ha rifiutato l'invio${status ? ` (codice ${status})` : ""}`;
+  if (code === "EENVELOPE") {
+    return status ? ref(mailErrors, "smtp.envelopeCode", { code: status }) : ref(mailErrors, "smtp.envelope");
+  }
+  if (status === 552 || status === 523) return ref(mailErrors, "smtp.tooLarge");
+  return status ? ref(mailErrors, "smtp.rejectedCode", { code: status }) : ref(mailErrors, "smtp.rejected");
+}
+
+/** The same sentence in Italian (stored diagnostics, tests). */
+export function smtpErrorMessage(error: unknown): string {
+  return renderRef(smtpErrorRef(error), "it");
 }
 
 export function smtpOptionsFor(account: AccountCredentials) {
@@ -106,7 +115,7 @@ export function nodemailerSmtp(factory: TransportFactory = createTransport): Smt
         return { messageId: mail.messageId, accepted: asAddresses(info.accepted), rejected: asAddresses(info.rejected) };
       } catch (e) {
         console.error(`[mail:smtp] account ${account.id}: ${String((e as NodemailerFailure).code ?? "error")}`);
-        throw new SmtpError(smtpErrorMessage(e));
+        throw new SmtpError(smtpErrorMessage(e), smtpErrorRef(e));
       } finally {
         transport.close();
       }
@@ -159,7 +168,7 @@ export async function testSmtpConnection(
   try {
     await transport.verify();
   } catch (e) {
-    throw new SmtpError(smtpErrorMessage(e));
+    throw new SmtpError(smtpErrorMessage(e), smtpErrorRef(e));
   } finally {
     transport.close();
   }

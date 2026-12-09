@@ -11,17 +11,21 @@ import { SPAM_CERTAIN_SCORE } from "@/domain/mail/heuristics";
 import { matchRules } from "@/domain/mail/rules";
 import type { Category, NotifyLevel, Priority, Triage, TriageSource } from "@/domain/mail/types";
 import { romeDateKey } from "@/domain/rome-time";
-import { UserError } from "@/server/errors";
-import { canAccessAccount, mailNotifyUserIds, type MailUser } from "@/server/mail/access";
+import { isLocale, type Locale } from "@/i18n/locales";
+import ai from "@/i18n/messages/mailsrv-ai";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import push from "@/i18n/messages/mailsrv-push";
+import reasons, { renderMailReason } from "@/i18n/messages/mailsrv-reasons";
+import { tFor } from "@/i18n/translate";
+import { UserError, userError } from "@/server/errors";
+import { canAccessAccount, mailboxNeedsHr, mailNotifyUserIds, type MailUser } from "@/server/mail/access";
 import { publishMailEvent } from "@/server/mail/events";
-import { MESSAGE_NOT_FOUND } from "@/server/mail/drafts";
 import { pushToUser } from "@/server/notify";
 import { sendPush, type PushMessage } from "@/server/push";
 import { getSettings } from "@/server/settings";
 import { maybeAutoDraft, ruleSubject, SYSTEM_USER } from "./auto-draft";
 import { customerSummary, ownAddresses, promptMessage, triageSignals, type MessageRow } from "./context";
 import { llmOf, type AiDeps } from "./deps";
-import { AI_OFF, AI_OFF_FOR_ACCOUNT } from "./draft-generate";
 import { LlmError, ZERO_USAGE, type LlmErrorKind, type LlmPort } from "./openrouter";
 import { buildTriageRequest, parseTriage, TRIAGE_CORRECTIONS_MAX } from "./prompts/triage";
 import { budgetState, recordRun } from "./usage";
@@ -70,9 +74,10 @@ export function heuristicTriage(m: MessageRow): Triage | null {
       category: "spam",
       priority: 0,
       isSpam: true,
-      summary: "Il server di posta lo segna come spam",
+      summary: tFor(reasons, "it")("spamSummary"),
       suggestedAction: "segnala_spam",
       reason: `Punteggio antispam ${m.spamScore.toLocaleString("it-IT")}`,
+      reasonRef: { ns: "mailsrv-reasons", key: "spamScore", params: { score: m.spamScore.toLocaleString("it-IT") } },
     };
   }
   const noText = m.bodyState !== "nessuno" && (m.bodyText ?? "").replace(/https?:\/\/\S+/g, "").trim().length < 20;
@@ -82,12 +87,20 @@ export function heuristicTriage(m: MessageRow): Triage | null {
       category: "notifica",
       priority: 1,
       isSpam: false,
-      summary: m.subject.slice(0, 200) || "Notifica automatica",
+      summary: m.subject.slice(0, 200) || tFor(reasons, "it")("automaticSummary"),
       suggestedAction: "leggi",
       reason: "Notifica automatica senza testo",
+      reasonRef: { ns: "mailsrv-reasons", key: "automatic" },
     };
   }
   return null;
+}
+
+/** The Croatian texts of a certain case; a subject used as summary stays as it was written. */
+function heuristicHr(m: MessageRow, triage: Triage): NonNullable<Triage["i18n"]> {
+  const t = tFor(reasons, "hr");
+  const summary = triage.category === "spam" ? t("spamSummary") : m.subject.slice(0, 200) || t("automaticSummary");
+  return { hr: { summary, keyPoints: [], reason: renderMailReason(triage.reasonRef, triage.reason, "hr") } };
 }
 
 /** The request for one message. */
@@ -137,6 +150,7 @@ export function triageRequestFor(db: Db, account: Account, m: MessageRow, model:
     corrections,
     email: promptMessage(m, own),
     today: romeDateKey(now),
+    withHr: mailboxNeedsHr(db, account.id),
   });
 }
 
@@ -152,10 +166,11 @@ export async function runTriageModel(
   const base = { kind, accountId: account.id, messageId: m.id, userId };
   let answered = { model, usage: ZERO_USAGE };
   try {
-    const response = await llm.chat(triageRequestFor(db, account, m, model, now()));
+    const request = triageRequestFor(db, account, m, model, now());
+    const response = await llm.chat(request);
     answered = response;
-    const triage = parseTriage(response.content);
-    if (!triage) throw new UserError("Il modello non ha dato una risposta leggibile");
+    const triage = parseTriage(response.content, { withHr: !!(request.response_format?.json_schema.schema as { properties?: Record<string, unknown> })?.properties?.summaryHr });
+    if (!triage) throw userError(ai, "triage.unreadable");
     const durationMs = now().getTime() - started;
     recordRun(db, { ...base, model: response.model, status: "ok", usage: response.usage, durationMs, now: now() });
     return { triage, model: response.model, costUsd: response.usage.costUsd, durationMs };
@@ -166,6 +181,7 @@ export async function runTriageModel(
       status: "errore",
       usage: answered.usage,
       durationMs: now().getTime() - started,
+      // i18n: data (stored in `ai_run.error`)
       error: e instanceof UserError ? e.message : "Errore imprevisto",
       now: now(),
     });
@@ -273,10 +289,10 @@ async function moveSpam(db: Db, account: Account, m: MessageRow, deps: AiDeps): 
 const NOTIFY_FROM: Record<NotifyLevel, number> = { nessuna: 4, urgenti: 3, importanti: 2, tutte: 0 };
 
 /** Pushes to who follows the mailbox, unless the mail is already read or old. Never throws. */
-async function notifyArrival(db: Db, account: Account, m: MessageRow, summary: string, deps: AiDeps): Promise<void> {
+async function notifyArrival(db: Db, account: Account, m: MessageRow, summary: string, deps: AiDeps, summaryHr?: string): Promise<void> {
   if (m.seen || deps.now().getTime() - m.receivedAt.getTime() >= NOTIFY_MAX_AGE_MS) return;
   try {
-    await pushArrival(db, account, m, summary, deps);
+    await pushArrival(db, account, m, summary, deps, summaryHr);
   } catch (e) {
     console.error("[ai:smistamento] notifica non inviata:", e instanceof Error ? e.message : "errore");
   }
@@ -288,21 +304,26 @@ async function notifyUntriaged(db: Db, account: Account, m: MessageRow, deps: Ai
   if (actions.notify ?? account.notifyLevel === "tutte") await notifyArrival(db, account, m, "", deps);
 }
 
-async function pushArrival(db: Db, account: Account, m: MessageRow, summary: string, deps: AiDeps): Promise<void> {
+async function pushArrival(db: Db, account: Account, m: MessageRow, summary: string, deps: AiDeps, summaryHr?: string): Promise<void> {
   const wanted = new Set(mailNotifyUserIds(db, account.id));
   if (!wanted.size) return;
   const users = db
-    .select({ id: userTable.id })
+    .select({ id: userTable.id, locale: userTable.locale })
     .from(userTable)
     .where(and(inArray(userTable.id, [...wanted]), eq(userTable.notifyPush, true)))
     .all();
-  const message: PushMessage = {
-    title: m.fromName || m.fromAddress || "Nuova email",
-    body: summary || m.subject || "(senza oggetto)",
-    url: `/posta?m=${m.id}`,
-    tag: `mail:${m.threadId}`,
+  const messageFor = (locale: Locale): PushMessage => {
+    const t = tFor(push, locale);
+    return {
+      title: m.fromName || m.fromAddress || t("newEmail"),
+      body: (locale === "hr" && summaryHr) || summary || m.subject || t("noSubject"),
+      url: `/posta?m=${m.id}`,
+      tag: `mail:${m.threadId}`,
+    };
   };
-  await Promise.all(users.map((u) => pushToUser(db, u.id, message, deps.sendPush ?? sendPush)));
+  await Promise.all(
+    users.map((u) => pushToUser(db, u.id, messageFor(isLocale(u.locale) ? u.locale : "it"), deps.sendPush ?? sendPush)),
+  );
 }
 
 async function effects(
@@ -325,7 +346,7 @@ async function effects(
   if (await applyLateRuleActions(db, row, lateActions, deps)) return;
   if (lateActions.markRead) row.seen = true;
   const important = actions.notify ?? (row.priority ?? 0) >= NOTIFY_FROM[account.notifyLevel];
-  if (!manual && important && !unwanted) await notifyArrival(db, account, row, triage.summary, deps);
+  if (!manual && important && !unwanted) await notifyArrival(db, account, row, triage.summary, deps, triage.i18n?.hr?.summary);
   if (!unwanted) await maybeAutoDraft(db, row.id, deps);
 }
 
@@ -380,6 +401,7 @@ export async function triageMessage(
   try {
     let triage = account.aiEnabled ? heuristicTriage(m) : null;
     const source = triage ? "euristica" : "ai";
+    if (triage && mailboxNeedsHr(db, account.id)) triage.i18n = heuristicHr(m, triage);
     if (!triage) {
       const llm = account.aiEnabled ? llmOf(deps) : null;
       const settings = getSettings(db);
@@ -422,13 +444,13 @@ export async function retriage(
   deps: AiDeps = { now: () => new Date() },
 ): Promise<TriageOutcome> {
   const m = db.select().from(mailMessage).where(eq(mailMessage.id, messageId)).get();
-  if (!m || !canAccessAccount(db, user, m.accountId)) throw new UserError(MESSAGE_NOT_FOUND);
+  if (!m || !canAccessAccount(db, user, m.accountId)) throw userError(mailErrors, "message.notFound");
   const account = db.select({ aiEnabled: mailAccount.aiEnabled }).from(mailAccount).where(eq(mailAccount.id, m.accountId)).get();
-  if (!account?.aiEnabled) throw new UserError(AI_OFF_FOR_ACCOUNT);
-  if (!llmOf(deps)) throw new UserError(AI_OFF);
+  if (!account?.aiEnabled) throw userError(ai, "offForAccount");
+  if (!llmOf(deps)) throw userError(ai, "off");
   const outcome = await triageMessage(db, messageId, deps, { manual: true });
-  if (outcome === "occupato") throw new UserError("Lo sto già smistando: aspetta un momento");
-  if (outcome !== "fatto") throw new UserError("Smistamento non riuscito: riprova tra poco o controlla il modello nelle impostazioni");
+  if (outcome === "occupato") throw userError(ai, "triage.busy");
+  if (outcome !== "fatto") throw userError(ai, "triage.failed");
   return outcome;
 }
 

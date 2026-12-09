@@ -4,6 +4,8 @@ import { sendNotification, setVapidDetails } from "web-push";
 import { z } from "zod";
 import { getDb, type Db } from "@/db/client";
 import { pushSubscription } from "@/db/schema";
+import notifyErrors from "@/i18n/messages/notify-errors";
+import { vmsg } from "@/lib/zod-it";
 import { getSettings } from "./settings";
 
 /** A stored subscription, as web-push needs it. */
@@ -162,7 +164,7 @@ const b64url = (max: number) => z.string().min(1).max(max).regex(/^[A-Za-z0-9_-]
 
 /** `PushSubscription.toJSON()` from the browser (push services are always https). */
 export const pushSubscriptionInput = z.object({
-  endpoint: z.string().max(2048).refine(isAllowedPushEndpoint, "Servizio di notifiche non supportato"),
+  endpoint: z.string().max(2048).refine(isAllowedPushEndpoint, vmsg(notifyErrors, "push.unsupported")),
   expirationTime: z.number().nullable().optional(),
   keys: z.object({ p256dh: b64url(128), auth: b64url(64) }),
 });

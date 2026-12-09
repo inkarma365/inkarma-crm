@@ -21,6 +21,8 @@ import {
   type UnsubscribeMethods,
 } from "@/domain/mail/types";
 import { parseListUnsubscribe } from "@/domain/mail/unsubscribe";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { ref } from "@/i18n/ref";
 import { getSettings } from "@/server/settings";
 import { accessibleAccountIds, ACCOUNT_NOT_FOUND, type MailUser } from "./access";
 import { ensureBodyText, loadStructures, showImagesFor } from "./body";
@@ -148,6 +150,7 @@ export type MessageListItem = {
   subject: string;
   snippet: string;
   summary: string | null;
+  summaryHr?: string | null;
   category: Category | null;
   /** The highest of the thread. */
   priority: number | null;
@@ -180,14 +183,14 @@ function parseCursor(value: string | null | undefined, byImportance: boolean): C
 /** Conditions of what a list shows: view, folder or mailbox, then the search. */
 function scopeConditions(db: Db, user: MailUser, params: ListParams, now: Date): SQL[] {
   const accounts = accessibleAccountIds(db, user);
-  if (params.accountId && !accounts.includes(params.accountId)) throw new MailNotFoundError(ACCOUNT_NOT_FOUND);
+  if (params.accountId && !accounts.includes(params.accountId)) throw new MailNotFoundError(ACCOUNT_NOT_FOUND, ref(mailErrors, "access.accountNotFound"));
   if (!accounts.length) return [sql`0`];
   const out: SQL[] = [inArray(mailMessage.accountId, params.accountId ? [params.accountId] : accounts)];
   const search = params.query?.trim() ? searchConditions(params.query) : [];
 
   if (params.folderId) {
     const folder = db.select().from(mailFolder).where(eq(mailFolder.id, params.folderId)).get();
-    if (!folder || !accounts.includes(folder.accountId)) throw new MailNotFoundError("Cartella non trovata");
+    if (!folder || !accounts.includes(folder.accountId)) throw new MailNotFoundError("Cartella non trovata", ref(mailErrors, "actions.noFolder"));
     out.push(eq(mailMessage.folderId, folder.id));
     if (folder.specialUse === "inbox" && !search.length) out.push(notSnoozed(now));
   } else if (search.length && (!params.view || params.view === "arrivo")) {
@@ -291,6 +294,7 @@ export function listMessages(db: Db, user: MailUser, params: ListParams = {}, no
         subject: m.subject,
         snippet: m.snippet,
         summary: m.summary,
+        summaryHr: m.triage?.i18n?.hr?.summary ?? null,
         category: m.category,
         priority: r.graded ? r.prio : null,
         seen: !!r.allSeen,
@@ -581,6 +585,7 @@ export function getCounts(db: Db, user: MailUser, now: Date = new Date()): MailC
       email: a.email,
       enabled: a.enabled,
       status: a.syncState.status,
+      // i18n: data (stored sync diagnostic, PIANO §7.3)
       error: a.syncState.status === "errore" ? (a.syncState.error ?? "Sincronizzazione non riuscita") : null,
       lastSyncAt: a.syncState.lastSyncAt ?? null,
       unread: inboxUnread.get(id) ?? 0,

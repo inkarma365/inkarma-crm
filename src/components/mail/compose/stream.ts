@@ -3,6 +3,9 @@
  * (an `EventSource` cannot POST). Aborting the signal closes the request, which stops the model.
  */
 import type { DraftGenerateInput } from "@/domain/mail/validation";
+import type { Locale } from "@/i18n/locales";
+import mailCompose from "@/i18n/messages/mail-compose";
+import { tFor } from "@/i18n/translate";
 import type { DraftEvent } from "@/server/ai/draft-generate";
 
 export type { DraftEvent };
@@ -11,9 +14,11 @@ export type GenerateOptions = {
   onEvent: (event: DraftEvent) => void;
   signal?: AbortSignal;
   fetchImpl?: typeof fetch;
+  /** The language of the messages written here (default Italian). */
+  locale?: Locale;
 };
 
-export const GENERATION_FAILED = "La bozza non è riuscita: riprova";
+export const GENERATION_FAILED = tFor(mailCompose, "it")("errors.generationFailed");
 
 /** Splits the text received so far into complete events and the unfinished rest. */
 export function parseEvents(buffer: string): { events: DraftEvent[]; rest: string } {
@@ -37,7 +42,10 @@ export function parseEvents(buffer: string): { events: DraftEvent[]; rest: strin
 }
 
 /** Resolves when the stream ends; rejects only on abort or a broken connection. */
-export async function streamDraft(input: DraftGenerateInput, { onEvent, signal, fetchImpl = fetch }: GenerateOptions): Promise<void> {
+export async function streamDraft(
+  input: DraftGenerateInput,
+  { onEvent, signal, fetchImpl = fetch, locale = "it" }: GenerateOptions,
+): Promise<void> {
   const res = await fetchImpl("/api/posta/bozze/genera", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -46,7 +54,7 @@ export async function streamDraft(input: DraftGenerateInput, { onEvent, signal, 
   });
   if (!res.ok || !res.body) {
     const answer = (await res.json().catch(() => null)) as { error?: string } | null;
-    onEvent({ type: "error", message: answer?.error ?? GENERATION_FAILED });
+    onEvent({ type: "error", message: answer?.error ?? tFor(mailCompose, locale)("errors.generationFailed") });
     return;
   }
   const reader = res.body.getReader();

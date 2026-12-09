@@ -5,6 +5,7 @@ import type { ActionState } from "@/components/mail/settings/logic";
 import { applyMessage } from "@/components/mail/settings/rule-form";
 import { getDb, type Db } from "@/db/client";
 import type { RuleInput } from "@/domain/mail/validation";
+import { getLocale } from "@/i18n/server";
 import { requireAdmin } from "@/lib/session";
 import { z } from "@/lib/zod-it";
 import { userMessage } from "@/server/errors";
@@ -20,7 +21,7 @@ async function attempt<T extends object = object>(context: string, fn: (admin: M
     revalidatePath("/posta", "layout");
     return { ok: true, ...data };
   } catch (e) {
-    return { ok: false, error: userMessage(e, context) };
+    return { ok: false, error: userMessage(e, context, await getLocale()) };
   }
 }
 
@@ -55,5 +56,7 @@ export async function reorderRulesAction(ids: string[]): Promise<ActionState> {
 }
 
 export async function applyRuleAction(ruleId: string): Promise<ActionState<{ message: string }>> {
-  return attempt("mail:rule-apply", async (admin, db) => ({ message: applyMessage(await applyRuleNow(db, admin, id.parse(ruleId))) }));
+  return attempt("mail:rule-apply", async (admin, db) => ({
+    message: applyMessage(await applyRuleNow(db, admin, id.parse(ruleId)), await getLocale()),
+  }));
 }

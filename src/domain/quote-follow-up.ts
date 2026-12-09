@@ -1,3 +1,6 @@
+import type { Locale } from "../i18n/locales";
+import hintMessages from "../i18n/messages/server-quote-hint";
+import { tFor } from "../i18n/translate";
 import { addDaysKey, romeDateKey, romeDaysSince, romeToUtc } from "./rome-time";
 
 export const QUOTE_NOT_OPENED_DAYS = 2;
@@ -16,8 +19,6 @@ const dateLabel = (d: Date) => {
   return `${day}/${m}/${y}`;
 };
 
-const ago = (n: number) => (n === 0 ? "oggi" : n === 1 ? "ieri" : `${n} giorni fa`);
-
 /**
  * The one reminder shown on the home list for a quote awaiting an answer (never an automatic
  * message to the customer): expired, then not opened for 2 days, then opened 3+ days without answer.
@@ -26,13 +27,16 @@ export function quoteFollowUp(
   link: { sentAt: Date; firstOpenedAt: Date | null },
   now: Date,
   validityDays: number,
+  locale: Locale = "it",
 ): QuoteHint | null {
+  const t = tFor(hintMessages, locale);
+  const ago = (n: number) => (n === 0 ? t("today") : n === 1 ? t("yesterday") : t.plural("daysAgo", n));
   const until = quoteValidUntil(link.sentAt, validityDays);
-  if (until && now.getTime() > until.getTime()) return { tone: "warn", text: `Preventivo scaduto il ${dateLabel(until)} senza risposta` };
+  if (until && now.getTime() > until.getTime()) return { tone: "warn", text: t("expired", { date: dateLabel(until) }) };
   if (!link.firstOpenedAt) {
     const n = romeDaysSince(link.sentAt, now);
-    return n >= QUOTE_NOT_OPENED_DAYS ? { tone: "warn", text: `Preventivo non ancora aperto · inviato ${ago(n)}` } : null;
+    return n >= QUOTE_NOT_OPENED_DAYS ? { tone: "warn", text: t("notOpened", { ago: ago(n) }) } : null;
   }
   const n = romeDaysSince(link.firstOpenedAt, now);
-  return n >= QUOTE_NO_ANSWER_DAYS ? { tone: "info", text: `Aperto ${ago(n)}, nessuna risposta: un richiamo?` } : null;
+  return n >= QUOTE_NO_ANSWER_DAYS ? { tone: "info", text: t("noAnswer", { ago: ago(n) }) } : null;
 }

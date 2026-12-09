@@ -1,13 +1,16 @@
 import { projectHref } from "@/domain/paths";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { z } from "@/lib/zod-it";
+import { vmsg, z } from "@/lib/zod-it";
 import type { Db } from "@/db/client";
 import { job, note, task, todoOrder, todoPin, user } from "@/db/schema";
-import { isDateKey, splitKey } from "@/domain/rome-time";
+import { isDateKey, romeToUtc } from "@/domain/rome-time";
 import { isTerminal } from "@/domain/status";
 import type { Deps } from "@/server/deps";
-import { UserError } from "@/server/errors";
-import { JOB_CLOSED } from "@/server/job-edit";
+import { makeFormat } from "@/i18n/format";
+import notifyErrors from "@/i18n/messages/notify-errors";
+import notifyText from "@/i18n/messages/notify-text";
+import { tFor } from "@/i18n/translate";
+import { userError } from "@/server/errors";
 import { fireNotify } from "@/server/jobs";
 import { addNote } from "@/server/notes";
 import { getTodo } from "@/server/todo";
@@ -15,21 +18,21 @@ import { getTodo } from "@/server/todo";
 export type Task = typeof task.$inferSelect;
 
 export const TASK_TITLE_MAX = 200;
-export const TASK_NOT_FOUND = "Attività non trovata";
-export const TASK_FORBIDDEN = "Non puoi modificare questa attività";
-const ASSIGNEE_INVALID = "Persona non trovata o disattivata";
+export const TASK_NOT_FOUND = notifyErrors.it.task.notFound;
+export const TASK_FORBIDDEN = notifyErrors.it.task.forbidden;
+export const ASSIGNEE_INVALID = notifyErrors.it.user.personNotFound;
 /** Reopening within this time of the completion is an undo ("Annulla"): the timeline note goes. */
 export const UNDO_WINDOW_MS = 10 * 60_000;
 
 const title = z
-  .string({ error: "Scrivi cosa c'è da fare" })
+  .string({ error: vmsg(notifyErrors, "task.titleRequired") })
   .trim()
-  .min(1, "Scrivi cosa c'è da fare")
-  .max(TASK_TITLE_MAX, `Titolo: al massimo ${TASK_TITLE_MAX} caratteri`);
+  .min(1, vmsg(notifyErrors, "task.titleRequired"))
+  .max(TASK_TITLE_MAX, vmsg(notifyErrors, "task.titleLong", { max: TASK_TITLE_MAX }));
 const id = z.string().min(1).max(100);
 const dueDate = z
-  .string({ error: "Data non valida" })
-  .refine((d) => isDateKey(d) && d >= "2000-01-01" && d <= "2099-12-31", "Data non valida")
+  .string({ error: vmsg(notifyErrors, "task.dateInvalid") })
+  .refine((d) => isDateKey(d) && d >= "2000-01-01" && d <= "2099-12-31", vmsg(notifyErrors, "task.dateInvalid"))
   .nullish();
 
 export const taskInput = z.object({
@@ -48,6 +51,7 @@ export type TaskPatch = z.input<typeof taskPatch>;
 /** A transaction exposes the same query API as Db (sync driver). */
 const asDb = (tx: unknown) => tx as Db;
 
+// i18n: data ("Utente" is the stored fallback name, also used in timeline notes)
 const nameOf = (db: Db, userId: string) => db.select({ name: user.name }).from(user).where(eq(user.id, userId)).get()?.name ?? "Utente";
 
 function assertActive(db: Db, userId: string) {
@@ -56,35 +60,30 @@ function assertActive(db: Db, userId: string) {
     .from(user)
     .where(and(eq(user.id, userId), sql`coalesce(${user.banned}, 0) = 0`))
     .get();
-  if (!ok) throw new UserError(ASSIGNEE_INVALID);
+  if (!ok) throw userError(notifyErrors, "user.personNotFound");
 }
 
 function jobRow(db: Db, jobId: string) {
   const j = db.select({ id: job.id, code: job.code, status: job.status }).from(job).where(eq(job.id, jobId)).get();
-  if (!j) throw new UserError("Progetto non trovato");
+  if (!j) throw userError(notifyErrors, "job.notFound");
   return j;
 }
 
 /** The task, if `byUserId` may act on it: its author, its assignee or an admin. */
 function loadForUser(db: Db, taskId: string, byUserId: string): Task {
   const t = db.select().from(task).where(eq(task.id, taskId)).get();
-  if (!t) throw new UserError(TASK_NOT_FOUND);
+  if (!t) throw userError(notifyErrors, "task.notFound");
   if (t.createdById !== byUserId && t.assigneeId !== byUserId) {
     const role = db.select({ role: user.role }).from(user).where(eq(user.id, byUserId)).get()?.role;
-    if (role !== "admin") throw new UserError(TASK_FORBIDDEN);
+    if (role !== "admin") throw userError(notifyErrors, "task.forbidden");
   }
   return t;
 }
 
 /** Tasks of a closed job are frozen like the job itself (Task 12b). */
 function assertJobOpen(db: Db, jobId: string | null) {
-  if (jobId && isTerminal(jobRow(db, jobId).status)) throw new UserError(JOB_CLOSED);
+  if (jobId && isTerminal(jobRow(db, jobId).status)) throw userError(notifyErrors, "job.closed");
 }
-
-const dayLabel = (key: string) => {
-  const [y, m, d] = splitKey(key);
-  return `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y}`;
-};
 
 /** "Nuova attività · RD-2026-0001" (or "· Promemoria") to the assignee, with their badge count. */
 function notifyAssignee(db: Db, t: Task, jobCode: string | null, byUserId: string, deps: Deps) {
@@ -95,10 +94,22 @@ function notifyAssignee(db: Db, t: Task, jobCode: string | null, byUserId: strin
   } catch (e) {
     console.error("[tasks] badge non calcolato", e);
   }
+  const author = nameOf(db, byUserId);
   fireNotify(deps, {
     userIds: [t.assigneeId],
-    title: `Nuova attività · ${jobCode ?? "Promemoria"}`,
-    body: [t.title, t.dueDate ? `entro il ${dayLabel(t.dueDate)}` : null, `da ${nameOf(db, byUserId)}`].filter(Boolean).join(" · "),
+    text: (locale) => {
+      const tt = tFor(notifyText, locale);
+      return {
+        title: jobCode ? tt("task.title", { code: jobCode }) : tt("task.titleReminder"),
+        body: [
+          t.title,
+          t.dueDate ? tt("task.due", { date: makeFormat(locale).date(romeToUtc(t.dueDate)) }) : null,
+          tt("task.from", { name: author }),
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      };
+    },
     url: t.jobId ? projectHref(t.jobId) : "/",
     // one notification per task: two reminders (url "/") must not replace each other
     tag: `task-${t.id}`,
@@ -113,7 +124,7 @@ export function addTask(db: Db, raw: TaskInput, byUserId: string, deps: Deps): T
   const created = db.transaction((txn) => {
     const tx = asDb(txn);
     const j = v.jobId ? jobRow(tx, v.jobId) : null;
-    if (j && isTerminal(j.status)) throw new UserError(JOB_CLOSED);
+    if (j && isTerminal(j.status)) throw userError(notifyErrors, "job.closed");
     assertActive(tx, assigneeId);
     const row = tx
       .insert(task)
@@ -180,11 +191,20 @@ export function reopenTask(db: Db, taskId: string, byUserId: string, now: Date =
 }
 
 /** Title, due date (null clears it) and assignee; a new assignee other than the editor is notified. */
-export function updateTask(db: Db, taskId: string, raw: TaskPatch, byUserId: string, deps: Deps): Task {
+export function updateTask(
+  db: Db,
+  taskId: string,
+  raw: TaskPatch,
+  byUserId: string,
+  deps: Deps,
+  /** Runs inside the transaction on the stored task, once `byUserId` is known to be allowed; it may throw to refuse (the API's If-Match). */
+  check?: (stored: Task) => void,
+): Task {
   const v = taskPatch.parse(raw);
   const out = db.transaction((txn) => {
     const tx = asDb(txn);
     const t = loadForUser(tx, taskId, byUserId);
+    check?.(t);
     assertJobOpen(tx, t.jobId);
     if (v.assigneeId && v.assigneeId !== t.assigneeId) assertActive(tx, v.assigneeId);
     const row = tx

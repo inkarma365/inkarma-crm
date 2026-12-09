@@ -7,11 +7,14 @@ import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescript
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { formatDate, formatEuro } from "@/lib/format";
+import { useFormat, useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import customersDocuments from "@/i18n/messages/customers-documents";
+import labels from "@/i18n/messages/labels";
 import { cn } from "@/lib/utils";
 import { deleteDocumentAction } from "./document-actions";
 import { DocumentEditDialog } from "./document-edit-dialog";
-import { CATEGORIES, CATEGORY_LABELS, STATUS_CLASS, STATUS_LABELS, type DocCategory, type DocQuoteStatus } from "./document-labels";
+import { CATEGORIES, STATUS_CLASS, type DocCategory, type DocQuoteStatus } from "./document-labels";
 
 /** A document as the list gets it (plain data from the server). */
 export type DocumentRow = {
@@ -41,6 +44,10 @@ function Icon({ ext }: { ext: string }) {
 const sizeLabel = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
 export function DocumentList({ docs }: { docs: DocumentRow[] }) {
+  const t = useT(customersDocuments);
+  const tc = useT(common);
+  const tl = useT(labels);
+  const fmt = useFormat();
   const [filter, setFilter] = useState<DocCategory | "tutti">("tutti");
   const [editing, setEditing] = useState<DocumentRow | null>(null);
   const [deleting, setDeleting] = useState<DocumentRow | null>(null);
@@ -56,7 +63,7 @@ export function DocumentList({ docs }: { docs: DocumentRow[] }) {
     start(async () => {
       const r = await deleteDocumentAction(d.id);
       setDeleting(null);
-      if (r.ok) toast.success("Documento eliminato");
+      if (r.ok) toast.success(t("delete.done"));
       else toast.error(r.error);
     });
   }
@@ -64,7 +71,7 @@ export function DocumentList({ docs }: { docs: DocumentRow[] }) {
   return (
     <>
       {showFilter && (
-        <div role="group" aria-label="Filtra per tipo" className="mb-3 flex flex-wrap gap-1.5">
+        <div role="group" aria-label={t("list.filterGroup")} className="mb-3 flex flex-wrap gap-1.5">
           {(["tutti", ...CATEGORIES] as const).map((c) => (
             <Button
               key={c}
@@ -75,7 +82,7 @@ export function DocumentList({ docs }: { docs: DocumentRow[] }) {
               className="h-9 md:h-7"
               onClick={() => setFilter(c)}
             >
-              {c === "tutti" ? "Tutti" : CATEGORY_LABELS[c]}
+              {c === "tutti" ? tc("all") : tl(`documents.category.${c}`)}
             </Button>
           ))}
         </div>
@@ -92,10 +99,10 @@ export function DocumentList({ docs }: { docs: DocumentRow[] }) {
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{d.title}</p>
                 <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-                  <Badge variant="outline">{CATEGORY_LABELS[d.category]}</Badge>
-                  {d.quoteStatus && <Badge className={cn("border-transparent", STATUS_CLASS[d.quoteStatus])}>{STATUS_LABELS[d.quoteStatus]}</Badge>}
-                  {d.docDate && <span>{formatDate(`${d.docDate}T12:00:00`)}</span>}
-                  {d.amountCents !== null && <span className="tabular-nums">{formatEuro(d.amountCents)}</span>}
+                  <Badge variant="outline">{tl(`documents.category.${d.category}`)}</Badge>
+                  {d.quoteStatus && <Badge className={cn("border-transparent", STATUS_CLASS[d.quoteStatus])}>{tl(`documents.status.${d.quoteStatus}`)}</Badge>}
+                  {d.docDate && <span>{fmt.date(`${d.docDate}T12:00:00`)}</span>}
+                  {d.amountCents !== null && <span className="tabular-nums">{fmt.euro(d.amountCents)}</span>}
                   <span className="hidden sm:inline">
                     · {d.ext.toUpperCase()} · {sizeLabel(d.size)}
                   </span>
@@ -103,14 +110,14 @@ export function DocumentList({ docs }: { docs: DocumentRow[] }) {
                 {d.notes && <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{d.notes}</p>}
               </div>
               <Button asChild variant="outline" size="sm" className="h-11 md:h-8">
-                <a href={url} {...(inline ? { target: "_blank", rel: "noopener" } : { download: d.originalName })} aria-label={`${inline ? "Apri" : "Scarica"} ${d.title}`}>
+                <a href={url} {...(inline ? { target: "_blank", rel: "noopener" } : { download: d.originalName })} aria-label={inline ? t("list.openAria", { title: d.title }) : t("list.downloadAria", { title: d.title })}>
                   {inline ? <ExternalLink aria-hidden /> : <Download aria-hidden />}
-                  <span className="hidden sm:inline">{inline ? "Apri" : "Scarica"}</span>
+                  <span className="hidden sm:inline">{inline ? tc("open") : tc("download")}</span>
                 </a>
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="size-11 md:size-8" aria-label={`Altre azioni per ${d.title}`}>
+                  <Button variant="ghost" size="icon" className="size-11 md:size-8" aria-label={t("list.moreActionsAria", { title: d.title })}>
                     <MoreVertical aria-hidden />
                   </Button>
                 </DropdownMenuTrigger>
@@ -119,18 +126,18 @@ export function DocumentList({ docs }: { docs: DocumentRow[] }) {
                     <DropdownMenuItem asChild>
                       <a href={`${url}?download=1`} download={d.originalName}>
                         <Download aria-hidden />
-                        Scarica
+                        {tc("download")}
                       </a>
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuItem onSelect={() => setEditing(d)}>
                     <Pencil aria-hidden />
-                    Modifica
+                    {tc("edit")}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(d)}>
                     <Trash2 aria-hidden />
-                    Elimina
+                    {tc("delete")}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -139,24 +146,22 @@ export function DocumentList({ docs }: { docs: DocumentRow[] }) {
         })}
       </ul>
       {accepted.length > 0 && (
-        <p className="mt-2 text-sm text-muted-foreground">
-          Preventivi accettati: <span className="font-medium text-foreground tabular-nums">{formatEuro(acceptedTotal)}</span> ({accepted.length}, IVA esclusa)
-        </p>
+        <p className="mt-2 text-sm text-muted-foreground">{t("list.accepted", { total: fmt.euro(acceptedTotal), count: accepted.length })}</p>
       )}
 
       <DocumentEditDialog doc={editing} onClose={() => setEditing(null)} />
       <AlertDialog open={deleting !== null} onOpenChange={(o) => !o && !pending && setDeleting(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Eliminare il documento?</AlertDialogTitle>
-            <AlertDialogDescription>«{deleting?.title}» verrà eliminato insieme al file. L’operazione non si può annullare.</AlertDialogDescription>
+            <AlertDialogTitle>{t("delete.title")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("delete.description", { title: deleting?.title ?? "" })}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="h-11 md:h-9" disabled={pending}>
-              Annulla
+              {tc("cancel")}
             </AlertDialogCancel>
             <Button type="button" variant="destructive" className="h-11 md:h-9" onClick={confirmDelete} disabled={pending}>
-              Elimina
+              {tc("delete")}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

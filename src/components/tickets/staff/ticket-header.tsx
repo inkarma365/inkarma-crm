@@ -6,6 +6,9 @@ import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createTaskAction, mergeAction, mergePreviewAction, notSpamAction, spamAction, updateTicketAction, type TicketPatchInput } from "@/app/(app)/assistenza/actions";
+import { useLocale, useT } from "@/i18n/client";
+import labels from "@/i18n/messages/labels";
+import ticketsHeader from "@/i18n/messages/tickets-header";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -14,10 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   TICKET_CATEGORIES,
-  TICKET_CATEGORY_LABELS,
   TICKET_PRIORITIES,
-  TICKET_PRIORITY_LABELS,
-  TICKET_STATUS_LABELS,
   type TicketCategory,
   type TicketPriority,
   type TicketStatus,
@@ -46,6 +46,9 @@ const NONE = "__nessuno";
 
 /** Title block of a ticket: editable subject and fields, and the menu of the less common actions. */
 export function TicketHeader({ data }: { data: HeaderData }) {
+  const t = useT(ticketsHeader);
+  const tl = useT(labels);
+  const locale = useLocale();
   const router = useRouter();
   const [pending, start] = useTransition();
   const [subject, setSubject] = useState(data.subject);
@@ -82,18 +85,18 @@ export function TicketHeader({ data }: { data: HeaderData }) {
     <header className="mb-4">
       <div className="mb-2 flex items-center justify-between gap-2">
         <Link href="/assistenza" className="inline-flex h-11 items-center gap-1 text-sm text-muted-foreground hover:text-foreground md:h-8">
-          <ArrowLeft aria-hidden className="size-4" /> Assistenza
+          <ArrowLeft aria-hidden className="size-4" /> {t("back")}
         </Link>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="icon" aria-label="Altre azioni" className="size-11 md:size-8">
+            <Button variant="outline" size="icon" aria-label={t("more.aria")} className="size-11 md:size-8">
               <MoreHorizontal aria-hidden />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             {!data.restricted && !locked && data.status !== "risolto" && data.status !== "chiuso" && (
-              <DropdownMenuItem onSelect={() => save({ status: "risolto" }, "Richiesta risolta")}>
-                <CheckCheck aria-hidden /> Segna come risolta
+              <DropdownMenuItem onSelect={() => save({ status: "risolto" }, t("more.resolved"))}>
+                <CheckCheck aria-hidden /> {t("more.resolve")}
               </DropdownMenuItem>
             )}
             {!data.restricted && (
@@ -101,17 +104,17 @@ export function TicketHeader({ data }: { data: HeaderData }) {
               onSelect={() =>
                 start(async () => {
                   const r = await createTaskAction(data.code);
-                  if (r.ok) toast.success("Attività creata");
+                  if (r.ok) toast.success(t("more.taskDone"));
                   else toast.error(r.error);
                 })
               }
             >
-              <ListTodo aria-hidden /> Crea attività
+              <ListTodo aria-hidden /> {t("more.task")}
             </DropdownMenuItem>
             )}
             {!data.merged && !data.restricted && (
               <DropdownMenuItem onSelect={() => setDialog("unisci")}>
-                <Merge aria-hidden /> Unisci a un&apos;altra richiesta
+                <Merge aria-hidden /> {t("more.merge")}
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />
@@ -121,18 +124,18 @@ export function TicketHeader({ data }: { data: HeaderData }) {
                   start(async () => {
                     const r = await notSpamAction(data.code);
                     if (r.ok) {
-                      toast.success("Non è spam");
+                      toast.success(t("more.notSpam"));
                       router.refresh();
                     } else toast.error(r.error);
                   })
                 }
               >
-                <ShieldCheck aria-hidden /> Non è spam
+                <ShieldCheck aria-hidden /> {t("more.notSpam")}
               </DropdownMenuItem>
             ) : (
               !data.merged && (
                 <DropdownMenuItem onSelect={() => setDialog("spam")}>
-                  <ShieldAlert aria-hidden /> Segna come spam
+                  <ShieldAlert aria-hidden /> {t("more.spam")}
                 </DropdownMenuItem>
               )
             )}
@@ -141,7 +144,7 @@ export function TicketHeader({ data }: { data: HeaderData }) {
       </div>
 
       <p className="font-mono text-xs text-muted-foreground">{data.code}</p>
-      <Label htmlFor={subjectId} className="sr-only">Oggetto</Label>
+      <Label htmlFor={subjectId} className="sr-only">{t("field.subject")}</Label>
       <Input
         id={subjectId}
         value={subject}
@@ -154,42 +157,42 @@ export function TicketHeader({ data }: { data: HeaderData }) {
       />
 
       <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Field label="Stato">
+        <Field label={t("field.status")}>
           <Select value={data.status} disabled={locked || pending} onValueChange={(v) => save({ status: v as TicketStatus })}>
-            <SelectTrigger aria-label="Stato" className="h-11 w-full md:h-8"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label={t("field.status")} className="h-11 w-full md:h-8"><SelectValue /></SelectTrigger>
             <SelectContent>
               {STATUS_CHOICES.map((s) => (
-                <SelectItem key={s} value={s}>{TICKET_STATUS_LABELS[s]}</SelectItem>
+                <SelectItem key={s} value={s}>{tl(`tickets.status.${s}`)}</SelectItem>
               ))}
-              {!STATUS_CHOICES.includes(data.status) && <SelectItem value={data.status} disabled>{TICKET_STATUS_LABELS[data.status]}</SelectItem>}
+              {!STATUS_CHOICES.includes(data.status) && <SelectItem value={data.status} disabled>{tl(`tickets.status.${data.status}`)}</SelectItem>}
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Priorità">
+        <Field label={t("field.priority")}>
           <Select value={String(data.priority)} disabled={locked || pending} onValueChange={(v) => save({ priority: Number(v) as TicketPriority })}>
-            <SelectTrigger aria-label="Priorità" className="h-11 w-full md:h-8"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label={t("field.priority")} className="h-11 w-full md:h-8"><SelectValue /></SelectTrigger>
             <SelectContent>
               {[...TICKET_PRIORITIES].reverse().map((p) => (
-                <SelectItem key={p} value={String(p)}>{TICKET_PRIORITY_LABELS[p]}</SelectItem>
+                <SelectItem key={p} value={String(p)}>{labels[locale].tickets.priority[p]}</SelectItem>
               ))}
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Categoria">
+        <Field label={t("field.category")}>
           <Select value={data.category} disabled={locked || pending} onValueChange={(v) => save({ category: v as TicketCategory })}>
-            <SelectTrigger aria-label="Categoria" className="h-11 w-full md:h-8"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label={t("field.category")} className="h-11 w-full md:h-8"><SelectValue /></SelectTrigger>
             <SelectContent>
               {TICKET_CATEGORIES.map((c) => (
-                <SelectItem key={c} value={c}>{TICKET_CATEGORY_LABELS[c]}</SelectItem>
+                <SelectItem key={c} value={c}>{tl(`tickets.category.${c}`)}</SelectItem>
               ))}
             </SelectContent>
           </Select>
         </Field>
-        <Field label="Assegnata a">
+        <Field label={t("field.assignee")}>
           <Select value={data.assigneeId ?? NONE} disabled={locked || pending} onValueChange={(v) => save({ assigneeId: v === NONE ? null : v })}>
-            <SelectTrigger aria-label="Assegnata a" className="h-11 w-full md:h-8"><SelectValue /></SelectTrigger>
+            <SelectTrigger aria-label={t("field.assignee")} className="h-11 w-full md:h-8"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value={NONE}>Nessuno</SelectItem>
+              <SelectItem value={NONE}>{t("field.none")}</SelectItem>
               {data.assignees.map((a) => (
                 <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>
               ))}
@@ -198,7 +201,7 @@ export function TicketHeader({ data }: { data: HeaderData }) {
         </Field>
       </div>
       <div className="mt-2">
-        <Label htmlFor={tagsId} className="mb-1 block text-xs text-muted-foreground">Etichette (separate da virgola)</Label>
+        <Label htmlFor={tagsId} className="mb-1 block text-xs text-muted-foreground">{t("field.tags")}</Label>
         <Input id={tagsId} value={tags} disabled={locked || pending} onChange={(e) => setTags(e.target.value)} onBlur={saveTags} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} className="h-11 md:h-8" />
       </div>
 
@@ -220,6 +223,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 type Preview = { code: string; subject: string; requesterName: string; requesterEmail: string; messageCount: number; sameRequester: boolean };
 
 function MergeDialog({ open, onClose, code }: { open: boolean; onClose: () => void; code: string }) {
+  const t = useT(ticketsHeader);
   const router = useRouter();
   const [target, setTarget] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -231,13 +235,12 @@ function MergeDialog({ open, onClose, code }: { open: boolean; onClose: () => vo
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Unisci a un&apos;altra richiesta</DialogTitle>
+          <DialogTitle>{t("merge.title")}</DialogTitle>
           <DialogDescription>
-            I messaggi e gli allegati di {code} passano alla richiesta che scegli; {code} si chiude e porta lì. Si uniscono solo richieste dello
-            stesso cliente (stesso indirizzo email). L&apos;operazione non si annulla.
+            {t("merge.description", { code })}
           </DialogDescription>
         </DialogHeader>
-        <Label htmlFor={id}>Codice della richiesta di destinazione</Label>
+        <Label htmlFor={id}>{t("merge.target")}</Label>
         <div className="flex gap-2">
           <Input
             id={id}
@@ -265,25 +268,25 @@ function MergeDialog({ open, onClose, code }: { open: boolean; onClose: () => vo
               })
             }
           >
-            Verifica
+            {t("merge.check")}
           </Button>
         </div>
         {preview && (
           <div className="rounded-lg border p-3 text-sm" data-testid="merge-preview">
             <p className="font-medium">{preview.code} · {preview.subject}</p>
             <p className="text-muted-foreground">
-              {preview.requesterName} &lt;{preview.requesterEmail}&gt; · {preview.messageCount} {preview.messageCount === 1 ? "messaggio" : "messaggi"}
+              {preview.requesterName} &lt;{preview.requesterEmail}&gt; · {t.plural("merge.messages", preview.messageCount)}
             </p>
             {blocked && (
               <p role="alert" className="mt-2 text-destructive">
-                Indirizzo diverso: si possono unire solo richieste dello stesso cliente (stesso indirizzo email).
+                {t("merge.otherRequester")}
               </p>
             )}
           </div>
         )}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Annulla</Button>
+          <Button variant="outline" onClick={onClose}>{t("cancel")}</Button>
           <Button
             disabled={pending || !target.trim() || !preview || blocked}
             onClick={() =>
@@ -291,13 +294,13 @@ function MergeDialog({ open, onClose, code }: { open: boolean; onClose: () => vo
                 setError(null);
                 const r = await mergeAction(code, target);
                 if (!r.ok) return setError(r.error);
-                toast.success(`Unita a ${r.code}`);
+                toast.success(t("merge.done", { code: r.code }));
                 onClose();
                 router.push(`/assistenza/${r.code}`);
               })
             }
           >
-            Unisci
+            {t("merge.action")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -306,6 +309,7 @@ function MergeDialog({ open, onClose, code }: { open: boolean; onClose: () => vo
 }
 
 function SpamDialog({ open, onClose, data }: { open: boolean; onClose: () => void; data: HeaderData }) {
+  const t = useT(ticketsHeader);
   const router = useRouter();
   const [block, setBlock] = useState<"" | "email" | "dominio">("");
   const [error, setError] = useState<string | null>(null);
@@ -314,26 +318,26 @@ function SpamDialog({ open, onClose, data }: { open: boolean; onClose: () => voi
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Segna come spam</DialogTitle>
-          <DialogDescription>La richiesta esce dalle liste e il cliente non riceve più avvisi. Puoi sempre togliere lo spam dal menu.</DialogDescription>
+          <DialogTitle>{t("spam.title")}</DialogTitle>
+          <DialogDescription>{t("spam.description")}</DialogDescription>
         </DialogHeader>
         <fieldset className="space-y-2 text-sm">
-          <legend className="mb-1 font-medium">Blocca anche</legend>
+          <legend className="mb-1 font-medium">{t("spam.legend")}</legend>
           <label className="flex min-h-11 items-center gap-2 md:min-h-8">
-            <input type="radio" name="blocco" checked={block === ""} onChange={() => setBlock("")} /> Niente, solo questa richiesta
+            <input type="radio" name="blocco" checked={block === ""} onChange={() => setBlock("")} /> {t("spam.onlyThis")}
           </label>
           <label className="flex min-h-11 items-center gap-2 md:min-h-8">
-            <input type="radio" name="blocco" checked={block === "email"} onChange={() => setBlock("email")} /> L&apos;indirizzo {data.requesterEmail}
+            <input type="radio" name="blocco" checked={block === "email"} onChange={() => setBlock("email")} /> {t("spam.address", { email: data.requesterEmail })}
           </label>
           {data.blockableDomain && (
             <label className="flex min-h-11 items-center gap-2 md:min-h-8">
-              <input type="radio" name="blocco" checked={block === "dominio"} onChange={() => setBlock("dominio")} /> Tutto il dominio {data.blockableDomain}
+              <input type="radio" name="blocco" checked={block === "dominio"} onChange={() => setBlock("dominio")} /> {t("spam.domain", { domain: data.blockableDomain })}
             </label>
           )}
         </fieldset>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Annulla</Button>
+          <Button variant="outline" onClick={onClose}>{t("cancel")}</Button>
           <Button
             variant="destructive"
             disabled={pending}
@@ -342,13 +346,13 @@ function SpamDialog({ open, onClose, data }: { open: boolean; onClose: () => voi
                 setError(null);
                 const r = await spamAction(data.code, block || undefined);
                 if (!r.ok) return setError(r.error);
-                toast.success("Segnata come spam");
+                toast.success(t("spam.done"));
                 onClose();
                 router.refresh();
               })
             }
           >
-            Segna come spam
+            {t("more.spam")}
           </Button>
         </DialogFooter>
       </DialogContent>

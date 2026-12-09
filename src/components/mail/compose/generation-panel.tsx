@@ -8,14 +8,14 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
-import { DRAFT_TONE_LABELS, DRAFT_TONES, type DraftKind, type DraftTone } from "@/domain/mail/types";
+import { DRAFT_TONES, type DraftKind, type DraftTone } from "@/domain/mail/types";
+import { useT } from "@/i18n/client";
+import labels from "@/i18n/messages/labels";
+import mailCompose from "@/i18n/messages/mail-compose";
 import { cn } from "@/lib/utils";
 import { appendLine, INSTRUCTION_CHIPS, modelName } from "./format";
 import type { GenerateParams, Generation } from "./session";
 import type { ComposeAccount, ModelChoice } from "./types";
-
-export const INSTRUCTIONS_PLACEHOLDER =
-  "Es. accetta, proponi una chiamata giovedì mattina, ricorda che il prezzo include l'hosting il primo anno";
 
 const chip =
   "inline-flex min-h-8 items-center rounded-full border px-3 text-xs text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50";
@@ -67,6 +67,7 @@ function Overrides({
   onModel: (model: string | undefined) => void;
   onSkills: (ids: string[] | undefined) => void;
 }) {
+  const t = useT(mailCompose);
   const [open, setOpen] = useState(false);
   const [models, setModels] = useState<ModelChoice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,7 +77,7 @@ function Overrides({
   async function load() {
     const reply = await listDraftModelsAction().catch(() => null);
     if (reply?.ok) setModels(reply.models);
-    else setError(reply?.error ?? "Elenco dei modelli non disponibile");
+    else setError(reply?.error ?? t("generation.modelsUnavailable"));
   }
 
   const needle = search.trim().toLowerCase();
@@ -95,16 +96,16 @@ function Overrides({
       <PopoverTrigger asChild>
         <Button type="button" variant="ghost" size="sm" className="text-muted-foreground">
           <SlidersHorizontal aria-hidden />
-          Cambia
-          <span className="sr-only">modello e skill per questa bozza</span>
+          {t("generation.change")}
+          <span className="sr-only">{t("generation.changeSr")}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="max-h-[min(26rem,70dvh)] w-80 overflow-y-auto">
         <fieldset className="grid gap-1">
-          <legend className="mb-1 text-xs font-medium">Modello per questa bozza</legend>
-          <Input aria-label="Cerca un modello" placeholder="Cerca un modello" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <legend className="mb-1 text-xs font-medium">{t("generation.modelLegend")}</legend>
+          <Input aria-label={t("generation.searchModel")} placeholder={t("generation.searchModel")} value={search} onChange={(e) => setSearch(e.target.value)} />
           {error && <p className="text-xs text-destructive">{error}</p>}
-          {!models && !error && <p className="text-xs text-muted-foreground">Carico i modelli…</p>}
+          {!models && !error && <p className="text-xs text-muted-foreground">{t("generation.loadingModels")}</p>}
           <div className="max-h-40 overflow-y-auto">
             {found.map((m) => (
               <label key={m.id} className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1.5 hover:bg-muted">
@@ -116,7 +117,7 @@ function Overrides({
         </fieldset>
         {account.skills.length > 0 && (
           <fieldset className="grid gap-1 border-t pt-2">
-            <legend className="text-xs font-medium">Skill per questa bozza</legend>
+            <legend className="text-xs font-medium">{t("generation.skillsLegend")}</legend>
             {account.skills.map((s) => (
               <label key={s.id} className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-1.5 hover:bg-muted">
                 <Checkbox
@@ -128,7 +129,7 @@ function Overrides({
             ))}
             {skillIds && (
               <button type="button" className="justify-self-start text-xs underline underline-offset-2" onClick={() => onSkills(undefined)}>
-                Torna alle skill della casella
+                {t("generation.backToSkills")}
               </button>
             )}
           </fieldset>
@@ -170,6 +171,8 @@ export function GenerationPanel({
   onCancel?: () => void;
   autoFocus?: boolean;
 }) {
+  const t = useT(mailCompose);
+  const tl = useT(labels);
   const id = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
   const [tone, setTone] = useState<DraftTone>(initialTone);
@@ -199,7 +202,7 @@ export function GenerationPanel({
     >
       <div className="grid gap-1.5">
         <label htmlFor={id} className="text-sm font-medium">
-          Indicazioni per l&apos;assistente
+          {t("generation.instructionsLabel")}
         </label>
         <Textarea
           ref={ref}
@@ -209,40 +212,42 @@ export function GenerationPanel({
           maxLength={4000}
           value={instructions}
           onChange={(e) => onInstructions(e.target.value)}
-          placeholder={INSTRUCTIONS_PLACEHOLDER}
+          placeholder={t("generation.placeholder")}
           className="bg-background"
         />
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Aggiungi alle indicazioni">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("generation.addToInstructions")}>
           {INSTRUCTION_CHIPS.map((c) => (
-            <button key={c.label} type="button" className={chip} onClick={() => onInstructions(appendLine(instructions, c.line))}>
-              {c.label}
+            <button key={c.id} type="button" className={chip} onClick={() => onInstructions(appendLine(instructions, c.line))}>
+              {t(`chips.${c.id}`)}
             </button>
           ))}
         </div>
       </div>
       <div className="flex flex-wrap gap-x-6 gap-y-2">
         <Segmented
-          legend="Tono"
+          legend={t("generation.tone")}
           value={tone}
           onChange={setTone}
-          options={DRAFT_TONES.map((t) => ({ value: t, label: DRAFT_TONE_LABELS[t] }))}
+          options={DRAFT_TONES.map((tone) => ({ value: tone, label: tl(`mail.draftTone.${tone}`) }))}
         />
         {onKind && (kind === "risposta" || kind === "risposta_tutti") && (
           <Segmented
-            legend="Tipo"
+            legend={t("generation.type")}
             value={kind}
             onChange={onKind}
             options={[
-              { value: "risposta", label: "Rispondi" },
-              { value: "risposta_tutti", label: "Rispondi a tutti" },
+              { value: "risposta", label: t("generation.reply") },
+              { value: "risposta_tutti", label: t("generation.replyAll") },
             ]}
           />
         )}
       </div>
       <p className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
         <span>
-          Modello: {modelName(model ?? account.model)} · Knowledge base: {account.kbCount}{" "}
-          {account.kbCount === 1 ? "documento" : "documenti"} · Skill: {skills.length ? skills.join(", ") : "nessuna"}
+          {t.plural("generation.summary", account.kbCount, {
+            model: modelName(model ?? account.model),
+            skills: skills.length ? skills.join(", ") : t("generation.noSkills"),
+          })}
         </span>
         <Overrides account={account} model={model ?? account.model} skillIds={skillIds} onModel={setModel} onSkills={setSkillIds} />
       </p>
@@ -252,7 +257,7 @@ export function GenerationPanel({
         </Button>
         {onCancel && (
           <Button type="button" variant="ghost" onClick={onCancel} className="h-11 md:h-9">
-            Chiudi
+            {t("generation.close")}
           </Button>
         )}
       </div>
@@ -262,11 +267,12 @@ export function GenerationPanel({
 
 /** The steps in grey, then the text appearing in the letter, with «Interrompi». */
 export function GenerationProgress({ generation, onStop }: { generation: Generation; onStop: () => void }) {
+  const t = useT(mailCompose);
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <ul role="status" aria-live="polite" className="grid gap-0.5 text-sm text-muted-foreground">
-          {(generation.steps.length ? generation.steps : ["Preparo la richiesta"]).map((step, i, all) => (
+          {(generation.steps.length ? generation.steps : [t("generation.preparing")]).map((step, i, all) => (
             <li key={step} className="flex items-center gap-2">
               {i === all.length - 1 && <LoaderCircle aria-hidden className="size-3.5 animate-spin motion-reduce:animate-none" />}
               {step}…
@@ -274,7 +280,7 @@ export function GenerationProgress({ generation, onStop }: { generation: Generat
           ))}
         </ul>
         <Button type="button" variant="outline" onClick={onStop} className="h-11 md:h-8">
-          Interrompi
+          {t("generation.stop")}
         </Button>
       </div>
       {generation.text && <div className="max-w-[68ch] font-letter text-base leading-[1.65] whitespace-pre-wrap">{generation.text}</div>}

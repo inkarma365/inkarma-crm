@@ -25,9 +25,11 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { Switch } from "@/components/ui/switch";
+import { useLocale, useT } from "@/i18n/client";
+import messages from "@/i18n/messages/mailset-rules";
 import { ConfirmDelete } from "./confirm-delete";
 import type { StampInfo } from "./kb-list";
-import { formatInt } from "./logic";
+import { formatInt, groupedCount } from "./logic";
 import { RuleEditor, type RuleAccount } from "./rule-editor";
 import { EMPTY_RULE, formFromRule, ruleSentence, type RuleLike } from "./rule-form";
 import { SortableRows } from "./sortable-rows";
@@ -41,7 +43,7 @@ export type RuleItem = RuleLike & {
   matches: number;
 };
 
-const ORIGIN_LABELS = { utente: null, blocco: "Mittente bloccato", suggerita: "Da una correzione" } as const;
+const ORIGIN_KEYS = { utente: null, blocco: "panel.originBlock", suggerita: "panel.originSuggested" } as const;
 
 function RuleRow({
   rule,
@@ -54,18 +56,21 @@ function RuleRow({
   folderName: (id: string) => string | null;
   onEdit: () => void;
 }) {
+  const t = useT(messages);
+  const locale = useLocale();
   const [on, setOn] = useState(rule.enabled);
   const { pending, run } = useAction();
-  const origin = ORIGIN_LABELS[rule.origin];
+  const originKey = ORIGIN_KEYS[rule.origin];
+  const sentence = ruleSentence(rule, folderName, locale);
   return (
     <div className="min-w-0 space-y-2 py-1">
       <div className="flex min-w-0 items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-2">
             <span className="min-w-0 font-medium break-words">{rule.name}</span>
-            {origin && <Badge variant="outline">{origin}</Badge>}
+            {originKey && <Badge variant="outline">{t(originKey)}</Badge>}
           </p>
-          <p className="text-sm break-words text-muted-foreground">{ruleSentence(rule, folderName)}</p>
+          <p className="text-sm break-words text-muted-foreground">{sentence}</p>
           <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
             {account ? (
               <>
@@ -73,15 +78,15 @@ function RuleRow({
                 {account.name}
               </>
             ) : (
-              "Tutte le caselle"
+              t("panel.allAccounts")
             )}
             <span aria-hidden>·</span>
-            {rule.hits === 1 ? "applicata 1 volta" : `applicata ${formatInt(rule.hits)} volte`}
+            {groupedCount(t.plural("panel.hits", rule.hits), rule.hits, locale)}
           </p>
         </div>
         <label className="flex min-h-11 shrink-0 items-center gap-2 text-sm">
           <Switch
-            aria-label={`Regola «${rule.name}» attiva`}
+            aria-label={t("panel.switchLabel", { name: rule.name })}
             checked={on}
             disabled={pending}
             onCheckedChange={(next) => {
@@ -94,7 +99,7 @@ function RuleRow({
             }}
           />
           <span aria-hidden className="hidden sm:inline">
-            {on ? "Attiva" : "Spenta"}
+            {on ? t("panel.on") : t("panel.off")}
           </span>
         </label>
       </div>
@@ -102,37 +107,39 @@ function RuleRow({
         <AlertDialog>
           <AlertDialogTrigger asChild>
             <Button type="button" variant="outline" className="h-auto min-h-11 whitespace-normal md:min-h-8" disabled={pending || rule.matches === 0}>
-              Applica ora alle email in Arrivo ({formatInt(rule.matches)} corrispondenti)
+              {t("panel.applyExisting", { matches: formatInt(rule.matches, locale) })}
             </Button>
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Applicare «{rule.name}»?</AlertDialogTitle>
+              <AlertDialogTitle>{t("panel.applyTitle", { name: rule.name })}</AlertDialogTitle>
               <AlertDialogDescription>
-                {rule.matches === 1 ? "1 email in arrivo corrisponde" : `${formatInt(rule.matches)} email in arrivo corrispondono`}.{" "}
-                {ruleSentence(rule, folderName)} Gli spostamenti avvengono anche sul server di posta.
+                {t("panel.applyDescription", {
+                  matches: groupedCount(t.plural("panel.applyMatches", rule.matches), rule.matches, locale),
+                  sentence,
+                })}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Annulla</AlertDialogCancel>
+              <AlertDialogCancel>{t("panel.cancel")}</AlertDialogCancel>
               <AlertDialogAction onClick={() => run(() => applyRuleAction(rule.id), { success: (r) => r.message })}>
-                Applica la regola
+                {t("panel.apply")}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-        <Button type="button" variant="ghost" className="h-11 md:h-8" aria-label={`Modifica la regola «${rule.name}»`} onClick={onEdit}>
+        <Button type="button" variant="ghost" className="h-11 md:h-8" aria-label={t("panel.editLabel", { name: rule.name })} onClick={onEdit}>
           <Pencil aria-hidden />
-          Modifica
+          {t("panel.edit")}
         </Button>
         <ConfirmDelete
           trigger={<Trash2 aria-hidden />}
-          triggerLabel={`Elimina la regola «${rule.name}»`}
-          title={`Eliminare «${rule.name}»?`}
-          description="Le email già gestite restano dove sono."
-          confirm="Elimina regola"
+          triggerLabel={t("panel.deleteLabel", { name: rule.name })}
+          title={t("panel.deleteTitle", { name: rule.name })}
+          description={t("panel.deleteDescription")}
+          confirm={t("panel.deleteConfirm")}
           pending={pending}
-          onConfirm={() => run(() => deleteRuleAction(rule.id), { success: "Regola eliminata" })}
+          onConfirm={() => run(() => deleteRuleAction(rule.id), { success: t("panel.deleted") })}
         />
       </div>
     </div>
@@ -140,6 +147,7 @@ function RuleRow({
 }
 
 export function RulesPanel({ rules, accounts, stamps }: { rules: RuleItem[]; accounts: RuleAccount[]; stamps: StampInfo[] }) {
+  const t = useT(messages);
   const [editing, setEditing] = useState<{ id: string | null } | null>(null);
   const current = editing?.id ? rules.find((r) => r.id === editing.id) : undefined;
   const folderName = (id: string) => accounts.flatMap((a) => a.folders).find((f) => f.id === id)?.path ?? null;
@@ -148,24 +156,24 @@ export function RulesPanel({ rules, accounts, stamps }: { rules: RuleItem[]; acc
     <section aria-labelledby="regole-titolo" className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="regole-titolo" className="text-lg font-semibold tracking-tight">
-          Regole
+          {t("panel.title")}
         </h2>
         <Button type="button" className="h-11 md:h-8" onClick={() => setEditing({ id: null })}>
           <Plus aria-hidden />
-          Nuova regola
+          {t("panel.new")}
         </Button>
       </div>
-      <p className="text-sm text-muted-foreground">Si applicano alle email nuove, dall&apos;alto verso il basso.</p>
+      <p className="text-sm text-muted-foreground">{t("panel.intro")}</p>
 
       {rules.length === 0 ? (
         <Empty className="border">
           <EmptyHeader>
-            <EmptyTitle>Nessuna regola</EmptyTitle>
-            <EmptyDescription>Per esempio: quando il mittente è news@example.com, allora archivia.</EmptyDescription>
+            <EmptyTitle>{t("panel.empty")}</EmptyTitle>
+            <EmptyDescription>{t("panel.emptyExample")}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
-        <SortableRows items={rules} label="Regole, in ordine di applicazione" nameOf={(r) => r.name} onReorder={reorderRulesAction}>
+        <SortableRows items={rules} label={t("panel.listLabel")} nameOf={(r) => r.name} onReorder={reorderRulesAction}>
           {(rule) => (
             <RuleRow
               // a change made elsewhere resets the switch
@@ -182,8 +190,8 @@ export function RulesPanel({ rules, accounts, stamps }: { rules: RuleItem[]; acc
       <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{current ? "Modifica regola" : "Nuova regola"}</DialogTitle>
-            <DialogDescription>Quando un&apos;email corrisponde, il CRM fa quello che scegli.</DialogDescription>
+            <DialogTitle>{current ? t("panel.editTitle") : t("panel.new")}</DialogTitle>
+            <DialogDescription>{t("panel.dialogDescription")}</DialogDescription>
           </DialogHeader>
           {editing && (
             <RuleEditor

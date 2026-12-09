@@ -5,8 +5,7 @@
  * repeated here: it stays in `NEWS`, and the filter is applied to the items by index.
  *
  * Italian stays the source: when a release is added to `NEWS`, add its translation here.
- * W3 removes the `n <= 11` limit used by tests/unit/i18n-news.test.ts (the limit is there because
- * releases 1–11 were already published and are frozen).
+ * tests/unit/i18n-news.test.ts fails when a release has no translation.
  */
 
 import { NEWS, newsFor, type NewsRelease, type NewsRole } from "@/domain/news";
@@ -16,6 +15,73 @@ export type NewsTranslation = { title: string; items: { title: string; text: str
 
 /** Croatian text of each release, by release number `n`; items in the same order as `NEWS`. */
 export const NEWS_HR: Readonly<Record<number, NewsTranslation>> = {
+  15: {
+    title: "Vanjski AI agenti: agent može raditi u CRM-u s vlastitim ključem",
+    items: [
+      {
+        title: "Ključevi i servisni računi",
+        text: "U novoj stavci Postavki za vanjske agente stvaraš servisni račun (identitet agenta, bez lozinke) i generiraš mu ključ. Ključ se vidi samo jednom: kopiraj ga odmah. Svaki ključ ima rok valjanosti i možeš ga ograničiti na određene IP adrese.",
+      },
+      {
+        title: "Uska prava koja se mogu smanjiti",
+        text: "Biraš „Samo čitanje“, „Operativno“ ili pojedinačna prava: najosjetljivija (kontakt s klijentima, zatvaranje projekata, pošta) biraju se samo ručno i istaknuta su. Nakon stvaranja prava i dnevna ograničenja mogu se samo smanjiti; za proširenje treba novi ključ.",
+      },
+      {
+        title: "Zapisnik, prekidač i opoziv",
+        text: "Zapisnik prikazuje svaki zahtjev agenta, s filtrima i izvozom u CSV. Ključ možeš odmah opozvati ili prekidačem isključiti sav vanjski pristup. Svi administratori dobivaju obavijest kada se ključ stvori, opozove ili smanji, a za izmjene je potrebna prijava mlađa od 15 minuta.",
+      },
+    ],
+  },
+  14: {
+    title: "Dodatne usluge, plaćanja i opomene",
+    items: [
+      {
+        title: "Dodatne usluge",
+        text: "U kartici klijenta, u izborniku usluge odaberi „Dodaj dodatnu uslugu“: na primjer dodatni prostor za hosting. Prikazuje se ispod glavne usluge, a uz „Uskladi s rokom glavne usluge“ obje istječu isti dan.",
+      },
+      {
+        title: "Zabilježi obnovu",
+        text: "Gumb „Obnovljeno“ sada se zove „Zabilježi obnovu“: upišeš iznos, način plaćanja i je li već plaćeno. Ono što još treba naplatiti nalazi se na stranici „Obnove“, pod „Za naplatu“, uz gumb „Označi plaćeno“.",
+      },
+      {
+        title: "Stanje svake usluge",
+        text: "Uz svaku uslugu odmah vidiš je li aktivna, pred istekom, istekla ili za naplatu te kako klijent plaća.",
+      },
+      {
+        title: "Obavijesti po mjeri i opomene",
+        text: "Za svaku uslugu možeš odabrati koliko dana ranije obavijestiti klijenta. Mogu se uključiti i opomene: ako usluga istekne, a obnova nije zabilježena, klijent sam dobiva podsjetnik za plaćanje.",
+      },
+      {
+        title: "Opomene treba uključiti",
+        text: "Na početku su isključene. Uključuješ ih u Postavkama, pod „Obnove i upozorenja“: odnose se samo na usluge koje istječu od tog dana nadalje. Na istoj stranici biraš kada se šalju, pišeš njihov tekst i upisuješ upute za plaćanje (na primjer IBAN) koje se prikazuju u e-porukama.",
+      },
+      {
+        title: "Poslane e-poruke",
+        text: "Nova stranica „Poslane e-poruke“ navodi automatske e-poruke CRM-a: kome su poslane, kada i jesu li otišle. One koje nisu uspjele, a nemaju privitke, mogu se ponovno poslati. Tekst svake e-poruke ostaje čitljiv 90 dana. Nalaze se i u kartici klijenta.",
+      },
+    ],
+  },
+  13: {
+    title: "CRM sada govori i hrvatski",
+    items: [
+      {
+        title: "Svatko na svom jeziku",
+        text: "Svaki račun ima svoj jezik: talijanski ili hrvatski. Izbornici, stranice, upozorenja, obavijesti i sažeci asistenta stižu na jeziku koji odabereš, a ostalim kolegama se ništa ne mijenja.",
+      },
+      {
+        title: "Gdje se mijenja",
+        text: "Otvori svoj „Profil“, odjeljak „Jezik“: odaberi i pritisni „Spremi jezik“. Promjena vrijedi odmah, na svim tvojim uređajima.",
+      },
+      {
+        title: "Klijentima se piše na talijanskom",
+        text: "E-mailovi, ponude, dokumenti za potpis i stranice za klijente ostaju na talijanskom, i kada ih šalje netko tko koristi hrvatski. Tekstovi koje ste sami upisali također ostaju kakvi jesu: naslovi, bilješke, brief i poruke.",
+      },
+      {
+        title: "Jezik novih računa",
+        text: "Postavke › Korisnici: odaberi jezik kada otvaraš račun. Kasnije ga možeš promijeniti u izborniku uz ime. U Postavke › Kategorije možeš i kategorijama i uslugama dati hrvatski naziv.",
+      },
+    ],
+  },
   12: {
     title: "Podrška: klijenti otvaraju zahtjeve na posebnoj stranici, a ti ih vodiš na jednom mjestu",
     items: [

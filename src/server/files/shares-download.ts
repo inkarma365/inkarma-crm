@@ -5,6 +5,8 @@ import { eq, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { fileShare, fileShareDownload, fileShareRecipient } from "@/db/schema";
 import type { Deps } from "@/server/deps";
+import notifyText from "@/i18n/messages/notify-text";
+import { tFor } from "@/i18n/translate";
 import { UserError } from "@/server/errors";
 import { isPathShared, readCookie, unlockCookieName, verifyUnlockCookie } from "./shares-access";
 import { resolveShareToken, type FileShare, type FileShareRecipient } from "./shares";
@@ -30,10 +32,12 @@ export type ShareAccess =
   | { ok: false; status: number; error: string; passwordRequired?: boolean };
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
+// i18n: customer-facing (public download endpoint: error texts go to the link recipient, in Italian)
 const fail = (status: number, error: string, extra: Record<string, string> = {}) =>
   Response.json({ error }, { status, headers: { ...NO_STORE, ...extra } });
 
 /** Token → usable share (and password unlocked when it has one), or the HTTP answer to give. */
+// i18n: customer-facing (messages for the link recipient)
 export function checkShareAccess(db: Db, token: string, cookie: string | null, now: Date): ShareAccess {
   const r = resolveShareToken(db, token, now);
   if (!r.ok) {
@@ -126,7 +130,8 @@ export function recordShareDownload(
   deps: Deps,
   share: FileShare,
   recipient: FileShareRecipient | null,
-  what: { path: string | null; label: string },
+  /** `label` is the Italian wording; `labelKey` names the generic cases so the sender reads them in their language. */
+  what: { path: string | null; label: string; labelKey?: "all" | "many" },
   req: { ip: string | null; userAgent: string | null },
 ): void {
   const now = deps.now();
@@ -173,8 +178,19 @@ export function recordShareDownload(
     deps
       .notify({
         userIds: [share.createdById],
-        title: `File scaricati: ${share.title}`,
-        body: `${recipient?.email ?? "Qualcuno con il link"} ha scaricato ${what.label}`,
+        text: (locale) => {
+          const t = tFor(notifyText, locale);
+          return {
+            title: t("share.title", { title: share.title }),
+            body: recipient?.email
+              ? what.labelKey
+                ? t(what.labelKey === "all" ? "share.namedAll" : "share.namedMany", { who: recipient.email })
+                : t("share.body", { who: recipient.email, what: what.label })
+              : what.labelKey
+                ? t(what.labelKey === "all" ? "share.anonymousAll" : "share.anonymousMany")
+                : t("share.anonymousFile", { what: what.label }),
+          };
+        },
         url: `/file/condivisioni/${share.id}`,
         tag: `share-download-${share.id}-${recipient?.id ?? "link"}`,
       })
@@ -304,7 +320,8 @@ export async function serveShareZip(
       deps,
       share,
       recipient,
-      rawPaths.length === 0 ? { path: null, label: "tutti i file" } : { path: present.length === 1 ? present[0] : null, label: present.length === 1 ? baseName(present[0]) : "più elementi" },
+      // i18n: data (Italian wording kept for `label`; the notification uses `labelKey`)
+      rawPaths.length === 0 ? { path: null, label: "tutti i file", labelKey: "all" as const } : { path: present.length === 1 ? present[0] : null, label: present.length === 1 ? baseName(present[0]) : "più elementi", ...(present.length === 1 ? {} : { labelKey: "many" as const }) },
       req,
     );
     return new Response(toWeb(stream, req.signal), { status: 200, headers });

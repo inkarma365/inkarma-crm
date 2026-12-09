@@ -36,7 +36,12 @@ import {
   type TicketStatus,
   type TicketUpload,
 } from "@/domain/tickets/types";
-import { UserError } from "@/server/errors";
+import { isLocale, type Locale } from "@/i18n/locales";
+import ticketErrors from "@/i18n/messages/mailsrv-tickets";
+import errors from "@/i18n/messages/ticketsrv-errors";
+import push from "@/i18n/messages/ticketsrv-push";
+import { tFor, type TextKey } from "@/i18n/translate";
+import { userError } from "@/server/errors";
 import { type MailAccountPublic } from "@/server/mail/accounts";
 import { canAccessAccount, mailNotifyUserIds, type MailUser } from "@/server/mail/access";
 import { getCustomerContext } from "@/server/mail/customer-context";
@@ -53,8 +58,7 @@ export type TicketEventRow = typeof ticketEvent.$inferSelect;
 export type TicketActor = { kind: TicketEventActor; userId?: string | null };
 export type CoreOpts = { now?: Date };
 
-export const TICKET_NOT_FOUND = "Richiesta non trovata";
-const NO_ACCESS = "Non hai accesso all'assistenza";
+export const TICKET_NOT_FOUND: string = errors.it.notFound;
 const NUMBER_OFFSET = 999;
 
 const run = <T>(db: Db, fn: (d: Db) => T): T => db.transaction((t) => fn(t as unknown as Db) as never) as T;
@@ -87,7 +91,13 @@ export function canUseTickets(db: Db, user: MailUser): boolean {
 
 /** Throws `UserError("Non hai accesso all'assistenza")`. Every staff entry point calls it first. */
 export function assertTicketStaff(db: Db, user: MailUser): void {
-  if (!canUseTickets(db, user)) throw new UserError(NO_ACCESS);
+  if (!canUseTickets(db, user)) throw userError(errors, "noAccess");
+}
+
+/** The language of a member of staff; Italian when unknown (the system user, a missing row). */
+export function viewerLocale(db: Db, userId: string): Locale {
+  const locale = db.select({ locale: userTable.locale }).from(userTable).where(eq(userTable.id, userId)).get()?.locale;
+  return isLocale(locale) ? locale : "it";
 }
 
 /** Users to notify about tickets: `mailNotifyUserIds` of the support mailbox (empty when none is set). */
@@ -129,7 +139,7 @@ export function isTicketToken(s: string): boolean {
 
 function load(db: Db, id: string): TicketRow {
   const t = db.select().from(ticket).where(eq(ticket.id, id)).get();
-  if (!t) throw new UserError(TICKET_NOT_FOUND);
+  if (!t) throw userError(errors, "notFound");
   return t;
 }
 
@@ -459,10 +469,10 @@ export function setStatus(db: Db, ticketId: string, to: TicketStatus, actor: Tic
   return run(db, (tx) => {
     const t = load(tx, ticketId);
     if (t.status === to) return t;
-    if (!canTransition(t.status, to, actor.kind)) throw new UserError("Questo cambio di stato non è consentito");
+    if (!canTransition(t.status, to, actor.kind)) throw userError(ticketErrors, "transition");
     if (t.status === "da_confermare" && to === "nuovo") {
       // the double opt-in is the customer's: staff (or the system) never confirm for them
-      if (actor.kind !== "cliente") throw new UserError("Questo cambio di stato non è consentito");
+      if (actor.kind !== "cliente") throw userError(ticketErrors, "transition");
       return confirmTicket(tx, ticketId, { now }) ?? load(tx, ticketId);
     }
     if (t.status === "spam" && to === "nuovo" && t.channel === "web" && !t.confirmedAt) {
@@ -561,7 +571,7 @@ export function assignTicket(db: Db, ticketId: string, userId: string | null, ac
   return run(db, (tx) => {
     const t = load(tx, ticketId);
     if (userId !== null && (!settings.accountId || !canWorkOn(tx, userId, settings.accountId))) {
-      throw new UserError("Questa persona non ha accesso all'assistenza");
+      throw userError(ticketErrors, "personAccess");
     }
     if (t.assigneeId === userId) return t;
     tx.update(ticket).set({ assigneeId: userId, updatedAt: now }).where(eq(ticket.id, ticketId)).run();
@@ -585,13 +595,13 @@ export function activationNotices(t: Pick<TicketRow, "id" | "status">): TicketNo
   return t.status === "nuovo" ? [{ kind: "nuovo", ticketId: t.id }] : [];
 }
 
-const NOTICE_TITLE: Record<TicketNotice["kind"], (code: string) => string> = {
-  nuovo: (c) => `Nuova richiesta ${c}`,
-  messaggio: (c) => `Nuovo messaggio su ${c}`,
-  urgente: (c) => `Richiesta urgente ${c}`,
-  sla_rischio: (c) => `Scadenza vicina: ${c}`,
-  sla_scaduto: (c) => `Scadenza superata: ${c}`,
-  assegnato: (c) => `${c} è stata assegnata a te`,
+const NOTICE_TITLE: Record<TicketNotice["kind"], TextKey<typeof push.it>> = {
+  nuovo: "new",
+  messaggio: "message",
+  urgente: "urgent",
+  sla_rischio: "slaRisk",
+  sla_scaduto: "slaLate",
+  assegnato: "assigned",
 };
 
 /**
@@ -625,14 +635,14 @@ export async function notifyTicket(db: Db, notice: TicketNotice, deps: { sendPus
     ids = [...new Set(ids)].filter((id) => id !== notice.byUserId);
     if (ids.length === 0) return;
     const code = ticketCode(t.number);
-    const message = {
-      title: NOTICE_TITLE[notice.kind](code),
+    const message = (id: string) => ({
+      title: tFor(push, viewerLocale(db, id))(NOTICE_TITLE[notice.kind], { code }),
       body: `${t.requesterName}: ${t.subject}`,
       url: ticketDeskPath(t.number),
       tag: `ticket:${t.id}`,
-    };
+    });
     const send = deps.sendPush ?? realSendPush;
-    await Promise.all(ids.map((id) => pushToUser(db, id, message, send)));
+    await Promise.all(ids.map((id) => pushToUser(db, id, message(id), send)));
   } catch (e) {
     console.error("[tickets] notifica non riuscita", e instanceof Error ? e.message : e);
   }

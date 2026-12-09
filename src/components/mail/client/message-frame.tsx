@@ -7,6 +7,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useT } from "@/i18n/client";
+import mailClient from "@/i18n/messages/mail-client";
 
 const SANDBOX = "allow-same-origin allow-popups allow-popups-to-escape-sandbox";
 const MIN_HEIGHT = 80;
@@ -28,6 +30,7 @@ export function MessageFrame({
   /** How many external images the server left out. */
   onBlocked: (count: number) => void;
 }) {
+  const t = useT(mailClient);
   const src = bodyUrl(messageId, images);
   const frame = useRef<HTMLIFrameElement>(null);
   const observer = useRef<ResizeObserver | null>(null);
@@ -65,7 +68,7 @@ export function MessageFrame({
     <div className="overflow-hidden rounded-lg border bg-white">
       {failed ? (
         <div role="alert" className="space-y-3 p-6 text-center text-sm text-neutral-700">
-          <p>Non riesco a caricare questo messaggio.</p>
+          <p>{t("frame.failed")}</p>
           <Button
             variant="outline"
             size="sm"
@@ -75,7 +78,7 @@ export function MessageFrame({
               setAttempt((n) => n + 1);
             }}
           >
-            Riprova
+            {t("retry")}
           </Button>
         </div>
       ) : (

@@ -3,7 +3,10 @@ import path from "node:path";
 import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { ATTACHMENT_KINDS, attachment, job } from "@/db/schema";
-import { UserError } from "@/server/errors";
+import { UserError, userError } from "@/server/errors";
+import serverMessages from "@/i18n/messages/server-core";
+import fileMessages from "@/i18n/messages/server-files";
+import { ref, type MessageRef } from "@/i18n/ref";
 
 export type Attachment = typeof attachment.$inferSelect;
 export type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
@@ -20,8 +23,8 @@ export const ATTACHMENT_MIMES = {
 export type AttachmentMime = keyof typeof ATTACHMENT_MIMES;
 
 export class AttachmentError extends UserError {
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, reference?: MessageRef) {
+    super(message, reference);
     this.name = "AttachmentError";
   }
 }
@@ -67,17 +70,17 @@ export function saveAttachment(
   now: Date = new Date(),
 ): Attachment {
   const { buffer, mime } = input.file;
-  if (!ATTACHMENT_KINDS.includes(input.kind)) throw new AttachmentError("Tipo di allegato non valido");
+  if (!ATTACHMENT_KINDS.includes(input.kind)) throw new AttachmentError("Tipo di allegato non valido", ref(fileMessages, "attachmentKind"));
   if (!isMime(mime) || !matchesMagic(buffer, mime)) {
-    throw new AttachmentError("Formato non supportato: usa JPG, PNG, WebP o PDF");
+    throw new AttachmentError("Formato non supportato: usa JPG, PNG, WebP o PDF", ref(fileMessages, "attachmentFormat"));
   }
   if (input.kind === "foto" && !mime.startsWith("image/")) {
-    throw new AttachmentError("Formato non supportato: per le foto usa JPG, PNG o WebP");
+    throw new AttachmentError("Formato non supportato: per le foto usa JPG, PNG o WebP", ref(fileMessages, "attachmentPhoto"));
   }
-  if (buffer.length === 0) throw new AttachmentError("Il file è vuoto");
-  if (buffer.length > ATTACHMENT_MAX_BYTES) throw new AttachmentError("File troppo grande (massimo 8 MB)");
+  if (buffer.length === 0) throw new AttachmentError("Il file è vuoto", ref(fileMessages, "attachmentEmpty"));
+  if (buffer.length > ATTACHMENT_MAX_BYTES) throw new AttachmentError("File troppo grande (massimo 8 MB)", ref(fileMessages, "attachmentLarge"));
   if (!db.select({ id: job.id }).from(job).where(eq(job.id, input.jobId)).get()) {
-    throw new UserError("Progetto non trovato");
+    throw userError(serverMessages, "notFound.project");
   }
   const id = crypto.randomUUID();
   const rel = `${input.jobId}/${id}.${ATTACHMENT_MIMES[mime]}`;

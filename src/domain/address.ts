@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { provinceCode } from "./provinces";
+import { vmsg } from "../i18n/zod.ts";
+import domainMsg from "../i18n/messages/server-domain.ts";
 
 export { provinceCode, isProvinceCode } from "./provinces";
 
@@ -53,6 +55,7 @@ export const ADDRESS_LIMITS = {
 } as const;
 
 /** "SNC" (senza numero civico): accepted as house number. TODO(task0): verificare che `save` lo accetti. */
+// i18n: data (the Italian abbreviation SNC is a value, not UI copy)
 export const NO_HOUSE_NUMBER = "SNC";
 
 /** Phone as sent to the courier: digits and a leading "+", no spaces or separators. */
@@ -62,12 +65,12 @@ export function shippingPhone(raw: string): string {
   return t.startsWith("+") ? `+${digits}` : digits;
 }
 
-const trimmed = (max: number) => z.string().trim().max(max, `Massimo ${max} caratteri`);
+const trimmed = (max: number) => z.string().trim().max(max, vmsg(domainMsg, "address.max", { max }));
 const nullableTrimmed = (max: number) =>
   z
     .string()
     .trim()
-    .max(max, `Massimo ${max} caratteri`)
+    .max(max, vmsg(domainMsg, "address.max", { max }))
     .nullable()
     .transform((v) => (v ? v : null));
 
@@ -75,7 +78,7 @@ const addressShape = {
   street: trimmed(ADDRESS_LIMITS.street),
   number: nullableTrimmed(ADDRESS_LIMITS.number),
   kmNumber: nullableTrimmed(ADDRESS_LIMITS.kmNumber).refine((v) => v === null || /^\d+$/.test(v), {
-    message: "Il chilometro deve essere un numero",
+    message: vmsg(domainMsg, "address.kmNumber"),
   }),
   postalCode: trimmed(ADDRESS_LIMITS.postalCode),
   city: trimmed(ADDRESS_LIMITS.city),
@@ -88,14 +91,14 @@ const addressShape = {
       const code = provinceCode(v);
       if (code) return code;
       if (/^[A-Za-z]{2}$/.test(v)) return v.toUpperCase(); // foreign region codes
-      ctx.addIssue({ code: "custom", message: "Scrivi la sigla della provincia, es. FE." });
+      ctx.addIssue({ code: "custom", message: vmsg(domainMsg, "address.provinceHint") });
       return z.NEVER;
     }),
   country: z
     .string()
     .trim()
     .transform((v) => (v || "IT").toUpperCase())
-    .refine((v) => /^[A-Z]{2}$/.test(v), { message: "Nazione non valida (codice di 2 lettere)" }),
+    .refine((v) => /^[A-Z]{2}$/.test(v), { message: vmsg(domainMsg, "address.country") }),
   intercom: nullableTrimmed(ADDRESS_LIMITS.intercom),
   notes: nullableTrimmed(ADDRESS_LIMITS.notes),
   source: z.enum(["google", "manuale"]),
@@ -108,14 +111,14 @@ const contactShape = {
   phone: z
     .string()
     .trim()
-    .refine((v) => shippingPhone(v).length <= ADDRESS_LIMITS.phone, { message: `Telefono troppo lungo (massimo ${ADDRESS_LIMITS.phone} cifre)` }),
+    .refine((v) => shippingPhone(v).length <= ADDRESS_LIMITS.phone, { message: vmsg(domainMsg, "address.phoneLong", { max: ADDRESS_LIMITS.phone }) }),
   email: z
     .string()
     .trim()
     .max(ADDRESS_LIMITS.email)
     .nullable()
     .transform((v) => (v ? v : null))
-    .refine((v) => v === null || z.email().safeParse(v).success, { message: "Email non valida" }),
+    .refine((v) => v === null || z.email().safeParse(v).success, { message: vmsg(domainMsg, "address.emailInvalid") }),
 };
 
 /** "snc" in any case → "SNC". */
@@ -175,25 +178,25 @@ export function formatAddress(p: AddressParts): string {
 export function validateForShipping(party: ShipmentParty): FieldErrors {
   const e: FieldErrors = {};
   const country = (party.country || "").trim().toUpperCase();
-  if (!party.street.trim()) e.street = "Serve la via per richiedere il ritiro.";
-  else if (party.street.trim().length > ADDRESS_LIMITS.street) e.street = `Via troppo lunga (massimo ${ADDRESS_LIMITS.street} caratteri).`;
+  if (!party.street.trim()) e.street = vmsg(domainMsg, "shipping.street");
+  else if (party.street.trim().length > ADDRESS_LIMITS.street) e.street = vmsg(domainMsg, "shipping.streetLong", { max: ADDRESS_LIMITS.street });
   const number = party.number?.trim() ?? "";
   const km = party.kmNumber?.trim() ?? "";
-  if (!number && !km) e.number = "Manca il civico. Se non c'è, scrivi SNC.";
-  else if (number.length > ADDRESS_LIMITS.number) e.number = `Civico troppo lungo (massimo ${ADDRESS_LIMITS.number} caratteri).`;
-  else if (!number && !/^\d{1,5}$/.test(km)) e.kmNumber = "Il chilometro deve essere un numero (massimo 5 cifre).";
-  if (!party.postalCode.trim()) e.postalCode = "Manca il CAP.";
-  else if (country === "IT" && !/^\d{5}$/.test(party.postalCode.trim())) e.postalCode = "Il CAP italiano ha 5 cifre.";
-  else if (party.postalCode.trim().length > ADDRESS_LIMITS.postalCode) e.postalCode = "CAP troppo lungo.";
-  if (!party.city.trim()) e.city = "Manca la città.";
-  else if (party.city.trim().length > ADDRESS_LIMITS.city) e.city = `Città troppo lunga (massimo ${ADDRESS_LIMITS.city} caratteri).`;
-  if (!/^[A-Z]{2}$/.test(country)) e.country = "Manca la nazione.";
-  else if (country === "IT" && !provinceCode(party.province)) e.province = "Manca la sigla della provincia (es. FE).";
-  if (!party.name.trim()) e.name = "Manca il nome da scrivere sul pacco.";
-  else if (party.name.trim().length > ADDRESS_LIMITS.name) e.name = `Nome troppo lungo (massimo ${ADDRESS_LIMITS.name} caratteri).`;
+  if (!number && !km) e.number = vmsg(domainMsg, "shipping.number");
+  else if (number.length > ADDRESS_LIMITS.number) e.number = vmsg(domainMsg, "shipping.numberLong", { max: ADDRESS_LIMITS.number });
+  else if (!number && !/^\d{1,5}$/.test(km)) e.kmNumber = vmsg(domainMsg, "shipping.kmNumber");
+  if (!party.postalCode.trim()) e.postalCode = vmsg(domainMsg, "shipping.postalCode");
+  else if (country === "IT" && !/^\d{5}$/.test(party.postalCode.trim())) e.postalCode = vmsg(domainMsg, "shipping.postalCodeIt");
+  else if (party.postalCode.trim().length > ADDRESS_LIMITS.postalCode) e.postalCode = vmsg(domainMsg, "shipping.postalCodeLong");
+  if (!party.city.trim()) e.city = vmsg(domainMsg, "shipping.city");
+  else if (party.city.trim().length > ADDRESS_LIMITS.city) e.city = vmsg(domainMsg, "shipping.cityLong", { max: ADDRESS_LIMITS.city });
+  if (!/^[A-Z]{2}$/.test(country)) e.country = vmsg(domainMsg, "shipping.country");
+  else if (country === "IT" && !provinceCode(party.province)) e.province = vmsg(domainMsg, "shipping.province");
+  if (!party.name.trim()) e.name = vmsg(domainMsg, "shipping.name");
+  else if (party.name.trim().length > ADDRESS_LIMITS.name) e.name = vmsg(domainMsg, "shipping.nameLong", { max: ADDRESS_LIMITS.name });
   const phone = shippingPhone(party.phone ?? "");
-  if (phone.replace("+", "").length < 6) e.phone = "Il corriere ha bisogno di un numero di telefono.";
-  else if (phone.length > ADDRESS_LIMITS.phone) e.phone = `Telefono troppo lungo (massimo ${ADDRESS_LIMITS.phone} cifre).`;
+  if (phone.replace("+", "").length < 6) e.phone = vmsg(domainMsg, "shipping.phone");
+  else if (phone.length > ADDRESS_LIMITS.phone) e.phone = vmsg(domainMsg, "shipping.phoneLong", { max: ADDRESS_LIMITS.phone });
   return e;
 }
 
@@ -218,7 +221,7 @@ export function addressLines(p: AddressParts): [string, string] {
   return [streetLine(p), second];
 }
 
-const POSTAL_CODE_IT = "Il CAP ha 5 cifre.";
+const POSTAL_CODE_IT = vmsg(domainMsg, "address.postalCodeIt");
 
 /** An Italian postal code, when typed, has 5 digits. */
 function postalCodeError(p: { country: string; postalCode: string }): string | null {

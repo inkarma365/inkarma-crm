@@ -1,6 +1,8 @@
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db/client";
 import { parseEuro } from "@/domain/money";
+import { getLocale, getT } from "@/i18n/server";
+import customersDocuments from "@/i18n/messages/customers-documents";
 import { getSessionUser } from "@/lib/session";
 import { readLimitedFormData } from "@/server/body-limit";
 import { DOCUMENT_MAX_BYTES, saveCustomerDocument } from "@/server/customer-documents";
@@ -29,24 +31,25 @@ function sameOrigin(req: Request): boolean {
  * quoteStatus, notes). Session required. Answers `{ ok: true, id }` or `{ ok: false, error }`.
  */
 export async function POST(req: Request) {
+  const t = await getT(customersDocuments);
   const user = await getSessionUser();
-  if (!user) return json(401, { ok: false, error: "Non autenticato" });
-  if (!sameOrigin(req)) return json(403, { ok: false, error: "Richiesta non valida" });
+  if (!user) return json(401, { ok: false, error: t("api.unauthorized") });
+  if (!sameOrigin(req)) return json(403, { ok: false, error: t("errors.invalidRequest") });
   const form = await readLimitedFormData(req, BODY_LIMIT);
   if (!form.ok) {
     return form.status === 413
-      ? json(413, { ok: false, error: "File troppo grande: massimo 15 MB" })
-      : json(400, { ok: false, error: "Caricamento non riuscito: il file non è arrivato per intero. Riprova." });
+      ? json(413, { ok: false, error: t("tooLarge") })
+      : json(400, { ok: false, error: t("api.uploadIncomplete") });
   }
   const f = form.data;
   const file = f.get("file");
   const customerId = text(f.get("customerId"));
-  if (!(file instanceof File) || !customerId || customerId.length > 100) return json(400, { ok: false, error: "Richiesta non valida" });
+  if (!(file instanceof File) || !customerId || customerId.length > 100) return json(400, { ok: false, error: t("errors.invalidRequest") });
   const amountRaw = text(f.get("amount"))?.trim();
   let amountCents: number | null = null;
   if (amountRaw) {
     amountCents = parseEuro(amountRaw);
-    if (amountCents === null) return json(400, { ok: false, error: "Importo non valido" });
+    if (amountCents === null) return json(400, { ok: false, error: t("errors.invalidAmount") });
   }
   try {
     const doc = saveCustomerDocument(
@@ -66,6 +69,6 @@ export async function POST(req: Request) {
     revalidatePath(`/clienti/${customerId}`);
     return json(200, { ok: true, id: doc.id });
   } catch (e) {
-    return json(400, { ok: false, error: userMessage(e, "saveCustomerDocument") });
+    return json(400, { ok: false, error: userMessage(e, "saveCustomerDocument", await getLocale()) });
   }
 }

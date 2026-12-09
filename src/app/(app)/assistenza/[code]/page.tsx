@@ -7,6 +7,8 @@ import { Conversation, type ConvEvent, type ConvMessage } from "@/components/tic
 import { SidePanel, type SideData } from "@/components/tickets/staff/side-panel";
 import { TicketHeader } from "@/components/tickets/staff/ticket-header";
 import { slaText } from "@/components/tickets/staff/format";
+import { getLocale, getT } from "@/i18n/server";
+import ticketsPage from "@/i18n/messages/tickets-page";
 import { getDb } from "@/db/client";
 import type { TicketPriority } from "@/domain/tickets/types";
 import { ticketPortalUrl } from "@/domain/tickets/code";
@@ -24,12 +26,15 @@ import { toReplyDraft } from "@/server/tickets/staff-reply";
 
 export async function generateMetadata({ params }: { params: Promise<{ code: string }> }): Promise<Metadata> {
   const { code } = await params;
-  return { title: `${code.toUpperCase()} · Assistenza · inKarma CRM` };
+  const tr = await getT(ticketsPage);
+  return { title: tr("meta.ticket", { code: code.toUpperCase() }) };
 }
 
 const LOCKED = ["programmata", "in_invio", "errore"];
 
 export default async function TicketPage({ params }: { params: Promise<{ code: string }> }) {
+  const tr = await getT(ticketsPage);
+  const locale = await getLocale();
   const me = await requireUser();
   const db = getDb();
   if (!canUseTickets(db, me)) forbidden();
@@ -93,7 +98,10 @@ export default async function TicketPage({ params }: { params: Promise<{ code: s
     domain: t.domain,
     sla: { state: d.sla.state, kind: d.sla.kind, remainingMs: d.sla.remainingMs },
     slaDue: d.sla.dueAt?.getTime() ?? null,
-    ai: t.aiSummary || triage ? { summary: t.aiSummary, sentiment: t.sentiment, missingInfo: triage?.missingInfo ?? [], reason: triage?.reason ?? null, status: t.aiStatus, blocking: t.blocking } : null,
+    ai: t.aiSummary || triage ? { summary: t.aiSummary, sentiment: t.sentiment, missingInfo: triage?.missingInfo ?? [],
+      // shown in the viewer's language; `missingInfo` stays Italian because it goes into the customer reply
+      missingInfoShown: locale === "hr" && triage?.i18n?.hr.missingInfo.length === triage?.missingInfo.length ? triage?.i18n?.hr.missingInfo : undefined,
+      reason: triage?.reason ?? null, status: t.aiStatus, blocking: t.blocking } : null,
     others: d.others.map((o) => ({ code: o.code, subject: o.subject, status: o.status })),
     similar: similar.map((s) => ({ code: `T-${s.number}`, subject: s.subject, status: s.status })),
     csat: t.csatRating ? { rating: t.csatRating, comment: t.csatComment } : null,
@@ -123,13 +131,13 @@ export default async function TicketPage({ params }: { params: Promise<{ code: s
         }}
       />
       <div className="mb-4 space-y-2 empty:hidden">
-        {merged && d.mergedInto && <Alert>Questa richiesta è stata unita a <Link className="underline" href={`/assistenza/${d.mergedInto.code}`}>{d.mergedInto.code}</Link>: lavora su quella.</Alert>}
-        {t.status === "spam" && <Alert>Segnata come spam. Dal menu puoi dire che non lo è.</Alert>}
-        {d.duplicateOf && <Alert>Possibile doppione di <Link className="underline" href={`/assistenza/${d.duplicateOf.code}`}>{d.duplicateOf.code} · {d.duplicateOf.subject}</Link>. Se è lo stesso problema, uniscile dal menu.</Alert>}
-        {d.previous && <Alert>Il cliente ha riaperto un tema già chiuso: <Link className="underline" href={`/assistenza/${d.previous.code}`}>{d.previous.code}</Link>.</Alert>}
-        {d.sla.state === "scaduto" && <Alert tone="danger">{slaText(d.sla)}</Alert>}
-        {t.aiStatus === "errore" && <Alert>L&apos;assistente non è riuscito ad analizzare la richiesta. Puoi riprovare dal pannello a destra.</Alert>}
-        {!config.ready && <Alert>L&apos;assistenza non è attiva o manca la casella di posta: le risposte non partono finché non la configuri.</Alert>}
+        {merged && d.mergedInto && <Alert><LinkedAlert text={tr("alert.merged", { ref: "{ref}" })} href={`/assistenza/${d.mergedInto.code}`} label={d.mergedInto.code} /></Alert>}
+        {t.status === "spam" && <Alert>{tr("alert.spam")}</Alert>}
+        {d.duplicateOf && <Alert><LinkedAlert text={tr("alert.duplicate", { ref: "{ref}" })} href={`/assistenza/${d.duplicateOf.code}`} label={`${d.duplicateOf.code} · ${d.duplicateOf.subject}`} /></Alert>}
+        {d.previous && <Alert><LinkedAlert text={tr("alert.previous", { ref: "{ref}" })} href={`/assistenza/${d.previous.code}`} label={d.previous.code} /></Alert>}
+        {d.sla.state === "scaduto" && <Alert tone="danger">{slaText(d.sla, locale)}</Alert>}
+        {t.aiStatus === "errore" && <Alert>{tr("alert.aiError")}</Alert>}
+        {!config.ready && <Alert>{tr("notice.notReady")}</Alert>}
       </div>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
@@ -157,4 +165,9 @@ function Alert({ children, tone }: { children: React.ReactNode; tone?: "danger" 
       {children}
     </p>
   );
+}
+
+function LinkedAlert({ text, href, label }: { text: string; href: string; label: string }) {
+  const [before, after] = text.split("{ref}");
+  return <>{before}<Link className="underline" href={href}>{label}</Link>{after}</>;
 }

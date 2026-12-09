@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
 import { DRAFT_KINDS, type DraftKind } from "@/domain/mail/types";
+import mailDesk from "@/i18n/messages/mail-desk";
+import { getT } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
 import { ComposeScreen } from "./compose-screen";
 
-export const metadata: Metadata = { title: "Scrivi · Posta · inKarma CRM" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getT(mailDesk))("meta.write") };
+}
 
 type Params = Promise<Record<string, string | string[] | undefined>>;
 

@@ -7,19 +7,28 @@ import { FilterChips, FilterMenu, type FilterOption } from "@/components/job/lis
 import { PageHeader } from "@/components/shell/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { getLocale, getT } from "@/i18n/server";
+import labels from "@/i18n/messages/labels";
+import ticketsPage from "@/i18n/messages/tickets-page";
 import { getDb } from "@/db/client";
-import { TICKET_CATEGORIES, TICKET_CATEGORY_LABELS, TICKET_PRIORITIES, TICKET_PRIORITY_LABELS, type TicketCategory, type TicketPriority } from "@/domain/tickets/types";
+import { TICKET_CATEGORIES, TICKET_PRIORITIES, type TicketCategory, type TicketPriority } from "@/domain/tickets/types";
 import { requireUser } from "@/lib/session";
 import { canUseTickets, ticketConfig } from "@/server/tickets/core";
-import { listTickets, parseTicketView, ticketAssignees, TICKET_VIEWS, TICKET_VIEW_LABELS, type TicketFilter } from "@/server/tickets/staff";
+import { listTickets, parseTicketView, ticketAssignees, TICKET_VIEWS, type TicketFilter } from "@/server/tickets/staff";
 
-export const metadata: Metadata = { title: "Assistenza · inKarma CRM" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT(ticketsPage);
+  return { title: t("meta.list") };
+}
 
 type Params = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
 /** Support desk. Filters live in the URL: `?vista=…&categoria=…&priorita=0..3&assegnatario=<id|nessuno|me>&sla=ritardo|rischio&q=…&pagina=n`. */
 export default async function AssistenzaPage({ searchParams }: { searchParams: Promise<Params> }) {
+  const t = await getT(ticketsPage);
+  const tl = await getT(labels);
+  const locale = await getLocale();
   const me = await requireUser();
   const db = getDb();
   if (!canUseTickets(db, me)) forbidden();
@@ -56,30 +65,31 @@ export default async function AssistenzaPage({ searchParams }: { searchParams: P
     return `/assistenza${s ? `?${s}` : ""}`;
   };
 
+  const views = { da_gestire: "today", miei: "mine", non_assegnati: "unassigned", in_attesa: "waiting", risolti: "resolved", tutti: "all", spam: "spam", da_confermare: "toConfirm" } as const;
   const tabs: FilterOption[] = TICKET_VIEWS.filter((v) => v !== "da_confermare" || me.role === "admin").map((v) => ({
     href: href({ vista: v === "da_gestire" ? undefined : v, pagina: undefined }),
-    label: TICKET_VIEW_LABELS[v],
+    label: t(`view.${views[v]}`),
     count: list.counts[v],
     active: v === view,
   }));
   const categoryOptions: FilterOption[] = [
-    { href: href({ categoria: undefined }), label: "Tutte", active: !category },
-    ...TICKET_CATEGORIES.map((c) => ({ href: href({ categoria: c }), label: TICKET_CATEGORY_LABELS[c], active: category === c })),
+    { href: href({ categoria: undefined }), label: t("filter.all"), active: !category },
+    ...TICKET_CATEGORIES.map((c) => ({ href: href({ categoria: c }), label: tl(`tickets.category.${c}`), active: category === c })),
   ];
   const priorityOptions: FilterOption[] = [
-    { href: href({ priorita: undefined }), label: "Tutte", active: priority === undefined },
-    ...[...TICKET_PRIORITIES].reverse().map((p) => ({ href: href({ priorita: String(p) }), label: TICKET_PRIORITY_LABELS[p], active: priority === p })),
+    { href: href({ priorita: undefined }), label: t("filter.all"), active: priority === undefined },
+    ...[...TICKET_PRIORITIES].reverse().map((p) => ({ href: href({ priorita: String(p) }), label: labels[locale].tickets.priority[p], active: priority === p })),
   ];
   const assigneeOptions: FilterOption[] = [
-    { href: href({ assegnatario: undefined }), label: "Tutti", active: !assignee },
-    { href: href({ assegnatario: me.id }), label: "Io", active: assignee === me.id },
-    { href: href({ assegnatario: "nessuno" }), label: "Non assegnate", active: assignee === "nessuno" },
+    { href: href({ assegnatario: undefined }), label: t("filter.allAssignees"), active: !assignee },
+    { href: href({ assegnatario: me.id }), label: t("filter.me"), active: assignee === me.id },
+    { href: href({ assegnatario: "nessuno" }), label: t("filter.unassigned"), active: assignee === "nessuno" },
     ...assignees.filter((a) => a.id !== me.id).map((a) => ({ href: href({ assegnatario: a.id }), label: a.name, active: assignee === a.id })),
   ];
   const slaOptions: FilterOption[] = [
-    { href: href({ sla: undefined }), label: "Tutte", active: !sla },
-    { href: href({ sla: "ritardo" }), label: "In ritardo", active: sla === "ritardo" },
-    { href: href({ sla: "rischio" }), label: "A rischio", active: sla === "rischio" },
+    { href: href({ sla: undefined }), label: t("filter.all"), active: !sla },
+    { href: href({ sla: "ritardo" }), label: t("filter.late"), active: sla === "ritardo" },
+    { href: href({ sla: "rischio" }), label: t("filter.atRisk"), active: sla === "rischio" },
   ];
   const filtered = !!(category || priority !== undefined || assignee || sla || q);
   const pages = Math.max(1, Math.ceil(list.total / list.pageSize));
@@ -105,11 +115,11 @@ export default async function AssistenzaPage({ searchParams }: { searchParams: P
     <>
       <AutoRefresh />
       <PageHeader
-        title="Assistenza"
+        title={t("title")}
         actions={
           me.role === "admin" ? (
             <Button asChild variant="outline" size="sm">
-              <Link href="/impostazioni/assistenza">Impostazioni</Link>
+              <Link href="/impostazioni/assistenza">{t("settings")}</Link>
             </Button>
           ) : undefined
         }
@@ -117,35 +127,35 @@ export default async function AssistenzaPage({ searchParams }: { searchParams: P
       {!config.ready && (
         <p role="status" className="mb-4 rounded-xl border border-mail-important/40 bg-mail-important/10 px-4 py-3 text-sm">
           {config.settings.enabled
-            ? "L'assistenza è attiva ma manca la casella di posta: nessuna nuova richiesta arriva finché non la scegli nelle impostazioni."
-            : "L'assistenza non è attiva: i clienti non possono aprire richieste. Si attiva dalle impostazioni."}
+            ? t("notice.enabledNoMailbox")
+            : t("notice.disabled")}
         </p>
       )}
       <div className="mb-4 space-y-3">
-        <FilterChips label="Vista" options={tabs} />
+        <FilterChips label={t("filter.view")} options={tabs} />
         <div className="flex flex-wrap items-center gap-2">
-          <FilterMenu label="Categoria" options={categoryOptions} />
-          <FilterMenu label="Priorità" options={priorityOptions} />
-          <FilterMenu label="Assegnatario" options={assigneeOptions} />
-          <FilterMenu label="Scadenza" options={slaOptions} />
+          <FilterMenu label={t("filter.category")} options={categoryOptions} />
+          <FilterMenu label={t("filter.priority")} options={priorityOptions} />
+          <FilterMenu label={t("filter.assignee")} options={assigneeOptions} />
+          <FilterMenu label={t("filter.sla")} options={slaOptions} />
           <form action="/assistenza" method="get" role="search" className="flex items-center gap-1.5">
             {Object.entries({ ...current, q: undefined }).map(([k, v]) => (v ? <input key={k} type="hidden" name={k} value={v} /> : null))}
-            <Input type="search" name="q" defaultValue={q ?? ""} placeholder="Cerca codice, oggetto, testo" aria-label="Cerca richieste" className="h-11 w-60 md:h-8" />
-            <Button type="submit" variant="outline" className="h-11 md:h-8">Cerca</Button>
+            <Input type="search" name="q" defaultValue={q ?? ""} placeholder={t("filter.search")} aria-label={t("filter.searchAria")} className="h-11 w-60 md:h-8" />
+            <Button type="submit" variant="outline" className="h-11 md:h-8">{t("filter.searchButton")}</Button>
           </form>
           {filtered && (
             <Link href={href({ categoria: undefined, priorita: undefined, assegnatario: undefined, sla: undefined, q: undefined, pagina: undefined })} className="inline-flex h-11 items-center px-2 text-sm text-muted-foreground underline-offset-4 hover:underline md:h-8">
-              Azzera filtri
+              {t("filter.reset")}
             </Link>
           )}
         </div>
       </div>
-      <TicketList items={items} assignees={assignees} now={now.getTime()} empty={filtered ? "Nessuna richiesta con questi filtri." : "Nessuna richiesta in questa vista."} />
+      <TicketList items={items} assignees={assignees} now={now.getTime()} empty={filtered ? t("empty.filtered") : t("empty.view")} />
       {pages > 1 && (
-        <nav aria-label="Pagine" className="mt-4 flex items-center justify-between text-sm">
-          {page > 1 ? <Link href={href({ pagina: String(page - 1) })} className="underline-offset-4 hover:underline">Precedenti</Link> : <span />}
-          <span className="text-muted-foreground">Pagina {page} di {pages} · {list.total} richieste</span>
-          {page < pages ? <Link href={href({ pagina: String(page + 1) })} className="underline-offset-4 hover:underline">Successive</Link> : <span />}
+        <nav aria-label={t("pager.aria")} className="mt-4 flex items-center justify-between text-sm">
+          {page > 1 ? <Link href={href({ pagina: String(page - 1) })} className="underline-offset-4 hover:underline">{t("pager.previous")}</Link> : <span />}
+          <span className="text-muted-foreground">{t.plural("pager.summary", list.total, { page, pages, total: list.total })}</span>
+          {page < pages ? <Link href={href({ pagina: String(page + 1) })} className="underline-offset-4 hover:underline">{t("pager.next")}</Link> : <span />}
         </nav>
       )}
     </>

@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 import { toast } from "sonner";
+import { useT } from "@/i18n/client";
+import shellPwa from "@/i18n/messages/shell-pwa";
 import { justReloadedForUpdate, safeStorage, UPDATE_RELOAD_KEY } from "@/lib/pwa";
 import { isStaleDeploymentError, shouldCheckForUpdate, UPDATE_CHECK_INTERVAL_MS } from "@/lib/stale-deploy";
 
@@ -18,14 +20,17 @@ export function reloadForUpdate() {
   window.location.reload();
 }
 
-/** The single "App aggiornata · Ricarica" toast (deduplicated by id, stays until used). */
-export function showUpdateToast(description = "Ricarica per usare la nuova versione di inKarma.", title = "App aggiornata") {
+/**
+ * The single "App aggiornata · Ricarica" toast (deduplicated by id, stays until used). The texts
+ * come already translated from the caller (see UpdateToast).
+ */
+export function showUpdateToast(description: string, title: string, reloadLabel: string) {
   if (reloading) return;
   toast(title, {
     id: "sw-update",
     description,
     duration: Infinity,
-    action: { label: "Ricarica", onClick: reloadForUpdate },
+    action: { label: reloadLabel, onClick: reloadForUpdate },
   });
 }
 
@@ -42,12 +47,14 @@ export function showUpdateToast(description = "Ricarica per usare la nuova versi
  *   (src/app/error.tsx), which offer the same reload.
  */
 export function UpdateToast({ app }: { app: boolean }) {
+  const t = useT(shellPwa);
   useEffect(() => {
-    const title = app ? "App aggiornata" : "Pagina aggiornata";
+    const title = app ? t("update.appUpdated") : t("update.pageUpdated");
+    const reload = t("update.reload");
     const onRejection = (e: PromiseRejectionEvent) => {
       if (!isStaleDeploymentError(e.reason)) return;
       e.preventDefault();
-      showUpdateToast("È disponibile una nuova versione: ricarica per continuare.", title);
+      showUpdateToast(t("update.newVersion"), title, reload);
     };
     window.addEventListener("unhandledrejection", onRejection);
     if (!app || !("serviceWorker" in navigator)) {
@@ -62,7 +69,7 @@ export function UpdateToast({ app }: { app: boolean }) {
         return;
       }
       if (justReloadedForUpdate(safeStorage.get(UPDATE_RELOAD_KEY, "session"), Date.now())) return;
-      showUpdateToast();
+      showUpdateToast(t("update.reloadToUse"), title, reload);
     };
 
     let lastCheck = Date.now();
@@ -85,7 +92,7 @@ export function UpdateToast({ app }: { app: boolean }) {
       document.removeEventListener("visibilitychange", onVisibility);
       window.clearInterval(timer);
     };
-  }, [app]);
+  }, [app, t]);
 
   return null;
 }

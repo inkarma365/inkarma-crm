@@ -21,6 +21,9 @@ import { signOut } from "@/lib/auth-client";
 import { initials } from "@/lib/format";
 import { guardedNavigate } from "@/lib/nav-guard";
 import { cleanupDeviceOnSignOut } from "@/lib/pwa";
+import { useT } from "@/i18n/client";
+import labels from "@/i18n/messages/labels";
+import shellNav from "@/i18n/messages/shell-nav";
 import { SECONDARY_NAV, type ShellLink, type ShellUser } from "./nav-items";
 
 /** `decorative`: the name is printed next to it, so screen readers skip the initials. */
@@ -31,8 +34,6 @@ export function UserAvatar({ name, className, decorative = false }: { name: stri
     </Avatar>
   );
 }
-
-export const ROLE_LABEL: Record<ShellUser["role"], string> = { admin: "Amministratore", user: "Operatore" };
 
 /**
  * User dropdown (Profilo, Novità, tema, Esci). `trigger` is the (asChild) element that opens it.
@@ -56,6 +57,8 @@ export function UserMenu({
 }) {
   const router = useRouter();
   const { theme = "system", setTheme } = useTheme();
+  const t = useT(shellNav);
+  const tl = useT(labels);
 
   async function onSignOut() {
     try {
@@ -75,7 +78,7 @@ export function UserMenu({
       <DropdownMenuContent side={side} align={align} className="min-w-56">
         <DropdownMenuLabel className="font-normal">
           <div className="truncate text-sm font-medium text-foreground">{user.name}</div>
-          <div className="truncate text-xs text-muted-foreground">{ROLE_LABEL[user.role]}</div>
+          <div className="truncate text-xs text-muted-foreground">{tl(`role.${user.role}`)}</div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         {withNav && (
@@ -84,7 +87,7 @@ export function UserMenu({
               <DropdownMenuItem key={item.href} asChild className="min-h-11">
                 <Link href={item.href}>
                   <item.icon />
-                  {item.label}
+                  {t(item.labelKey)}
                 </Link>
               </DropdownMenuItem>
             ))}
@@ -93,7 +96,7 @@ export function UserMenu({
                 <a href={l.url} target="_blank" rel="noopener noreferrer">
                   <ExternalLink />
                   {l.label}
-                  <span className="sr-only"> (si apre in una nuova scheda)</span>
+                  <span className="sr-only">{t("aria.newTab")}</span>
                 </a>
               </DropdownMenuItem>
             ))}
@@ -103,32 +106,32 @@ export function UserMenu({
         <DropdownMenuItem asChild className="min-h-11 md:min-h-8">
           <Link href="/profilo">
             <UserRound />
-            Profilo
+            {t("user.profile")}
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild className="min-h-11 md:min-h-8">
           <Link href="/novita">
             <Sparkles />
-            Novità
+            {t("user.news")}
           </Link>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuLabel className="text-xs text-muted-foreground">Tema</DropdownMenuLabel>
+        <DropdownMenuLabel className="text-xs text-muted-foreground">{t("user.theme")}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
           <DropdownMenuRadioItem value="light" className="min-h-11 md:min-h-8">
-            <Sun /> Chiaro
+            <Sun /> {t("user.light")}
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="dark" className="min-h-11 md:min-h-8">
-            <Moon /> Scuro
+            <Moon /> {t("user.dark")}
           </DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="system" className="min-h-11 md:min-h-8">
-            <Monitor /> Sistema
+            <Monitor /> {t("user.system")}
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => guardedNavigate(() => void onSignOut())} className="min-h-11 md:min-h-8">
           <LogOut />
-          Esci
+          {t("user.signOut")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

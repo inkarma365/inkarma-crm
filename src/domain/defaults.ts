@@ -1,5 +1,6 @@
 import { CONDITIONS_DEFAULT } from "./default-conditions";
 import { DEFAULT_QUOTE_TEMPLATE, DEFAULT_TEMPLATES, SIGN } from "./default-templates";
+import type { PaymentMethod } from "./payment";
 import type { Status } from "./status";
 import { DEFAULT_TICKET_SETTINGS, type TicketSettings } from "./tickets/types";
 
@@ -34,6 +35,8 @@ export type Settings = {
   staleDays: number;
   /** Renewal reminder emails to customers (server/renewal-reminders.ts). */
   renewals: RenewalSettings;
+  /** «{{pagamento}}» of the renewal emails: how to pay, per payment method. */
+  payments: { instructions: Partial<Record<PaymentMethod, string>> };
   /** Uptime monitor alerts to the team (server/uptime.ts). */
   monitoring: MonitoringSettings;
   /** Server health page and alerts (server/health.ts). */
@@ -48,6 +51,13 @@ export type Settings = {
   quote: QuoteSettings;
   /** Support tickets (docs/assistenza/DESIGN.md). */
   tickets: TicketSettings;
+  /** External API for AI agents (docs/api/DESIGN.md). Off by default. */
+  api: ApiSettings;
+};
+
+export type ApiSettings = {
+  /** Kill switch: off = 503 on /api/v1 and /api/mcp. */
+  enabled: boolean;
 };
 
 export type QuoteSettings = {
@@ -112,9 +122,21 @@ export type RenewalSettings = {
   sendHour: number;
   /** Also send a copy (Bcc) to the company email (`company.email`). */
   bccCompany: boolean;
-  /** Placeholders: {{cliente}} {{azienda}} {{scadenza}} {{giorni}} {{elenco}} {{totale}}. */
+  /** Placeholders: {{cliente}} {{azienda}} {{scadenza}} {{giorni}} {{elenco}} {{totale}} {{pagamento}}. */
   subject: string;
   body: string;
+  /** Reminders («solleciti») for services past their due date and not renewed. */
+  overdueEnabled: boolean;
+  /**
+   * Rome day the solleciti were last switched on (set by saveRenewalsForm): only services due from
+   * that day get one, so switching them on never emails about old expiries. null = none.
+   */
+  overdueFrom: string | null;
+  /** Days AFTER the due date at which a sollecito is sent. */
+  overdueDays: number[];
+  /** Same placeholders; here {{giorni}} counts the days since the due date. */
+  overdueSubject: string;
+  overdueBody: string;
 };
 
 export type MonitoringSettings = {
@@ -181,9 +203,17 @@ export const DEFAULT_SETTINGS: Settings = {
     bccCompany: true,
     subject: "Rinnovo servizi in scadenza il {{scadenza}} — {{azienda}}",
     body:
-      "Gentile {{cliente}},\n\nLe ricordiamo che il {{scadenza}} (tra {{giorni}} giorni) scadono i seguenti servizi:\n\n{{elenco}}\n\nTotale: {{totale}} + IVA\n\nPer evitare interruzioni La preghiamo di provvedere al rinnovo entro la scadenza. Per qualsiasi dubbio, o per modificare i servizi, risponda pure a questa email o ci chiami: siamo a disposizione.\n\nSe ha già provveduto, può ignorare questo messaggio." +
+      "Gentile {{cliente}},\n\nLe ricordiamo che il {{scadenza}} (tra {{giorni}} giorni) scadono i seguenti servizi:\n\n{{elenco}}\n\nTotale: {{totale}} + IVA\n\n{{pagamento}}\n\nPer evitare interruzioni La preghiamo di provvedere al rinnovo entro la scadenza. Per qualsiasi dubbio, o per modificare i servizi, risponda pure a questa email o ci chiami: siamo a disposizione.\n\nSe ha già provveduto, può ignorare questo messaggio." +
+      SIGN,
+    overdueEnabled: false,
+    overdueFrom: null,
+    overdueDays: [3, 15],
+    overdueSubject: "Promemoria: servizi scaduti il {{scadenza}} — {{azienda}}",
+    overdueBody:
+      "Gentile {{cliente}},\n\nci risulta che il {{scadenza}} siano scaduti i seguenti servizi, per i quali non abbiamo ancora registrato il rinnovo:\n\n{{elenco}}\n\nTotale: {{totale}} + IVA\n\n{{pagamento}}\n\nPer evitare interruzioni La preghiamo di provvedere appena possibile. Se ha già pagato, o se preferisce non rinnovare, risponda a questa email: sistemiamo subito." +
       SIGN,
   },
+  payments: { instructions: {} },
   monitoring: {
     alertUserIds: [],
     downAfterFailures: 2,
@@ -213,4 +243,5 @@ export const DEFAULT_SETTINGS: Settings = {
   links: [],
   quote: { amountNote: "", vatRate: 22, validityDays: 30, attachPdfByDefault: true },
   tickets: DEFAULT_TICKET_SETTINGS,
+  api: { enabled: false },
 };

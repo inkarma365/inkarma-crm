@@ -1,9 +1,12 @@
 /** Name typed by a customer (quote answer, later signatures): shared by browser and server. */
 
+import { vmsg } from "../i18n/zod.ts";
+import domainMsg from "../i18n/messages/server-domain.ts";
+
 export const NAME_MIN_LETTERS = 2;
 export const NAME_MAX = 120;
-export const NAME_ERROR = "Inserisci nome e cognome (almeno 2 lettere)";
-export const NAME_TOO_LONG = `Nome e cognome: al massimo ${NAME_MAX} caratteri`;
+export const NAME_ERROR = vmsg(domainMsg, "person.error");
+export const NAME_TOO_LONG = vmsg(domainMsg, "person.tooLong", { max: NAME_MAX });
 
 /** Line breaks and tabs: separators between words, turned into spaces before anything is stripped. */
 const BREAKS = /[\t\n\v\f\r\u0085]/g;

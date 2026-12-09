@@ -20,13 +20,10 @@ import { useId, useOptimistic, useState, useTransition, type ReactNode } from "r
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { useT } from "@/i18n/client";
+import messages from "@/i18n/messages/mailset-rules";
 import { cn } from "@/lib/utils";
 import { moved, type ActionState } from "./logic";
-
-const INSTRUCTIONS = {
-  draggable:
-    "Per riordinare premi Spazio o Invio, sposta con le frecce su e giù, premi di nuovo Spazio o Invio per confermare, Esc per annullare.",
-};
 
 function Row({
   id,
@@ -45,11 +42,12 @@ function Row({
   move: (delta: number) => void;
   children: ReactNode;
 }) {
+  const t = useT(messages);
   const hydrated = useHydrated();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id,
     disabled: !sortable,
-    attributes: { roleDescription: "voce riordinabile" },
+    attributes: { roleDescription: t("sort.roleDescription") },
   });
   const arrow = "size-9 md:size-7";
   return (
@@ -65,7 +63,7 @@ function Row({
           {...attributes}
           {...listeners}
           disabled={!hydrated}
-          aria-label={`Trascina per riordinare ${name}`}
+          aria-label={t("sort.drag", { name })}
           className="flex min-h-11 w-7 shrink-0 cursor-grab touch-none items-center justify-center self-stretch rounded-md text-muted-foreground/60 select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset active:cursor-grabbing"
         >
           <GripVertical className="size-4" aria-hidden />
@@ -79,7 +77,7 @@ function Row({
             variant="ghost"
             size="icon"
             className={arrow}
-            aria-label={`Sposta su ${name}`}
+            aria-label={t("sort.up", { name })}
             disabled={!hydrated}
             aria-disabled={first || undefined}
             onClick={() => !first && move(-1)}
@@ -91,7 +89,7 @@ function Row({
             variant="ghost"
             size="icon"
             className={arrow}
-            aria-label={`Sposta giù ${name}`}
+            aria-label={t("sort.down", { name })}
             disabled={!hydrated}
             aria-disabled={last || undefined}
             onClick={() => !last && move(1)}
@@ -121,6 +119,7 @@ export function SortableRows<T extends { id: string }>({
   onReorder: (ids: string[]) => Promise<ActionState>;
   children: (item: T) => ReactNode;
 }) {
+  const t = useT(messages);
   const router = useRouter();
   const dndId = useId();
   const [, start] = useTransition();
@@ -131,13 +130,13 @@ export function SortableRows<T extends { id: string }>({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const index = (id: UniqueIdentifier) => shown.findIndex((x) => x.id === id);
-  const name = (id: UniqueIdentifier) => (index(id) === -1 ? "la voce" : nameOf(shown[index(id)]));
-  const at = (id: UniqueIdentifier) => `posizione ${index(id) + 1} di ${shown.length}`;
+  const name = (id: UniqueIdentifier) => (index(id) === -1 ? t("sort.unknownItem") : nameOf(shown[index(id)]));
+  const at = (id: UniqueIdentifier) => ({ position: index(id) + 1, total: shown.length });
   const announcements: Announcements = {
-    onDragStart: ({ active }) => `Hai preso ${name(active.id)}, ${at(active.id)}.`,
-    onDragOver: ({ active, over }) => (over ? `${name(active.id)}: ${at(over.id)}.` : undefined),
-    onDragEnd: ({ active, over }) => `${name(active.id)} lasciata in ${at(over?.id ?? active.id)}.`,
-    onDragCancel: ({ active }) => `Spostamento annullato: ${name(active.id)} resta in ${at(active.id)}.`,
+    onDragStart: ({ active }) => t("sort.picked", { name: name(active.id), ...at(active.id) }),
+    onDragOver: ({ active, over }) => (over ? t("sort.over", { name: name(active.id), ...at(over.id) }) : undefined),
+    onDragEnd: ({ active, over }) => t("sort.dropped", { name: name(active.id), ...at(over?.id ?? active.id) }),
+    onDragCancel: ({ active }) => t("sort.cancelled", { name: name(active.id), ...at(active.id) }),
   };
 
   function move(from: number, to: number) {
@@ -145,7 +144,7 @@ export function SortableRows<T extends { id: string }>({
     if (next === shown) return;
     start(async () => {
       setShown(next);
-      const r = await onReorder(next.map((x) => x.id)).catch(() => ({ ok: false as const, error: "Ordine non salvato. Riprova." }));
+      const r = await onReorder(next.map((x) => x.id)).catch(() => ({ ok: false as const, error: t("sort.notSaved") }));
       if (!r.ok) toast.error(r.error);
       router.refresh();
     });
@@ -166,7 +165,7 @@ export function SortableRows<T extends { id: string }>({
         collisionDetection={closestCenter}
         modifiers={[restrictToVerticalAxis, restrictToParentElement]}
         onDragEnd={onDragEnd}
-        accessibility={{ announcements, screenReaderInstructions: INSTRUCTIONS }}
+        accessibility={{ announcements, screenReaderInstructions: { draggable: t("sort.instructions") } }}
       >
         <SortableContext items={shown.map((x) => x.id)} strategy={verticalListSortingStrategy}>
           <ul aria-label={label} className="overflow-hidden rounded-xl border bg-card">
@@ -179,7 +178,7 @@ export function SortableRows<T extends { id: string }>({
                 first={i === 0}
                 last={i === shown.length - 1}
                 move={(delta) => {
-                  setAnnouncement(`${nameOf(item)}: posizione ${i + delta + 1} di ${shown.length}.`);
+                  setAnnouncement(t("sort.over", { name: nameOf(item), position: i + delta + 1, total: shown.length }));
                   move(i, i + delta);
                 }}
               >

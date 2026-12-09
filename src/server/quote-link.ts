@@ -4,7 +4,10 @@ import { customer, job, jobAssignee, quoteLink, quoteView } from "@/db/schema";
 import { describeDevice, isLikelyBot } from "@/domain/bots";
 import { projectHref } from "@/domain/paths";
 import { quoteValidUntil } from "@/domain/quote-follow-up";
-import { formatQuoteAmount } from "@/domain/quote-totals";
+import { quoteTotals } from "@/domain/quote-totals";
+import { makeFormat } from "@/i18n/format";
+import notifyText from "@/i18n/messages/notify-text";
+import { tFor } from "@/i18n/translate";
 import { isQuoteToken, newQuoteToken } from "@/domain/quote-token";
 import type { Settings } from "@/domain/defaults";
 import { getBrandLogo } from "@/server/brand-logo";
@@ -256,8 +259,21 @@ export function recordQuoteOpen(
     const userIds = db.select({ userId: jobAssignee.userId }).from(jobAssignee).where(eq(jobAssignee.jobId, link.jobId)).all().map((a) => a.userId);
     fireNotify(deps, {
       userIds,
-      title: `Preventivo aperto · ${j?.code ?? ""}`,
-      body: `v${link.version} · ${formatQuoteAmount(link.amountCents, j?.kind ?? "azienda", vatRate)} · ${describeDevice(req.userAgent)}`,
+      text: (locale) => {
+        const t = tFor(notifyText, locale);
+        const euro = makeFormat(locale).euro;
+        const totals = quoteTotals(link.amountCents, vatRate);
+        const amount =
+          vatRate <= 0
+            ? euro(link.amountCents)
+            : j?.kind === "privato"
+              ? t("quote.grossWithVat", { amount: euro(totals.gross) })
+              : t("quote.netPlusVat", { amount: euro(totals.net) });
+        return {
+          title: t("quote.openedTitle", { code: j?.code ?? "" }),
+          body: `v${link.version} · ${amount} · ${describeDevice(req.userAgent)}`,
+        };
+      },
       url: projectHref(link.jobId),
       tag: `quote-open-${link.id}`,
       // an open is useful but not urgent: push only, no email

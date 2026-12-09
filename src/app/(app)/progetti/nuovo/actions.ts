@@ -2,6 +2,7 @@
 
 import { getDb } from "@/db/client";
 import type { CustomerOption, DomainOption, IntakeAfter, IntakePayload, LinkableJob } from "@/domain/intake";
+import { getLocale } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
 import { findCustomers } from "@/server/customers";
 import { getDeps } from "@/server/deps";
@@ -24,7 +25,7 @@ const AFTER: IntakeAfter[] = ["open", "print", "sign"];
  */
 export async function createJobAction(input: IntakePayload, after: IntakeAfter, intakeId?: string): Promise<IntakeResult> {
   const user = await requireUser();
-  return submitIntake(getDb(), input, AFTER.includes(after) ? after : "open", user.id, getDeps(), intakeId);
+  return submitIntake(getDb(), input, AFTER.includes(after) ? after : "open", user.id, getDeps(), intakeId, await getLocale());
 }
 
 export async function searchCustomersAction(q: string): Promise<CustomerOption[]> {
@@ -35,7 +36,7 @@ export async function searchCustomersAction(q: string): Promise<CustomerOption[]
 
 export async function createCustomerAction(input: unknown): Promise<CustomerResult> {
   await requireUser();
-  return submitCustomer(getDb(), input, new Date());
+  return submitCustomer(getDb(), input, new Date(), await getLocale());
 }
 
 export async function linkableJobsAction(customerId: string): Promise<LinkableJob[]> {

@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useT } from "@/i18n/client";
+import mailClient from "@/i18n/messages/mail-client";
 import type { CustomerContext } from "@/server/mail/customer-context";
 import type { MailThread, ThreadMessage } from "@/server/mail/queries";
 import { useMailSignals } from "./use-mail-events";
@@ -14,7 +16,6 @@ type State = {
 };
 
 const REFRESH_DELAY_MS = 500;
-const LOAD_ERROR = "Non riesco ad aprire l'email. Controlla la connessione e riprova.";
 const CACHE_SIZE = 20;
 
 function remember(loaded: ReadonlyMap<string, ThreadData>, id: string, data: ThreadData): Map<string, ThreadData> {
@@ -27,6 +28,7 @@ function remember(loaded: ReadonlyMap<string, ThreadData>, id: string, data: Thr
 
 /** The open conversation (`GET /api/posta/messaggi/<id>`), kept fresh by the live events. */
 export function useThread(messageId: string | null) {
+  const t = useT(mailClient);
   const [state, setState] = useState<State>({ loaded: new Map(), failed: null });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const sequence = useRef(0);
@@ -43,19 +45,20 @@ export function useThread(messageId: string | null) {
   const load = useCallback(async (id: string, signal?: AbortSignal) => {
     const mine = ++sequence.current;
     let found: ThreadData | null = null;
-    let message = LOAD_ERROR;
+    const loadError = t("errors.loadThread");
+    let message = loadError;
     try {
       const res = await fetch(`/api/posta/messaggi/${encodeURIComponent(id)}`, { cache: "no-store", signal });
       const body = (await res.json()) as ThreadData & { error?: string };
       if (res.ok) found = body;
-      // the routes answer with plain Italian sentences
-      else message = body.error ?? LOAD_ERROR;
+      // the routes answer with a plain sentence of their own (Italian for now)
+      else message = body.error ?? loadError;
     } catch {
       if (signal?.aborted) return;
     }
     if (mine !== sequence.current) return;
     setState((s) => (found ? { loaded: remember(s.loaded, id, found), failed: null } : { ...s, failed: { id, message } }));
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (!messageId) return;

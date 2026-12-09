@@ -9,6 +9,9 @@ import { Button } from "@/components/ui/button";
 import { linkify } from "@/domain/tickets/text";
 import type { TicketEventType, TicketMessageKind, TicketUpload } from "@/domain/tickets/types";
 import { cn } from "@/lib/utils";
+import { useLocale, useT } from "@/i18n/client";
+import { INTL_TAG, type Locale } from "@/i18n/locales";
+import ticketsConversation from "@/i18n/messages/tickets-conversation";
 import { describeEvent, eventActor, formatBytes, isRasterImage, uploadHref } from "./format";
 
 export type ConvMessage = {
@@ -32,8 +35,8 @@ export type ConvEvent = {
   createdAt: number;
 };
 
-const when = (ms: number) =>
-  new Date(ms).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Rome" });
+const when = (ms: number, locale: Locale) =>
+  new Date(ms).toLocaleString(INTL_TAG[locale], { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Rome" });
 
 /** Customer text as text: plain, with http(s) links made clickable, never as HTML. */
 function RichText({ text }: { text: string }) {
@@ -53,9 +56,10 @@ function RichText({ text }: { text: string }) {
 }
 
 function Files({ ticketId, files }: { ticketId: string; files: TicketUpload[] }) {
+  const t = useT(ticketsConversation);
   if (files.length === 0) return null;
   return (
-    <ul aria-label="Allegati" className="mt-2 flex flex-wrap gap-2">
+    <ul aria-label={t("attachments")} className="mt-2 flex flex-wrap gap-2">
       {files.map((f) => (
         <li key={f.id}>
           <a
@@ -78,6 +82,8 @@ function Files({ ticketId, files }: { ticketId: string; files: TicketUpload[] })
 /** «Invio tra N s — Annulla» while the Posta's undo window runs; then «Inviata», or the error with «Riprova». */
 function ReplyStatus({ ticket, reply, now }: { ticket: string; reply: NonNullable<ConvMessage["reply"]>; now: number }) {
   const router = useRouter();
+  const t = useT(ticketsConversation);
+  const locale = useLocale();
   const [pending, start] = useTransition();
   const [left, setLeft] = useState(() => Math.max(0, Math.ceil(((reply.sendAt ?? 0) - now) / 1000)));
   useEffect(() => {
@@ -104,23 +110,23 @@ function ReplyStatus({ ticket, reply, now }: { ticket: string; reply: NonNullabl
   if (reply.status === "programmata")
     return (
       <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="status">
-        {left > 0 ? `Invio tra ${left} s` : "Invio in corso"}
-        <Button variant="outline" size="sm" disabled={pending || left === 0} onClick={() => act(cancelReplyAction, "Invio annullato: la risposta è tornata tra le bozze")}>
-          Annulla
+        {left > 0 ? t("reply.sendingIn", { seconds: left }) : t("reply.sending")}
+        <Button variant="outline" size="sm" disabled={pending || left === 0} onClick={() => act(cancelReplyAction, t("reply.cancelled"))}>
+          {t("reply.cancel")}
         </Button>
       </p>
     );
-  if (reply.status === "in_invio") return <p className="mt-2 text-xs text-muted-foreground">Invio in corso</p>;
+  if (reply.status === "in_invio") return <p className="mt-2 text-xs text-muted-foreground">{t("reply.sending")}</p>;
   if (reply.status === "errore")
     return (
       <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-destructive" role="alert">
-        Invio non riuscito{reply.error ? `: ${reply.error}` : ""}
-        <Button variant="outline" size="sm" disabled={pending} onClick={() => act(retryReplyAction, "Invio ripianificato")}>
-          Riprova
+        {reply.error ? t("reply.failedWith", { error: reply.error }) : t("reply.failed")}
+        <Button variant="outline" size="sm" disabled={pending} onClick={() => act(retryReplyAction, t("reply.retried"))}>
+          {t("reply.retry")}
         </Button>
       </p>
     );
-  return <p className="mt-2 text-xs text-muted-foreground">Inviata{reply.sentAt ? ` il ${when(reply.sentAt)}` : ""}</p>;
+  return <p className="mt-2 text-xs text-muted-foreground">{reply.sentAt ? t("reply.sentOn", { when: when(reply.sentAt, locale) }) : t("reply.sent")}</p>;
 }
 
 export function Conversation({
@@ -138,6 +144,8 @@ export function Conversation({
   users: Record<string, string>;
   now: number;
 }) {
+  const t = useT(ticketsConversation);
+  const locale = useLocale();
   const [showEvents, setShowEvents] = useState(false);
   type Item = { at: number; message?: ConvMessage; event?: ConvEvent };
   const items: Item[] = [
@@ -146,11 +154,11 @@ export function Conversation({
   ].sort((a, b) => a.at - b.at);
 
   return (
-    <section aria-label="Conversazione">
+    <section aria-label={t("section")}>
       <div className="mb-2 flex justify-end">
         <Button variant="ghost" size="sm" aria-expanded={showEvents} onClick={() => setShowEvents((v) => !v)}>
           <ChevronDown aria-hidden className={cn("size-4 transition-transform", showEvents && "rotate-180")} />
-          {showEvents ? "Nascondi cronologia" : `Mostra cronologia (${events.length})`}
+          {showEvents ? t("history.hide") : t("history.show", { count: events.length })}
         </Button>
       </div>
       <ol className="space-y-3">
@@ -161,7 +169,7 @@ export function Conversation({
             </li>
           ) : (
             <li key={it.event!.id} className="px-1 text-xs text-muted-foreground">
-              <time>{when(it.event!.createdAt)}</time> · {eventActor(it.event!)} · {describeEvent(it.event!, { users })}
+              <time>{when(it.event!.createdAt, locale)}</time> · {eventActor(it.event!, locale)} · {describeEvent(it.event!, { users }, locale)}
             </li>
           ),
         )}
@@ -171,6 +179,8 @@ export function Conversation({
 }
 
 function Message({ ticketId, code, m, now }: { ticketId: string; code: string; m: ConvMessage; now: number }) {
+  const t = useT(ticketsConversation);
+  const locale = useLocale();
   const mine = m.kind === "staff";
   const note = m.kind === "nota";
   return (
@@ -185,9 +195,9 @@ function Message({ ticketId, code, m, now }: { ticketId: string; code: string; m
       <header className="mb-1.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
         {note && <StickyNote aria-hidden className="size-3.5" />}
         <span className="font-medium text-foreground">{m.authorName}</span>
-        <span>{note ? "Nota interna" : mine ? "Risposta" : m.source === "email" ? "Email del cliente" : "Dal portale"}</span>
-        <time>{when(m.createdAt)}</time>
-        {m.foreignSender && <span className="font-medium text-foreground">Da un indirizzo diverso dal richiedente</span>}
+        <span>{note ? t("author.note") : mine ? t("author.reply") : m.source === "email" ? t("author.email") : t("author.portal")}</span>
+        <time>{when(m.createdAt, locale)}</time>
+        {m.foreignSender && <span className="font-medium text-foreground">{t("author.foreign")}</span>}
       </header>
       <RichText text={m.body} />
       <Files ticketId={ticketId} files={m.attachments} />

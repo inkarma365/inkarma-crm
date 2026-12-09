@@ -22,6 +22,7 @@ export type ReadUploadsResult = {
   droppedForQuota?: boolean;
 };
 
+// i18n: customer-facing
 const ONLY_IMAGES_OR_PDF = "Può allegare solo immagini (PNG, JPEG, GIF, WEBP) o file PDF";
 
 export type SniffedType = { mime: "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/pdf"; ext: string };
@@ -65,6 +66,7 @@ export function sanitizeFilename(name: string, type: SniffedType): string {
   return `${Array.from(stem).slice(0, room).join("")}.${keepExt}`;
 }
 
+// i18n: customer-facing
 /**
  * Validates the files of a form: at most 3, 4 MB each, 8 MB together (checked on the declared
  * sizes BEFORE reading anything), real type from the bytes, safe names. Empty file inputs (a

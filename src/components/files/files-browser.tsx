@@ -6,14 +6,17 @@ import { toast } from "sonner";
 import { UnsavedGuard } from "@/components/shell/unsaved-guard";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useLocale, useT } from "@/i18n/client";
+import labels from "@/i18n/messages/labels";
+import filesBrowser from "@/i18n/messages/files-browser";
+import filesFormat from "@/i18n/messages/files-format";
 import { cn } from "@/lib/utils";
-import { STORAGE_LABELS } from "@/server/files/types";
 import { DeleteDialog, MoveDialog, NewFolderDialog, RenameDialog, ShareDialog } from "./entry-dialogs";
 import { EntryList, type EntryAction } from "./entry-list";
 import { dragHasFiles, extractDroppedFiles, foldersSkippedMessage } from "./drop-files";
 import { fetchListing, submitZipForm } from "./drive-client";
-import { formatBytes, formatCount } from "./format";
-import { breadcrumbs, browserHref, downloadAllLabel, downloadHref, selectionLabel } from "./paths";
+import { formatBytes } from "./format";
+import { breadcrumbs, browserHref, downloadAllLabel, downloadHref } from "./paths";
 import { DEFAULT_SORT, nextSort, sortEntries, type SortKey, type SortState } from "./sort";
 import type { ClientEntry, EntryRef, Listing, StorageId, StorageTab } from "./types";
 import { isActiveUpload } from "./upload-engine";
@@ -37,6 +40,11 @@ type View = { listing: Listing | null; error: string | null; loading: boolean };
 
 export function FilesBrowser(props: BrowserProps) {
   const { storages } = props;
+  const t = useT(filesBrowser);
+  const tf = useT(filesFormat);
+  const tl = useT(labels);
+  const locale = useLocale();
+  const storageName = (id: StorageId) => tl(id === "hetzner" ? "storage.hetzner" : "storage.locale");
   const [storage, setStorage] = useState<StorageId>(props.initialStorage);
   const [path, setPath] = useState(props.initialPath);
   const [view, setView] = useState<View>({ listing: props.initialListing, error: props.initialError, loading: false });
@@ -65,7 +73,7 @@ export function FilesBrowser(props: BrowserProps) {
 
   const tab = storages.find((s) => s.id === storage);
   const configured = tab?.configured ?? false;
-  const label = STORAGE_LABELS[storage];
+  const label = storageName(storage);
 
   // relative dates ("5 min fa") stay fresh while the page is open
   useEffect(() => {
@@ -73,26 +81,29 @@ export function FilesBrowser(props: BrowserProps) {
     return () => window.clearInterval(t);
   }, []);
 
-  const load = useCallback(async (st: StorageId, p: string, opts: { keepView?: boolean } = {}) => {
-    abort.current?.abort();
-    const ctl = new AbortController();
-    abort.current = ctl;
-    const mine = ++request.current;
-    setView((v) => ({ listing: opts.keepView ? v.listing : null, error: null, loading: !opts.keepView }));
-    try {
-      const r = await fetchListing(st, p, STORAGE_LABELS[st], ctl.signal);
-      if (mine !== request.current) return;
-      if (r.ok) {
-        setView({ listing: r.listing, error: null, loading: false });
-        const here = new Set(r.listing.entries.map((e) => e.path));
-        setSelected((prev) => (prev.size === 0 ? prev : new Set([...prev].filter((x) => here.has(x)))));
-      } else {
-        setView((v) => ({ listing: opts.keepView ? v.listing : null, error: r.error, loading: false }));
+  const load = useCallback(
+    async (st: StorageId, p: string, opts: { keepView?: boolean } = {}) => {
+      abort.current?.abort();
+      const ctl = new AbortController();
+      abort.current = ctl;
+      const mine = ++request.current;
+      setView((v) => ({ listing: opts.keepView ? v.listing : null, error: null, loading: !opts.keepView }));
+      try {
+        const r = await fetchListing(st, p, tl(st === "hetzner" ? "storage.hetzner" : "storage.locale"), ctl.signal, locale);
+        if (mine !== request.current) return;
+        if (r.ok) {
+          setView({ listing: r.listing, error: null, loading: false });
+          const here = new Set(r.listing.entries.map((e) => e.path));
+          setSelected((prev) => (prev.size === 0 ? prev : new Set([...prev].filter((x) => here.has(x)))));
+        } else {
+          setView((v) => ({ listing: opts.keepView ? v.listing : null, error: r.error, loading: false }));
+        }
+      } catch {
+        // aborted by a newer navigation: that one owns the view now
       }
-    } catch {
-      // aborted by a newer navigation: that one owns the view now
-    }
-  }, []);
+    },
+    [tl, locale],
+  );
 
   // never leave a request running behind an unmounted page
   useEffect(() => () => abort.current?.abort(), []);
@@ -136,12 +147,12 @@ export function FilesBrowser(props: BrowserProps) {
   function addFiles(files: File[]) {
     if (files.length === 0) return;
     if (!configured || view.error) {
-      toast.error("Qui non si può caricare: l'archivio non è raggiungibile");
+      toast.error(t("toast.noUpload"));
       return;
     }
     if (storage === "locale") {
       const big = files.find((f) => f.size > BIG_FILE_ON_DISK);
-      if (big) toast.warning("File grande sul disco del server", { description: "Lo spazio sul server è poco: per i file grandi usa Hetzner." });
+      if (big) toast.warning(t("toast.bigFile"), { description: t("toast.bigFileHint") });
     }
     manager.add(files, { storage, dir: path });
   }
@@ -169,14 +180,14 @@ export function FilesBrowser(props: BrowserProps) {
     setDragging(false);
     const { files, folders } = extractDroppedFiles(e.dataTransfer);
     if (folders > 0) {
-      const m = foldersSkippedMessage(folders);
+      const m = foldersSkippedMessage(folders, locale);
       toast.info(m.title, { description: m.description });
     }
     addFiles(files);
   }
 
   // ---- list ---------------------------------------------------------------------------------
-  const entries = useMemo(() => sortEntries(view.listing?.entries ?? [], sort), [view.listing, sort]);
+  const entries = useMemo(() => sortEntries(view.listing?.entries ?? [], sort, locale), [view.listing, sort, locale]);
   const byPath = useMemo(() => new Map(entries.map((e) => [e.path, e])), [entries]);
   const picked = useMemo(() => [...selected].map((p) => byPath.get(p)).filter((e): e is ClientEntry => !!e), [selected, byPath]);
 
@@ -197,15 +208,19 @@ export function FilesBrowser(props: BrowserProps) {
     else setSharing([ref(e)]);
   };
 
-  const downloadAll = downloadAllLabel(path);
+  const downloadAll = downloadAllLabel(path, locale);
   const singleFile = picked.length === 1 && picked[0].type === "file" ? picked[0] : null;
   const crumbs = breadcrumbs(path);
   const space = view.listing?.space;
   const spaceText =
     space && (space.freeBytes !== null || space.usedBytes !== null)
-      ? [space.usedBytes !== null ? `${formatBytes(space.usedBytes)} usati` : null, space.freeBytes !== null ? `${formatBytes(space.freeBytes)} liberi` : null].filter(Boolean).join(" · ")
+      ? [space.usedBytes !== null ? t("space.used", { size: formatBytes(space.usedBytes, locale) }) : null, space.freeBytes !== null ? t("space.free", { size: formatBytes(space.freeBytes, locale) }) : null]
+          .filter(Boolean)
+          .join(" · ")
       : null;
   const lowDisk = storage === "locale" && space?.freeBytes != null && space.freeBytes < 5 * 1024 ** 3;
+  const folderCount = entries.filter((e) => e.type === "dir").length;
+  const fileCount = entries.filter((e) => e.type === "file").length;
 
   return (
     <div
@@ -215,10 +230,10 @@ export function FilesBrowser(props: BrowserProps) {
       onDrop={onDrop}
       className="relative"
     >
-      <UnsavedGuard dirty={uploading} title="Caricamento in corso" description="Se esci ora, i file che si stanno caricando andranno persi." />
+      <UnsavedGuard dirty={uploading} title={t("guard.title")} description={t("guard.description")} />
 
       {/* archive tabs */}
-      <div role="tablist" aria-label="Archivio" className="mb-3 flex gap-1 rounded-lg bg-muted p-1">
+      <div role="tablist" aria-label={t("tabs.label")} className="mb-3 flex gap-1 rounded-lg bg-muted p-1">
         {storages.map((s) => (
           <button
             key={s.id}
@@ -241,8 +256,8 @@ export function FilesBrowser(props: BrowserProps) {
               s.id === storage ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
             )}
           >
-            <span>{STORAGE_LABELS[s.id]}</span>
-            {!s.configured && <span className="text-xs font-normal text-muted-foreground">Non configurato</span>}
+            <span>{storageName(s.id)}</span>
+            {!s.configured && <span className="text-xs font-normal text-muted-foreground">{t("tabs.notConfigured")}</span>}
           </button>
         ))}
       </div>
@@ -251,7 +266,7 @@ export function FilesBrowser(props: BrowserProps) {
         {storage === "locale" && (
           <p className={cn("mb-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-sm", lowDisk ? "border-amber-500/40 bg-amber-500/10" : "text-muted-foreground")}>
             <HardDriveUpload className="mt-0.5 size-4 shrink-0" aria-hidden />
-            <span>{lowDisk ? "Spazio quasi esaurito sul disco del server. " : ""}Il disco del server ha poco spazio: i file grandi caricali su Hetzner Storage Box.</span>
+            <span>{lowDisk ? t("disk.low") : t("disk.notice")}</span>
           </p>
         )}
 
@@ -259,7 +274,7 @@ export function FilesBrowser(props: BrowserProps) {
           <>
             {/* path + actions */}
             <div className="mb-3 flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
-              <nav aria-label="Percorso" className="min-w-0">
+              <nav aria-label={t("path.nav")} className="min-w-0">
                 <ol className="flex flex-wrap items-center gap-0.5 text-sm">
                   <li>
                     <Button type="button" variant="ghost" size="sm" className="h-11 px-2 md:h-8" onClick={() => navigate(storage, "")} aria-current={path === "" ? "location" : undefined}>
@@ -281,11 +296,11 @@ export function FilesBrowser(props: BrowserProps) {
                 <input ref={fileInput} type="file" multiple onChange={onPick} className="sr-only" tabIndex={-1} aria-hidden="true" />
                 <Button type="button" className="h-11 md:h-9" onClick={() => fileInput.current?.click()} disabled={!!view.error}>
                   <Upload aria-hidden />
-                  Carica
+                  {t("toolbar.upload")}
                 </Button>
                 <Button type="button" variant="outline" className="h-11 md:h-9" onClick={() => setNewFolder(true)} disabled={!!view.error}>
                   <FolderPlus aria-hidden />
-                  Nuova cartella
+                  {t("toolbar.newFolder")}
                 </Button>
                 <Button
                   type="button"
@@ -298,7 +313,7 @@ export function FilesBrowser(props: BrowserProps) {
                   <Archive aria-hidden />
                   {downloadAll.label}
                 </Button>
-                <Button type="button" variant="ghost" size="icon" className="size-11 md:size-9" aria-label="Aggiorna l'elenco" onClick={reload} disabled={view.loading}>
+                <Button type="button" variant="ghost" size="icon" className="size-11 md:size-9" aria-label={t("toolbar.refresh")} onClick={reload} disabled={view.loading}>
                   <RefreshCw className={cn(view.loading && "animate-spin")} aria-hidden />
                 </Button>
               </div>
@@ -310,38 +325,38 @@ export function FilesBrowser(props: BrowserProps) {
         <UploadPanel items={uploads} onCancel={(id) => manager.cancel(id)} onRetry={(id) => manager.retry(id)} onRemove={(id) => manager.remove(id)} onClear={() => manager.clearFinished()} />
 
         {picked.length > 0 && (
-          <section aria-label="Azioni sulla selezione" className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 shadow-sm">
+          <section aria-label={t("selection.region")} className="sticky top-0 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2 shadow-sm">
             <p className="px-2 text-sm font-medium" role="status">
-              {selectionLabel(picked.length)} selezionati
+              {t.plural("selection.selected", picked.length)}
             </p>
             <div className="flex flex-1 flex-wrap items-center gap-2">
               {singleFile ? (
                 <Button asChild variant="outline" className="h-11 md:h-8">
                   <a href={downloadHref(storage, singleFile.path)} download>
                     <Download aria-hidden />
-                    Scarica
+                    {t("selection.download")}
                   </a>
                 </Button>
               ) : (
                 <Button type="button" variant="outline" className="h-11 md:h-8" onClick={() => submitZipForm(storage, picked.map((e) => e.path))}>
                   <FolderDown aria-hidden />
-                  {picked.length === 1 ? "Scarica come ZIP" : `Scarica ${picked.length} elementi (ZIP)`}
+                  {picked.length === 1 ? t("selection.downloadZip") : t.plural("selection.zipCount", picked.length)}
                 </Button>
               )}
               <Button type="button" variant="outline" className="h-11 md:h-8" onClick={() => setSharing(picked.map(ref))}>
                 <Share2 aria-hidden />
-                Condividi
+                {t("selection.share")}
               </Button>
               <Button type="button" variant="outline" className="h-11 md:h-8" onClick={() => setMoving(picked.map(ref))}>
                 <MoveRight aria-hidden />
-                Sposta
+                {t("selection.move")}
               </Button>
               <Button type="button" variant="destructive" className="h-11 md:h-8" onClick={() => setDeleting(picked.map(ref))}>
                 <Trash2 aria-hidden />
-                Elimina
+                {t("selection.remove")}
               </Button>
             </div>
-            <Button type="button" variant="ghost" size="icon" className="size-11 md:size-8" aria-label="Deseleziona tutto" onClick={() => setSelected(new Set())}>
+            <Button type="button" variant="ghost" size="icon" className="size-11 md:size-8" aria-label={t("selection.clear")} onClick={() => setSelected(new Set())}>
               <X aria-hidden />
             </Button>
           </section>
@@ -349,7 +364,7 @@ export function FilesBrowser(props: BrowserProps) {
 
         {/* the list */}
         {!configured ? (
-          <StateBox icon="warn" title="Archivio non configurato" text="Chiedi all'amministratore di collegare Hetzner Storage Box: servono indirizzo, utente e password nel file di configurazione del server." />
+          <StateBox icon="warn" title={t("state.notConfiguredTitle")} text={t("state.notConfiguredText")} />
         ) : view.loading ? (
           <ListSkeleton />
         ) : view.error && !view.listing ? (
@@ -359,13 +374,13 @@ export function FilesBrowser(props: BrowserProps) {
             action={
               <Button type="button" variant="outline" className="h-11 md:h-9" onClick={() => void load(storage, path)}>
                 <RefreshCw aria-hidden />
-                Riprova
+                {t("state.retry")}
               </Button>
             }
             extra={
               path ? (
                 <Button type="button" variant="ghost" className="h-11 md:h-9" onClick={() => navigate(storage, "")}>
-                  Torna alla cartella principale
+                  {t("state.backToRoot")}
                 </Button>
               ) : null
             }
@@ -373,19 +388,19 @@ export function FilesBrowser(props: BrowserProps) {
         ) : entries.length === 0 ? (
           <StateBox
             icon="folder"
-            title={path ? "Questa cartella è vuota" : "Nessun file ancora"}
-            text="Trascina qui i file oppure usa «Carica». Per i file grandi o da mandare ai clienti puoi anche creare un «Nuovo trasferimento»."
+            title={path ? t("state.emptyFolder") : t("state.emptyRoot")}
+            text={t("state.emptyText")}
             action={
               <Button type="button" className="h-11 md:h-9" onClick={() => fileInput.current?.click()}>
                 <Upload aria-hidden />
-                Carica file
+                {t("state.uploadFile")}
               </Button>
             }
           />
         ) : (
           <>
             <p className="sr-only" role="status">
-              {formatCount(entries.filter((e) => e.type === "dir").length, "cartella", "cartelle")} e {formatCount(entries.filter((e) => e.type === "file").length, "file", "file")}
+              {t("summary.pair", { folders: tf.plural("count.folder", folderCount), files: tf.plural("count.file", fileCount) })}
             </p>
             <EntryList
               entries={entries}
@@ -406,7 +421,7 @@ export function FilesBrowser(props: BrowserProps) {
       {dragging && (
         <div aria-hidden className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-background/85 backdrop-blur-[1px]">
           <p className="flex items-center gap-2 text-lg font-medium">
-            <Upload aria-hidden /> Rilascia qui per caricare in «{path ? crumbs[crumbs.length - 1].name : label}»
+            <Upload aria-hidden /> {t("drop.overlay", { name: path ? crumbs[crumbs.length - 1].name : label })}
           </p>
         </div>
       )}
@@ -421,8 +436,9 @@ export function FilesBrowser(props: BrowserProps) {
 }
 
 function ListSkeleton() {
+  const t = useT(filesBrowser);
   return (
-    <div className="divide-y rounded-lg border" aria-busy="true" aria-label="Caricamento dell'elenco">
+    <div className="divide-y rounded-lg border" aria-busy="true" aria-label={t("skeleton.label")}>
       {Array.from({ length: 6 }, (_, i) => (
         <div key={i} className="flex items-center gap-3 px-3 py-3">
           <Skeleton className="size-5 rounded" />
@@ -432,7 +448,7 @@ function ListSkeleton() {
         </div>
       ))}
       <span className="sr-only" role="status">
-        <Loader2 className="inline animate-spin" aria-hidden /> Carico l&apos;elenco…
+        <Loader2 className="inline animate-spin" aria-hidden /> {t("skeleton.loading")}
       </span>
     </div>
   );

@@ -1,6 +1,8 @@
 "use client";
 
 import { Input } from "@/components/ui/input";
+import accounts from "@/i18n/messages/mailset-accounts";
+import { useT } from "@/i18n/client";
 import { Textarea } from "@/components/ui/textarea";
 import type { MailboxColor } from "@/domain/mail/types";
 import { MAIL_LIMITS } from "@/domain/mail/validation";
@@ -16,18 +18,16 @@ export type IdentityDraft = {
   purpose: string;
 };
 
-export const PURPOSE_EXAMPLE =
-  "Riceve fatture fornitori e richieste di pagamento dei clienti. Rispondere solo per conferme di pagamento o richieste di documenti.";
-
 /** Name, stamp, sender name, signature and purpose of a mailbox. */
 export function IdentityFields({ value, onChange }: { value: IdentityDraft; onChange: (patch: Partial<IdentityDraft>) => void }) {
+  const t = useT(accounts);
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2">
-        <FormField label="Nome della casella" hint="Come la chiamate: «Amministrazione», «Supporto».">
+        <FormField label={t("identity.nameLabel")} hint={t("identity.nameHint")}>
           {(id, d) => <Input id={id} aria-describedby={d} className={CONTROL} maxLength={MAIL_LIMITS.accountName} value={value.name} onChange={(e) => onChange({ name: e.target.value })} />}
         </FormField>
-        <FormField label="Nome del mittente" hint="Quello che legge chi riceve le vostre email.">
+        <FormField label={t("identity.senderLabel")} hint={t("identity.senderHint")}>
           {(id, d) => (
             <Input id={id} aria-describedby={d} className={CONTROL} maxLength={MAIL_LIMITS.displayName} value={value.displayName} onChange={(e) => onChange({ displayName: e.target.value })} />
           )}
@@ -40,10 +40,10 @@ export function IdentityFields({ value, onChange }: { value: IdentityDraft; onCh
         onColor={(color) => onChange({ color })}
         onMonogram={(monogram) => onChange({ monogram })}
       />
-      <FormField label="Scopo della casella" hint={`L'assistente lo legge prima di ogni email. Esempio: «${PURPOSE_EXAMPLE}»`}>
+      <FormField label={t("identity.purposeLabel")} hint={t("identity.purposeHint", { example: t("identity.purposeExample") })}>
         {(id, d) => <Textarea id={id} aria-describedby={d} rows={3} maxLength={MAIL_LIMITS.purpose} value={value.purpose} onChange={(e) => onChange({ purpose: e.target.value })} />}
       </FormField>
-      <FormField label="Firma" hint="Il CRM la aggiunge sotto ogni email inviata.">
+      <FormField label={t("identity.signatureLabel")} hint={t("identity.signatureHint")}>
         {(id, d) => <Textarea id={id} aria-describedby={d} rows={4} maxLength={MAIL_LIMITS.signature} value={value.signature} onChange={(e) => onChange({ signature: e.target.value })} />}
       </FormField>
     </div>
@@ -62,11 +62,12 @@ export function AccessFields({
   selected: string[];
   onChange: (ids: string[]) => void;
 }) {
+  const t = useT(accounts);
   return (
     <fieldset>
-      <legend className="mb-1 text-sm font-medium">Utenti con accesso</legend>
-      <p className="mb-1 text-xs text-muted-foreground">Gli amministratori vedono tutte le caselle.</p>
-      {operators.length === 0 && <p className="text-sm text-muted-foreground">Non ci sono operatori attivi.</p>}
+      <legend className="mb-1 text-sm font-medium">{t("identity.accessLegend")}</legend>
+      <p className="mb-1 text-xs text-muted-foreground">{t("identity.accessHint")}</p>
+      {operators.length === 0 && <p className="text-sm text-muted-foreground">{t("identity.noOperators")}</p>}
       {operators.map((p) => (
         <CheckRow
           key={p.id}

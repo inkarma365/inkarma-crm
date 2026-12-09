@@ -1,12 +1,23 @@
 import type { NewsRelease } from "@/domain/news";
+import { INTL_TAG, type Locale } from "@/i18n/locales";
 
-const dateLabel = (key: string) =>
-  new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
-    new Date(`${key}T00:00:00Z`),
-  );
-
-/** The releases as plain reading: date, title, then one short paragraph per change. */
-export function NewsList({ releases, heading: Heading = "h2" }: { releases: NewsRelease[]; heading?: "h2" | "h3" }) {
+/**
+ * The releases as plain reading: date, title, then one short paragraph per change. `releases` are
+ * already in the viewer's language (see localizedNews); `locale` only formats the dates.
+ */
+export function NewsList({
+  releases,
+  heading: Heading = "h2",
+  locale = "it",
+}: {
+  releases: NewsRelease[];
+  heading?: "h2" | "h3";
+  locale?: Locale;
+}) {
+  const dateLabel = (key: string) =>
+    new Intl.DateTimeFormat(INTL_TAG[locale], { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
+      new Date(`${key}T00:00:00Z`),
+    );
   return (
     <div className="grid gap-6">
       {releases.map((r) => (

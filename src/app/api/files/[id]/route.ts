@@ -1,6 +1,8 @@
 import { createReadStream, statSync } from "node:fs";
 import { Readable } from "node:stream";
 import { getDb } from "@/db/client";
+import { getT } from "@/i18n/server";
+import filesApi from "@/i18n/messages/files-api";
 import { getSessionUser } from "@/lib/session";
 import { readAttachment } from "@/server/attachments";
 
@@ -12,16 +14,17 @@ const json = (status: number, error: string) =>
  * otherwise). `?v=thumb`: a photo's small grid copy (the photo itself for older uploads).
  */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await getSessionUser())) return json(401, "Non autenticato");
+  const t = await getT(filesApi);
+  if (!(await getSessionUser())) return json(401, t("auth"));
   const { id } = await params;
   const thumb = new URL(req.url).searchParams.get("v") === "thumb";
   const found = readAttachment(getDb(), id, { thumb });
-  if (!found) return json(404, "File non trovato");
+  if (!found) return json(404, t("fileNotFound"));
   let size: number;
   try {
     size = statSync(/*turbopackIgnore: true*/ found.absPath).size;
   } catch {
-    return json(404, "File non trovato");
+    return json(404, t("fileNotFound"));
   }
   const { mime } = found.attachment;
   const ext = found.attachment.path.split(".").pop();

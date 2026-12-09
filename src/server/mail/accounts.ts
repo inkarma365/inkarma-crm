@@ -15,9 +15,10 @@ import {
   type AccountCreateInput,
   type AccountUpdateInput,
 } from "@/domain/mail/validation";
-import { UserError } from "@/server/errors";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { userError } from "@/server/errors";
 import { getSecretsKey } from "@/server/secrets";
-import { accessibleAccountIds, ACCOUNT_NOT_FOUND, assertAccountAccess, assertMailAdmin, type MailUser } from "./access";
+import { accessibleAccountIds, assertAccountAccess, assertMailAdmin, type MailUser } from "./access";
 
 type AccountRow = typeof mailAccount.$inferSelect;
 export type MailAccountPublic = Omit<AccountRow, "passwordEnc" | "syncLeaseUntil" | "syncLeaseOwner">;
@@ -43,7 +44,6 @@ export type AccountCredentials = Pick<
 export type AccountOptions = { now?: Date; secretsKey?: string };
 
 const passwordAad = (id: string) => `mail_account:${id}`;
-const DUPLICATE = "Esiste già una casella con questo indirizzo";
 
 function toPublic(row: AccountRow): MailAccountPublic {
   const { passwordEnc: _p, syncLeaseUntil: _u, syncLeaseOwner: _o, ...rest } = row;
@@ -55,7 +55,7 @@ function toPublic(row: AccountRow): MailAccountPublic {
 
 function findRow(db: Db, id: string): AccountRow {
   const row = db.select().from(mailAccount).where(eq(mailAccount.id, id)).get();
-  if (!row) throw new UserError(ACCOUNT_NOT_FOUND);
+  if (!row) throw userError(mailErrors, "access.accountNotFound");
   return row;
 }
 
@@ -65,7 +65,7 @@ function assertEmailFree(db: Db, email: string, exceptId = ""): void {
     .from(mailAccount)
     .where(and(eq(mailAccount.email, email), ne(mailAccount.id, exceptId)))
     .get();
-  if (taken) throw new UserError(DUPLICATE);
+  if (taken) throw userError(mailErrors, "accounts.duplicate");
 }
 
 export function listAccounts(db: Db, user: MailUser): MailAccountPublic[] {
@@ -123,7 +123,7 @@ export function updateAccount(
   const reconnect = !!password || CONNECTION_FIELDS.some((k) => data[k] !== undefined && data[k] !== row[k]);
   // the saved password goes only to the server it was given for
   const newServer = (["imapHost", "smtpHost"] as const).some((k) => data[k] !== undefined && data[k] !== row[k]);
-  if (newServer && !password) throw new UserError("Hai cambiato il server: inserisci di nuovo la password della casella");
+  if (newServer && !password) throw userError(mailErrors, "accounts.serverChanged");
   db.update(mailAccount)
     .set({
       ...data,
@@ -171,7 +171,7 @@ export function setAccountAccess(
   const ids = [...new Set(userIds)];
   if (ids.length) {
     const known = db.select({ id: userTable.id }).from(userTable).where(inArray(userTable.id, ids)).all();
-    if (known.length !== ids.length) throw new UserError("Uno degli utenti non esiste");
+    if (known.length !== ids.length) throw userError(mailErrors, "accounts.unknownUser");
   }
   db.transaction((tx) => {
     tx.delete(mailAccountAccess).where(eq(mailAccountAccess.accountId, accountId)).run();
@@ -188,7 +188,7 @@ export function reorderAccounts(db: Db, admin: MailUser, ids: string[]): void {
   assertMailAdmin(admin);
   const known = new Set(accessibleAccountIds(db, admin));
   if (ids.length !== known.size || new Set(ids).size !== ids.length || !ids.every((id) => known.has(id))) {
-    throw new UserError("L'elenco delle caselle è cambiato: ricarica la pagina");
+    throw userError(mailErrors, "accounts.listChanged");
   }
   db.transaction((tx) => {
     ids.forEach((id, i) => tx.update(mailAccount).set({ sortOrder: i }).where(eq(mailAccount.id, id)).run());
@@ -205,7 +205,7 @@ export function getAccountCredentials(db: Db, id: string, opts: AccountOptions =
   try {
     password = decryptSecret(row.passwordEnc, opts.secretsKey ?? getSecretsKey(), passwordAad(id));
   } catch {
-    throw new UserError("Password della casella illeggibile: reinseriscila in Impostazioni › Caselle");
+    throw userError(mailErrors, "accounts.passwordUnreadable");
   }
   return {
     id: row.id,

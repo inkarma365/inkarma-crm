@@ -4,8 +4,12 @@ import { Paperclip, Star } from "lucide-react";
 import { memo, useRef, useState } from "react";
 import { DraftReadyMark, MailTime, PriorityRule, Stamp } from "@/components/mail/primitives";
 import { Checkbox } from "@/components/ui/checkbox";
-import { CATEGORY_LABELS, type Priority } from "@/domain/mail/types";
+import type { Priority } from "@/domain/mail/types";
+import { useLocale, useT } from "@/i18n/client";
+import mailClient from "@/i18n/messages/mail-client";
+import labels from "@/i18n/messages/labels";
 import { cn } from "@/lib/utils";
+import { rowSummary } from "./ai-text";
 import { personName } from "./format";
 import { rowKey, type Row } from "./list-state";
 
@@ -81,13 +85,16 @@ export const MessageRow = memo(function MessageRow({
   onToggle,
   onSwipe,
 }: RowProps) {
+  const t = useT(mailClient);
+  const tl = useT(labels);
+  const locale = useLocale();
   const key = rowKey(row);
   const unread = !row.seen;
   const sender =
     row.folderUse === "sent" || row.folderUse === "drafts"
-      ? `A: ${row.to.map(personName).join(", ") || "(nessun destinatario)"}`
-      : personName(row.from);
-  const summary = showSummary ? row.summary : null;
+      ? t("row.to", { names: row.to.map((a) => personName(a, locale)).join(", ") || t("row.noRecipients") })
+      : personName(row.from, locale);
+  const summary = showSummary ? rowSummary(row, locale) : null;
   const { dx, swiped, handlers } = useSwipe(row, onSwipe);
 
   return (
@@ -100,7 +107,7 @@ export const MessageRow = memo(function MessageRow({
             dx < 0 ? "justify-end" : "justify-start",
           )}
         >
-          {dx < 0 ? "Archivia" : unread ? "Segna come letta" : "Segna come non letta"}
+          {dx < 0 ? t("act.archive") : unread ? t("act.markRead") : t("act.markUnread")}
         </div>
       )}
       <div
@@ -143,7 +150,7 @@ export const MessageRow = memo(function MessageRow({
               checked={selected}
               tabIndex={-1}
               data-cell="select"
-              aria-label={`Seleziona: ${row.subject || "(senza oggetto)"}`}
+              aria-label={t("row.select", { subject: row.subject || t("noSubject") })}
             />
           </label>
         </div>
@@ -168,44 +175,44 @@ export const MessageRow = memo(function MessageRow({
             {unread && (
               <>
                 <span aria-hidden className="size-2 shrink-0 rounded-full bg-mail-unread" />
-                <span className="sr-only">Non letta.</span>
+                <span className="sr-only">{t("row.unread")}</span>
               </>
             )}
             <span className={cn("truncate", unread ? "font-semibold" : "text-foreground/90")}>{sender}</span>
             {row.threadCount > 1 && (
               <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                {row.threadCount}
-                <span className="sr-only"> messaggi</span>
+                <span aria-hidden>{row.threadCount}</span>
+                <span className="sr-only">{t.plural("row.messagesNoun", row.threadCount)}</span>
               </span>
             )}
             <span className="ml-auto flex shrink-0 items-center gap-1.5">
               {row.category && row.category !== "altro" && (
-                <span className="text-[11px] text-muted-foreground">{CATEGORY_LABELS[row.category]}</span>
+                <span className="text-[11px] text-muted-foreground">{tl(`mail.category.${row.category}`)}</span>
               )}
               <MailTime date={row.wokeAt ?? row.receivedAt} now={new Date(now)} />
             </span>
           </span>
           <span className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-              <span className={cn("text-[13px] text-foreground", unread && "font-medium")}>{row.subject || "(senza oggetto)"}</span>
+              <span className={cn("text-[13px] text-foreground", unread && "font-medium")}>{row.subject || t("noSubject")}</span>
               {row.snippet && ` — ${row.snippet}`}
             </span>
             <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground">
               {row.hasDraft && (
-                <span title="Bozza pronta" className="flex">
+                <span title={t("row.draftReady")} className="flex">
                   <DraftReadyMark className="gap-0 text-[0px]" />
                 </span>
               )}
               {row.hasAttachments && (
                 <>
                   <Paperclip aria-hidden className="size-3.5" />
-                  <span className="sr-only">Con allegati.</span>
+                  <span className="sr-only">{t("row.withAttachments")}</span>
                 </>
               )}
               {row.flagged && (
                 <>
                   <Star aria-hidden className="size-3.5 fill-current text-mail-important" />
-                  <span className="sr-only">Con stella.</span>
+                  <span className="sr-only">{t("row.withStar")}</span>
                 </>
               )}
             </span>

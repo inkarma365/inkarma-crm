@@ -3,6 +3,8 @@
 import { RotateCw, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n/client";
+import shellPwa from "@/i18n/messages/shell-pwa";
 import { justReloadedForUpdate, safeStorage, UPDATE_RELOAD_KEY } from "@/lib/pwa";
 import { isStaleDeploymentError } from "@/lib/stale-deploy";
 import { reloadForUpdate } from "./update-toast";
@@ -14,6 +16,7 @@ import { reloadForUpdate } from "./update-toast";
  * older deploy (unknown server action, missing chunk) gets the "nuova versione" copy.
  */
 export function ErrorScreen({ error, homeHref }: { error: unknown; homeHref: string | null }) {
+  const t = useT(shellPwa);
   const stale = isStaleDeploymentError(error);
   const digest = typeof (error as { digest?: unknown })?.digest === "string" ? (error as { digest: string }).digest : null;
   // after our own "Ricarica" the same error again means a reload does not fix it
@@ -33,31 +36,29 @@ export function ErrorScreen({ error, homeHref }: { error: unknown; homeHref: str
           {stale ? <RotateCw className="size-7" aria-hidden /> : <TriangleAlert className="size-7" aria-hidden />}
         </span>
         <h1 className="text-2xl font-semibold tracking-tight">
-          {stale ? "È disponibile una nuova versione" : "Qualcosa è andato storto"}
+          {stale ? t("error.staleTitle") : t("error.title")}
         </h1>
         <p className="mt-2 text-sm text-muted-foreground">
-          {stale
-            ? "Questa pagina è stata aperta prima di un aggiornamento. Ricarica per continuare."
-            : "Si è verificato un errore imprevisto. Ricarica la pagina; se il problema continua, avvisa l'amministratore."}
+          {stale ? t("error.staleText") : t("error.text")}
         </p>
         {repeated && (
           <p className="mt-2 text-sm text-muted-foreground">
-            Se il problema persiste, chiudi e riapri l&apos;app o la scheda del browser.
+            {t("error.repeated")}
           </p>
         )}
-        {digest && <p className="mt-3 font-mono text-xs text-muted-foreground">Codice errore: {digest}</p>}
+        {digest && <p className="mt-3 font-mono text-xs text-muted-foreground">{t("error.code", { digest })}</p>}
         {process.env.NODE_ENV !== "production" && error instanceof Error && (
           <pre className="mt-3 max-w-full overflow-auto rounded-md bg-muted p-3 text-left text-xs">{error.message}</pre>
         )}
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <Button className="min-h-11 px-5" onClick={reloadForUpdate}>
             <RotateCw aria-hidden />
-            Ricarica
+            {t("error.reload")}
           </Button>
           {homeHref && (
             <Button asChild variant="outline" className="min-h-11 px-5">
               {/* a full navigation: the client router may be the broken part */}
-              <a href={homeHref}>Torna alla home</a>
+              <a href={homeHref}>{t("error.home")}</a>
             </Button>
           )}
         </div>

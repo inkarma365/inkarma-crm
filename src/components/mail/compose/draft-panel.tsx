@@ -6,12 +6,15 @@ import { draftPanelAction } from "@/app/(app)/posta/compose-actions";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { DraftKind } from "@/domain/mail/types";
+import { useLocale, useT } from "@/i18n/client";
+import mailCompose from "@/i18n/messages/mail-compose";
+import { tFor } from "@/i18n/translate";
 import { DRAFTS_EVENT } from "./api";
 import { COMPOSE_EVENT, type ComposeRequest } from "./compose-dock";
 import { isInDock, subscribeDock } from "./dock-store";
 import { DraftEditor } from "./draft-editor";
 import { GenerationPanel, GenerationProgress } from "./generation-panel";
-import { draftMemory, OFFLINE, pendingFlush, type DraftSession } from "./session";
+import { draftMemory, pendingFlush, type DraftSession } from "./session";
 import type { ComposeAccount, ComposeContext } from "./types";
 import { createDraftSession } from "./use-draft-session";
 
@@ -34,6 +37,8 @@ export function DraftPanel(props: DraftPanelProps) {
 }
 
 function Panel({ messageId, accountId, threadId, draftId }: DraftPanelProps) {
+  const t = useT(mailCompose);
+  const locale = useLocale();
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   /** The session writing a first draft from the instructions. */
@@ -58,18 +63,18 @@ function Panel({ messageId, accountId, threadId, draftId }: DraftPanelProps) {
       if (draftId) await pendingFlush(draftId);
       const reply = await draftPanelAction({ messageId, threadId, draftId }).catch(() => null);
       if (!current) return;
-      if (!reply?.ok) return setLoaded({ status: "error", error: reply?.error ?? OFFLINE });
+      if (!reply?.ok) return setLoaded({ status: "error", error: reply?.error ?? tFor(mailCompose, locale)("errors.offline") });
       setWriting(null);
       setLoaded({
         status: "ready",
         context: reply.context,
-        session: reply.draft ? createDraftSession({ draft: reply.draft, now: reply.now }) : null,
+        session: reply.draft ? createDraftSession({ draft: reply.draft, now: reply.now, locale }) : null,
       });
     })();
     return () => {
       current = false;
     };
-  }, [messageId, threadId, draftId, attempt]);
+  }, [messageId, threadId, draftId, attempt, locale]);
 
   // a draft made or thrown away elsewhere (composer window, the assistant on its own)
   useEffect(() => {
@@ -106,7 +111,7 @@ function Panel({ messageId, accountId, threadId, draftId }: DraftPanelProps) {
   if (loaded.status === "loading") {
     return (
       <div data-draft-panel aria-busy="true" className="grid gap-2 rounded-[14px] border bg-card p-4">
-        <span className="sr-only">Carico la bozza…</span>
+        <span className="sr-only">{t("panel.loading")}</span>
         <Skeleton className="h-4 w-44" />
         <Skeleton className="h-4 w-full" />
         <Skeleton className="h-4 w-2/3" />
@@ -116,9 +121,9 @@ function Panel({ messageId, accountId, threadId, draftId }: DraftPanelProps) {
   if (loaded.status === "error") {
     return (
       <div data-draft-panel role="alert" className="flex flex-wrap items-center gap-3 rounded-[14px] border bg-card p-4 text-sm">
-        <span className="min-w-0 flex-1">Non riesco a caricare la bozza. {loaded.error}</span>
+        <span className="min-w-0 flex-1">{t("panel.failed", { error: loaded.error })}</span>
         <Button type="button" variant="outline" className="h-11 md:h-8" onClick={() => setAttempt((n) => n + 1)}>
-          Riprova
+          {t("strip.retry")}
         </Button>
       </div>
     );
@@ -129,21 +134,21 @@ function Panel({ messageId, accountId, threadId, draftId }: DraftPanelProps) {
     <div data-draft-panel className="min-w-0">
       {inDock ? (
         <p className="rounded-[14px] border border-dashed p-4 text-sm text-muted-foreground">
-          Questa bozza è aperta nella finestra di scrittura.
+          {t("panel.inDock")}
         </p>
       ) : shown ? (
         <DraftEditor key={sessionDraftId} session={shown} context={loaded.context} />
       ) : !loaded.context.aiConfigured ? (
-        <p className="text-sm text-muted-foreground">L&apos;assistente AI non è configurato.</p>
+        <p className="text-sm text-muted-foreground">{t("panel.aiNotConfigured")}</p>
       ) : account && !account.aiEnabled ? (
-        <p className="text-sm text-muted-foreground">L&apos;assistente è spento per questa casella.</p>
+        <p className="text-sm text-muted-foreground">{t("panel.aiOff")}</p>
       ) : account ? (
         <FirstDraft
           account={account}
           context={loaded.context}
           session={writing}
           onStart={() => {
-            const next = createDraftSession({ draft: null, target: { messageId, accountId } });
+            const next = createDraftSession({ draft: null, target: { messageId, accountId }, locale });
             setWriting(next);
             return next;
           }}
@@ -167,6 +172,7 @@ function FirstDraft({
   session: DraftSession | null;
   onStart: () => DraftSession;
 }) {
+  const t = useT(mailCompose);
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<DraftKind>("risposta");
   const [instructions, setInstructions] = useState("");
@@ -187,19 +193,20 @@ function FirstDraft({
         type="button"
         variant="outline"
         className="h-11 w-full justify-center border-brand/40 text-brand hover:text-brand sm:w-auto"
+        data-mail-prepare
         onClick={() => setOpen(true)}
       >
         <Sparkles aria-hidden />
-        Prepara risposta con l&apos;assistente
+        {t("panel.prepareWith")}
       </Button>
     );
   }
 
   return (
-    <section aria-label="Prepara risposta" className="grid gap-3 rounded-[14px] border bg-card p-4">
+    <section aria-label={t("panel.prepare")} className="grid gap-3 rounded-[14px] border bg-card p-4">
       <h3 className="flex items-center gap-1.5 text-sm font-semibold text-brand">
         <Sparkles aria-hidden className="size-3.5" />
-        Prepara risposta
+        {t("panel.prepare")}
       </h3>
       {state?.generationError && (
         <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -214,7 +221,7 @@ function FirstDraft({
           onKind={setKind}
           instructions={instructions}
           onInstructions={setInstructions}
-          submitLabel="Scrivi la bozza"
+          submitLabel={t("panel.write")}
           autoFocus
           onCancel={() => setOpen(false)}
           onSubmit={(params) => {

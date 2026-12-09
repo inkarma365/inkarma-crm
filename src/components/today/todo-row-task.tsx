@@ -15,6 +15,12 @@ import { DRAGGING, type RowProps } from "./row-drag";
 import { RowMenu } from "./row-menu";
 import { Reasons } from "./todo-row-job";
 import { projectHref } from "@/domain/paths";
+import { useLocale, useT } from "@/i18n/client";
+import { shortDayLabel } from "@/domain/calendar";
+import { romeDateKey } from "@/domain/rome-time";
+import common from "@/i18n/messages/common";
+import jobsList from "@/i18n/messages/jobs-list";
+import shellToday from "@/i18n/messages/shell-today";
 
 /**
  * Checkbox slot: the box stays 20 px; its `after:-inset-3` pseudo-element makes the button
@@ -27,6 +33,8 @@ export const CHECK_HIT = "flex size-11 shrink-0 items-center justify-center";
  * the row shows as done at once; the server refresh then removes it (or brings it back on undo).
  */
 export function useCompleteTask(id: string, title: string) {
+  const t = useT(shellToday);
+  const tc = useT(common);
   const [done, setDone] = useState(false);
   const [pending, start] = useTransition();
   function complete() {
@@ -38,11 +46,11 @@ export function useCompleteTask(id: string, title: string) {
         toast.error(r.error);
         return;
       }
-      toast.success("Attività completata", {
+      toast.success(t("row.taskDone"), {
         description: title,
         duration: 8000, // time to reach "Annulla"
         action: {
-          label: "Annulla",
+          label: tc("undo"),
           onClick: async () => {
             setDone(false);
             const u = await reopenTaskAction(id);
@@ -57,7 +65,10 @@ export function useCompleteTask(id: string, title: string) {
 
 /** One of my tasks in the home list: checkbox (labelled by the title), job, due date, "⋯". */
 export function TodoRowTask({ item, pinned, move, drag }: RowProps<TodoTask>) {
+  const t = useT(shellToday);
+  const tj = useT(jobsList);
   const id = useId();
+  const locale = useLocale();
   const hydrated = useHydrated();
   const { done, pending, complete } = useCompleteTask(item.id, item.title);
   return (
@@ -91,18 +102,18 @@ export function TodoRowTask({ item, pinned, move, drag }: RowProps<TodoTask>) {
                 {item.job.code}
               </Link>
             ) : (
-              <span>Promemoria</span>
+              <span>{t("row.reminder")}</span>
             )}
-            <UrgencyBadge urgency={item.urgency} hideStandard />
+            <UrgencyBadge urgency={item.urgency} hideStandard labelText={tj(`urgency.${item.urgency}`)} />
             <Reasons reasons={item.reasons} />
             {item.dueLabel && (
               <span className="inline-flex h-5 items-center gap-1 rounded-full bg-muted px-2 font-medium whitespace-nowrap">
                 <CalendarDays className="size-3" aria-hidden />
-                <span className="sr-only">Scadenza: </span>
-                {item.dueLabel}
+                <span className="sr-only">{t("row.dueSr")}</span>
+                {locale === "it" || !item.dueDate ? item.dueLabel : shortDayLabel(item.dueDate, romeDateKey(new Date()), locale)}
               </span>
             )}
-            {item.assignedBy && <span>da {item.assignedBy}</span>}
+            {item.assignedBy && <span>{t("row.assignedBy", { name: item.assignedBy })}</span>}
           </div>
         </div>
         <RowMenu label={item.title} kind="task" refId={item.id} pinned={pinned} move={move} canDelete disabled={done} />

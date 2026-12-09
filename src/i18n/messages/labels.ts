@@ -44,11 +44,7 @@ import {
 } from "@/components/customer/document-labels";
 import { STORAGE_LABELS } from "@/server/files/types";
 
-/**
- * SUGGESTED_ACTIONS is an array in the domain with no exported label map. The labels below are
- * the ones the triage view shows (ACTIONS in src/components/mail/settings/triage-rows.ts, not
- * exported): copied here until that map is exported from the domain.
- */
+/** SUGGESTED_ACTIONS is an array in the domain with no exported label map. */
 const SUGGESTED_ACTION_LABELS = {
   rispondi: "Rispondere",
   leggi: "Leggere",

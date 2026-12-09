@@ -1,0 +1,198 @@
+import { defineMessages } from "../define.ts";
+
+/** Project sheet signature: the card on the project page and the dialogs behind its actions. */
+const it = {
+  dialog: {
+    screen: {
+      title: "Firma del cliente",
+      savedAria: "Firma salvata",
+      savedTitle: "Scheda progetto firmata",
+      savedBody: "Progetto {code}, firmata sullo schermo da {signedBy}. Stampala o inviala al cliente.",
+      print: "Stampa scheda firmata",
+      sendEmail: "Invia scheda firmata via email",
+      sent: "Scheda progetto firmata inviata a {email}",
+      subtitle: "Scheda del progetto {code}. Fai firmare il cliente sullo schermo: la firma viene stampata sulla scheda progetto.",
+      nameLabel: "Nome e cognome del firmatario",
+      missing: "Firma mancante: firma nel riquadro",
+      noEmail: "Il cliente non ha un'email",
+    },
+    warn: "La firma attuale verrà sostituita; resta archiviata nella cronologia del progetto.",
+    share: {
+      selectHint: "Seleziona il link e copialo",
+      linkLabel: "Link per la firma",
+      copy: "Copia link",
+      whatsapp: "Invia su WhatsApp",
+      whatsappMissing: "Numero di telefono del cliente mancante o non valido",
+    },
+    link: {
+      title: "Invia link per firmare",
+      validUntil: "Link valido fino al {date}.",
+      withEmail: "Invieremo a {email} un link personale, valido 14 giorni, con la scheda progetto in allegato: il cliente legge le condizioni e firma dal telefono.",
+      noEmail: "Il cliente non ha un'email: crea il link e invialo su WhatsApp o copialo dove preferisci. È valido 14 giorni.",
+      previous: "Il link già inviato (valido fino al {date}) smetterà di funzionare.",
+      emailSent: "Email inviata a {email} con la scheda progetto in allegato.",
+      noEmailHint: "Il cliente non ha un'email: invia il link su WhatsApp o copialo.",
+      create: "Crea link",
+      createAndSend: "Crea e invia link",
+      close: "Chiudi",
+    },
+    paper: {
+      title: "Firmata su carta",
+      saved: "Scheda progetto firmata su carta",
+      description: "Conferma che il cliente ha firmato la scheda progetto stampata. Puoi allegare una foto o il PDF della scansione.",
+      attach: "Allega la scansione",
+      remove: "Rimuovi la scansione",
+      pick: "Scegli foto o PDF",
+      help: "Facoltativa. Le foto vengono ridimensionate; PDF fino a 8 MB.",
+      confirm: "Conferma firma su carta",
+    },
+    scan: {
+      tooLarge: "File troppo grande (massimo 8 MB)",
+      badFormat: "Formato non supportato: usa una foto (JPG, PNG, WebP) o un PDF",
+    },
+    name: {
+      required: "Inserisci nome e cognome (almeno 2 lettere)",
+      tooLong: "Nome e cognome: al massimo {max} caratteri",
+    },
+  },
+  card: {
+    aria: "Firma scheda progetto",
+    action: {
+      screen: "Firma su schermo",
+      link: "Invia link per firmare",
+      paper: "Firmata su carta",
+    },
+    notSigned: "Scheda progetto non ancora firmata.",
+    replace: "Sostituisci la firma",
+    closedReason: "Progetto chiuso: la firma online non è più disponibile",
+    headline: {
+      paper: "Firmata su carta",
+      online: "Firmata online",
+      screen: "Firmata su schermo",
+      by: " da {name}",
+    },
+    signed: {
+      at: "il {when}",
+      ip: "IP {ip}",
+      recordedBy: "registrata da {name}",
+      customer: "cliente",
+      imageAlt: "Firma di {name}",
+      scan: "Vedi scansione",
+    },
+    link: {
+      copied: "Link copiato",
+      copyFailed: "Copia non riuscita: apri «Invia link per firmare» per un nuovo link",
+      closed: "Link per la firma non più valido: il progetto è chiuso.",
+      expired: "Link per la firma scaduto il {date}.",
+      active: "Link per la firma attivo, valido fino al {date}.",
+      copy: "Copia link",
+    },
+  },
+  replace: {
+    title: "Sostituire la firma?",
+    descriptionAt:
+      "La scheda progetto risulta già {state} il {when}. Continuando, la firma attuale verrà sostituita: resta archiviata nella cronologia del progetto.",
+    descriptionPlain:
+      "La scheda progetto risulta già firmata. Continuando, la firma attuale verrà sostituita: resta archiviata nella cronologia del progetto.",
+    cancel: "Annulla",
+    confirm: "Sostituisci la firma",
+  },
+} as const;
+
+export default defineMessages("jobs-signature", it, {
+  dialog: {
+    screen: {
+      title: "Potpis klijenta",
+      savedAria: "Potpis spremljen",
+      savedTitle: "Projektni list potpisan",
+      savedBody: "Projekt {code}, potpisan na zaslonu: {signedBy}. Ispiši ga ili pošalji klijentu.",
+      print: "Ispiši potpisani list",
+      sendEmail: "Pošalji potpisani list e-mailom",
+      sent: "Potpisani projektni list poslan na {email}",
+      subtitle: "Projektni list {code}. Neka klijent potpiše na zaslonu: potpis se ispisuje na projektnom listu.",
+      nameLabel: "Ime i prezime potpisnika",
+      missing: "Nedostaje potpis: potpiši u okviru",
+      noEmail: "Klijent nema e-mail adresu",
+    },
+    warn: "Trenutni potpis bit će zamijenjen; ostaje arhiviran u povijesti projekta.",
+    share: {
+      selectHint: "Odaberi poveznicu i kopiraj je",
+      linkLabel: "Poveznica za potpis",
+      copy: "Kopiraj poveznicu",
+      whatsapp: "Pošalji preko WhatsAppa",
+      whatsappMissing: "Broj telefona klijenta nedostaje ili nije ispravan",
+    },
+    link: {
+      title: "Pošalji poveznicu za potpis",
+      validUntil: "Poveznica vrijedi do {date}.",
+      withEmail: "Poslat ćemo na {email} osobnu poveznicu, koja vrijedi 14 dana, s projektnim listom u prilogu: klijent čita uvjete i potpisuje s telefona.",
+      noEmail: "Klijent nema e-mail adresu: stvori poveznicu i pošalji je preko WhatsAppa ili je kopiraj kamo želiš. Vrijedi 14 dana.",
+      previous: "Poveznica koja je već poslana (vrijedi do {date}) prestat će raditi.",
+      emailSent: "E-mail poslan na {email} s projektnim listom u prilogu.",
+      noEmailHint: "Klijent nema e-mail adresu: pošalji poveznicu preko WhatsAppa ili je kopiraj.",
+      create: "Stvori poveznicu",
+      createAndSend: "Stvori i pošalji poveznicu",
+      close: "Zatvori",
+    },
+    paper: {
+      title: "Potpis na papiru",
+      saved: "Projektni list potpisan na papiru",
+      description: "Potvrdi da je klijent potpisao ispisani projektni list. Možeš priložiti fotografiju ili PDF skena.",
+      attach: "Priloži sken",
+      remove: "Ukloni sken",
+      pick: "Odaberi fotografiju ili PDF",
+      help: "Neobavezno. Fotografije se smanjuju; PDF do 8 MB.",
+      confirm: "Potvrdi potpis na papiru",
+    },
+    scan: {
+      tooLarge: "Datoteka je prevelika (najviše 8 MB)",
+      badFormat: "Format nije podržan: koristi fotografiju (JPG, PNG, WebP) ili PDF",
+    },
+    name: {
+      required: "Unesi ime i prezime (najmanje 2 slova)",
+      tooLong: "Ime i prezime: najviše {max} znakova",
+    },
+  },
+  card: {
+    aria: "Potpis projektnog lista",
+    action: {
+      screen: "Potpis na zaslonu",
+      link: "Pošalji poveznicu za potpis",
+      paper: "Potpisan na papiru",
+    },
+    notSigned: "Projektni list još nije potpisan.",
+    replace: "Zamijeni potpis",
+    closedReason: "Projekt je zatvoren: potpis putem poveznice više nije dostupan",
+    headline: {
+      paper: "Potpis na papiru",
+      online: "Potpis online",
+      screen: "Potpis na zaslonu",
+      by: " · {name}",
+    },
+    signed: {
+      at: "{when}",
+      ip: "IP adresa: {ip}",
+      recordedBy: "unos: {name}",
+      customer: "klijent",
+      imageAlt: "Potpis: {name}",
+      scan: "Pogledaj skenirani dokument",
+    },
+    link: {
+      copied: "Poveznica kopirana",
+      copyFailed: "Kopiranje nije uspjelo: otvori „Pošalji poveznicu za potpis“ za novu poveznicu",
+      closed: "Poveznica za potpis više nije važeća: projekt je zatvoren.",
+      expired: "Poveznica za potpis istekla je {date}.",
+      active: "Poveznica za potpis aktivna je i vrijedi do {date}.",
+      copy: "Kopiraj poveznicu",
+    },
+  },
+  replace: {
+    title: "Zamijeniti potpis?",
+    descriptionAt:
+      "Projektni list već ima potpis ({state}, {when}). Nastavkom se trenutni potpis zamjenjuje i ostaje arhiviran u povijesti projekta.",
+    descriptionPlain:
+      "Projektni list već je potpisan. Nastavkom se trenutni potpis zamjenjuje i ostaje arhiviran u povijesti projekta.",
+    cancel: "Odustani",
+    confirm: "Zamijeni potpis",
+  },
+});

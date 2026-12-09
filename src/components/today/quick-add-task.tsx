@@ -14,6 +14,11 @@ import { categoryColorClass, type CategoryRef } from "@/domain/categories";
 import { addDaysKey, romeDateKey } from "@/domain/rome-time";
 import { isTerminal } from "@/domain/status";
 import { useHydrated } from "@/hooks/use-hydrated";
+import { useLocale, useT } from "@/i18n/client";
+import type { Locale } from "@/i18n/locales";
+import common from "@/i18n/messages/common";
+import shellToday from "@/i18n/messages/shell-today";
+import { tFor } from "@/i18n/translate";
 import { cn } from "@/lib/utils";
 import type { SearchJob, SearchResult } from "@/server/search";
 
@@ -21,11 +26,11 @@ export type TaskUser = { id: string; name: string };
 export type DueChoice = "nessuna" | "oggi" | "domani" | "data";
 export const TASK_TITLE_MAX = 200;
 
-const DUE_OPTIONS: { key: DueChoice; label: string }[] = [
-  { key: "nessuna", label: "Nessuna" },
-  { key: "oggi", label: "Oggi" },
-  { key: "domani", label: "Domani" },
-  { key: "data", label: "Data" },
+const DUE_OPTIONS: { key: DueChoice; labelKey: "quick.dueNone" | "quick.dueToday" | "quick.dueTomorrow" | "quick.dueDate" }[] = [
+  { key: "nessuna", labelKey: "quick.dueNone" },
+  { key: "oggi", labelKey: "quick.dueToday" },
+  { key: "domani", labelKey: "quick.dueTomorrow" },
+  { key: "data", labelKey: "quick.dueDate" },
 ];
 
 /** Rome day for the chosen chip (computed when saving, so a dialog left open over midnight stays right). */
@@ -51,12 +56,13 @@ export function DueField({
   disabled?: boolean;
   compact?: boolean;
 }) {
+  const t = useT(shellToday);
   const labelId = useId();
   const dateId = useId();
   return (
     <div className="grid gap-2">
       <span id={labelId} className={cn("text-sm leading-none font-medium", compact && "sr-only")}>
-        Scadenza
+        {t("quick.dueLabel")}
       </span>
       <div className="flex flex-wrap items-center gap-2">
         <ToggleGroup
@@ -74,14 +80,14 @@ export function DueField({
               value={o.key}
               className="h-11 px-3 text-muted-foreground data-[state=on]:bg-muted data-[state=on]:font-semibold data-[state=on]:text-foreground md:h-8"
             >
-              {o.label}
+              {t(o.labelKey)}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
         {choice === "data" && (
           <>
             <Label htmlFor={dateId} className="sr-only">
-              Data di scadenza
+              {t("quick.dueDateLabel")}
             </Label>
             <Input
               id={dateId}
@@ -116,13 +122,14 @@ export function AssigneeSelect({
   disabled?: boolean;
   compact?: boolean;
 }) {
+  const t = useT(shellToday);
   const id = useId();
   const me = users.find((u) => u.id === meId);
   const others = users.filter((u) => u.id !== meId);
   return (
     <div className="grid gap-2">
       <Label htmlFor={id} className={cn(compact && "sr-only")}>
-        Per chi
+        {t("quick.assignee")}
       </Label>
       <Select value={value} onValueChange={onChange} disabled={disabled}>
         <SelectTrigger id={id} className="h-11! w-full min-w-0 md:h-8!">
@@ -131,7 +138,7 @@ export function AssigneeSelect({
         <SelectContent>
           {me && (
             <SelectItem value={me.id} className="min-h-11 md:min-h-8">
-              {me.name} (io)
+              {t("quick.assigneeMe", { name: me.name })}
             </SelectItem>
           )}
           {others.map((u) => (
@@ -149,6 +156,7 @@ type PickedJob = { id: string; code: string; categories: CategoryRef[] };
 
 /** Optional job: search on /api/search (open jobs only), then a removable chip. */
 function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onChange: (j: PickedJob | null) => void; disabled?: boolean }) {
+  const t = useT(shellToday);
   const id = useId();
   const [q, setQ] = useState("");
   const [result, setResult] = useState<{ q: string; jobs: SearchJob[] }>({ q: "", jobs: [] });
@@ -175,7 +183,7 @@ function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onC
   if (value) {
     return (
       <div className="grid gap-2">
-        <span className="text-sm leading-none font-medium">Progetto</span>
+        <span className="text-sm leading-none font-medium">{t("quick.job")}</span>
         <div data-testid="task-job" className="flex min-h-11 items-center gap-2 rounded-lg border bg-muted/40 pr-1 pl-3 md:min-h-9">
           <span className={cn("size-2 shrink-0 rounded-full", categoryColorClass(value.categories[0]?.color).dot)} aria-hidden />
           <span className="flex-1 font-mono text-sm font-medium">{value.code}</span>
@@ -184,7 +192,7 @@ function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onC
             variant="ghost"
             size="icon"
             className="size-11 text-muted-foreground md:size-7"
-            aria-label="Togli il progetto"
+            aria-label={t("quick.jobRemove")}
             onClick={() => onChange(null)}
             disabled={disabled}
           >
@@ -197,7 +205,7 @@ function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onC
   const jobs = term.length >= 2 && result.q === term ? result.jobs : [];
   return (
     <div className="grid gap-2">
-      <Label htmlFor={id}>Progetto (facoltativo)</Label>
+      <Label htmlFor={id}>{t("quick.jobOptional")}</Label>
       <div className="relative">
         <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <Input
@@ -205,7 +213,7 @@ function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onC
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Codice, titolo o cliente"
+          placeholder={t("quick.jobPlaceholder")}
           autoComplete="off"
           enterKeyHint="search"
           className="h-11 pl-9 md:h-9"
@@ -216,10 +224,10 @@ function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onC
         <div aria-live="polite" className="text-sm">
           {loading ? (
             <p className="flex items-center gap-2 px-1 text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" aria-hidden /> Cerco…
+              <Loader2 className="size-4 animate-spin" aria-hidden /> {t("quick.jobSearching")}
             </p>
           ) : jobs.length === 0 ? (
-            <p className="px-1 text-muted-foreground">Nessun progetto aperto trovato.</p>
+            <p className="px-1 text-muted-foreground">{t("quick.jobNone")}</p>
           ) : (
             <ul className="divide-y overflow-hidden rounded-lg border">
               {jobs.map((j) => (
@@ -248,14 +256,19 @@ function JobPicker({ value, onChange, disabled }: { value: PickedJob | null; onC
   );
 }
 
-/** Toast after a save: "Attività aggiunta" or "Attività assegnata a <nome>". */
-export function addedToast(users: TaskUser[], meId: string, assigneeId: string) {
+/**
+ * Toast after a save: "Attività aggiunta" or "Attività assegnata a <nome>". `locale` is the
+ * viewer's language (Italian by default, as before the catalogs).
+ */
+export function addedToast(users: TaskUser[], meId: string, assigneeId: string, locale: Locale = "it") {
+  const t = tFor(shellToday, locale);
   const who = users.find((u) => u.id === assigneeId);
-  toast.success(assigneeId === meId || !who ? "Attività aggiunta" : `Attività assegnata a ${who.name}`);
+  toast.success(assigneeId === meId || !who ? t("quick.added") : t("quick.assigned", { name: who.name }));
 }
 
 /** Home "+ Attività": title, due chips, optional job, assignee (default: me). */
 export function QuickAddTask({ users, meId }: { users: TaskUser[]; meId: string }) {
+  const t = useT(shellToday);
   const hydrated = useHydrated();
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState(0);
@@ -268,11 +281,11 @@ export function QuickAddTask({ users, meId }: { users: TaskUser[]; meId: string 
           setOpen(true);
         }}
         disabled={!hydrated}
-        aria-label="Nuova attività"
+        aria-label={t("quick.open")}
         className="h-11 md:h-9"
       >
         <Plus aria-hidden />
-        Attività
+        {t("quick.button")}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
@@ -293,6 +306,9 @@ export function QuickAddTask({ users, meId }: { users: TaskUser[]; meId: string 
 }
 
 function TaskForm({ users, meId, onDone }: { users: TaskUser[]; meId: string; onDone: () => void }) {
+  const t = useT(shellToday);
+  const tc = useT(common);
+  const locale = useLocale();
   const ids = { title: useId(), error: useId() };
   const [title, setTitle] = useState("");
   const [due, setDue] = useState<{ choice: DueChoice; date: string }>({ choice: "nessuna", date: "" });
@@ -304,7 +320,7 @@ function TaskForm({ users, meId, onDone }: { users: TaskUser[]; meId: string; on
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim()) {
-      setError("Scrivi cosa c'è da fare");
+      setError(t("quick.required"));
       document.getElementById(ids.title)?.focus();
       return;
     }
@@ -315,7 +331,7 @@ function TaskForm({ users, meId, onDone }: { users: TaskUser[]; meId: string; on
         setError(r.error);
         return;
       }
-      addedToast(users, meId, assigneeId);
+      addedToast(users, meId, assigneeId, locale);
       onDone();
     });
   }
@@ -323,18 +339,18 @@ function TaskForm({ users, meId, onDone }: { users: TaskUser[]; meId: string; on
   return (
     <form onSubmit={submit} className="grid gap-5" noValidate>
       <DialogHeader>
-        <DialogTitle>Nuova attività</DialogTitle>
-        <DialogDescription>Un promemoria per te o per un collega, anche legato a un progetto.</DialogDescription>
+        <DialogTitle>{t("quick.title")}</DialogTitle>
+        <DialogDescription>{t("quick.description")}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-2">
-        <Label htmlFor={ids.title}>Cosa c&apos;è da fare</Label>
+        <Label htmlFor={ids.title}>{t("quick.what")}</Label>
         <Input
           id={ids.title}
           value={title}
           maxLength={TASK_TITLE_MAX}
           autoComplete="off"
           enterKeyHint="done"
-          placeholder="Es. Richiamare il cliente, preparare le bozze…"
+          placeholder={t("quick.placeholder")}
           onChange={(e) => setTitle(e.target.value)}
           aria-invalid={error && !title.trim() ? true : undefined}
           aria-describedby={error ? ids.error : undefined}
@@ -352,11 +368,11 @@ function TaskForm({ users, meId, onDone }: { users: TaskUser[]; meId: string; on
       )}
       <DialogFooter>
         <Button type="button" variant="outline" className="h-11 md:h-9" onClick={onDone} disabled={pending}>
-          Annulla
+          {tc("cancel")}
         </Button>
         <Button type="submit" className="h-11 md:h-9" disabled={pending}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          Aggiungi
+          {tc("add")}
         </Button>
       </DialogFooter>
     </form>

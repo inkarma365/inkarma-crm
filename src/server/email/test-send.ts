@@ -1,6 +1,10 @@
 import type { Db } from "@/db/client";
 import type { Deps } from "@/server/deps";
-import { UserError } from "@/server/errors";
+import type { Locale } from "@/i18n/locales";
+import notifyEmail from "@/i18n/messages/notify-email";
+import notifyErrors from "@/i18n/messages/notify-errors";
+import { tFor } from "@/i18n/translate";
+import { userError } from "@/server/errors";
 import { SMTP_MISSING } from "@/server/mailer";
 import { getBrandLogo, logoUrl } from "@/server/brand-logo";
 import { getSettings } from "@/server/settings";
@@ -12,9 +16,9 @@ import { logoAttachments, type ComposedEmail } from "./send";
 
 export const TEST_SEND_LIMIT = 10;
 export const TEST_SEND_WINDOW_MS = 10 * 60 * 1000;
-export const TEST_PREFIX = "[Prova] ";
-export const TEST_RATE_LIMITED = "Hai inviato troppe prove: riprova tra qualche minuto";
-export const TEST_NO_EMAIL = "Aggiungi un indirizzo email al tuo account per ricevere la prova";
+export const TEST_PREFIX = notifyEmail.it.testPrefix;
+export const TEST_RATE_LIMITED = notifyErrors.it.email.rateLimited;
+export const TEST_NO_EMAIL = notifyErrors.it.email.noAddress;
 
 const g = globalThis as { __crmTestEmailSends?: Map<string, number[]> };
 
@@ -25,7 +29,7 @@ export function takeTestSendSlot(userId: string, now: Date = new Date()): void {
   const recent = (store.get(userId) ?? []).filter((at: number) => at > t - TEST_SEND_WINDOW_MS);
   if (recent.length >= TEST_SEND_LIMIT) {
     store.set(userId, recent);
-    throw new UserError(TEST_RATE_LIMITED);
+    throw userError(notifyErrors, "email.rateLimited");
   }
   recent.push(t);
   store.set(userId, recent);
@@ -36,14 +40,22 @@ export function resetTestSendLimits(): void {
   g.__crmTestEmailSends?.clear();
 }
 
-export function previewEmail(db: Db, key: string, baseUrl: string, draft?: EmailDraft, logoSrc: "url" | "cid" = "url"): ComposedEmail {
+export function previewEmail(
+  db: Db,
+  key: string,
+  baseUrl: string,
+  draft?: EmailDraft,
+  logoSrc: "url" | "cid" = "url",
+  /** Language of the operator: the team email sample follows it (default Italian). */
+  locale: Locale = "it",
+): ComposedEmail {
   const kind = findEmailKind(key);
-  if (!kind) throw new UserError("Email non trovata");
+  if (!kind) throw userError(notifyErrors, "email.notFound");
   const settings = getSettings(db);
   const image = brandWithLogo(db, settings).logo;
   // the preview shows the logo from its public URL; the test send attaches it inline like a real email
   const logo = image ? { image, url: logoSrc === "cid" ? "cid" : logoUrl(baseUrl, getBrandLogo(db)!) } : undefined;
-  return kind.build(settings, { baseUrl, draft, logo });
+  return kind.build(settings, { baseUrl, draft, logo, locale });
 }
 
 /**
@@ -53,18 +65,19 @@ export function previewEmail(db: Db, key: string, baseUrl: string, draft?: Email
 export async function sendTestEmail(
   db: Db,
   deps: Pick<Deps, "mailer" | "baseUrl" | "now">,
-  input: { key: string; draft?: EmailDraft; user: { id: string; email: string | null | undefined } },
+  input: { key: string; draft?: EmailDraft; user: { id: string; email: string | null | undefined }; locale?: Locale },
 ): Promise<{ to: string }> {
   const to = input.user.email?.trim();
-  if (!to) throw new UserError(TEST_NO_EMAIL);
-  const mail = previewEmail(db, input.key, deps.baseUrl, input.draft, "cid");
+  if (!to) throw userError(notifyErrors, "email.noAddress");
+  const locale = input.locale ?? "it";
+  const mail = previewEmail(db, input.key, deps.baseUrl, input.draft, "cid", locale);
   const attachments = logoAttachments(brandWithLogo(db, getSettings(db)));
   takeTestSendSlot(input.user.id, deps.now());
   try {
-    await deps.mailer.send({ to, subject: `${TEST_PREFIX}${mail.subject}`, text: mail.text, html: mail.html, ...(attachments.length ? { attachments } : {}) });
+    await deps.mailer.send({ to, subject: `${tFor(notifyEmail, locale)("testPrefix")}${mail.subject}`, text: mail.text, html: mail.html, meta: { kind: "prova", byUserId: input.user.id }, ...(attachments.length ? { attachments } : {}) });
   } catch (e) {
     console.error("[email-test]", e instanceof Error ? e.message : e);
-    throw new UserError(e instanceof Error && e.message === SMTP_MISSING ? SMTP_MISSING : "Invio della prova non riuscito: riprova tra poco");
+    throw userError(notifyErrors, e instanceof Error && e.message === SMTP_MISSING ? "email.smtpMissing" : "email.testFailed");
   }
   return { to };
 }

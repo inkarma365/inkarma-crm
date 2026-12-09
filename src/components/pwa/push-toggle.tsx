@@ -7,6 +7,8 @@ import { sendTestPushAction } from "@/app/(app)/profilo/actions";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { useT } from "@/i18n/client";
+import shellPwa from "@/i18n/messages/shell-pwa";
 import { isIos, isStandalone } from "@/lib/pwa";
 import { HIT_44 } from "@/lib/utils";
 
@@ -20,14 +22,14 @@ type State =
   | "off"
   | "on";
 
-const MESSAGES: Partial<Record<State, string>> = {
-  unsupported: "Questo browser non supporta le notifiche push.",
-  "ios-not-installed":
-    "Su iPhone e iPad le notifiche arrivano solo all'app installata: in Safari tocca Condividi → Aggiungi a Home, apri inKarma dalla schermata Home e attivale da qui.",
-  "not-configured": "Notifiche push non configurate sul server",
-  "no-worker": "Servizio notifiche non ancora pronto: ricarica la pagina e riprova.",
-  denied: "Hai bloccato le notifiche per questo sito: riattivale dalle impostazioni del browser, poi ricarica la pagina.",
-};
+/** The message under the switch for each blocked state (keys of the `push` catalog). */
+const MESSAGE_KEYS = {
+  unsupported: "push.unsupported",
+  "ios-not-installed": "push.iosNotInstalled",
+  "not-configured": "push.notConfigured",
+  "no-worker": "push.noWorker",
+  denied: "push.denied",
+} as const;
 
 /** VAPID public key (base64url) → bytes for pushManager.subscribe. */
 function keyBytes(base64url: string): Uint8Array<ArrayBuffer> {
@@ -64,6 +66,7 @@ async function saveOnServer(sub: PushSubscription, method: "POST" | "DELETE"): P
  * `publicKey` is null when the server has no VAPID keys.
  */
 export function PushToggle({ publicKey, accountPushEnabled }: { publicKey: string | null; accountPushEnabled: boolean }) {
+  const t = useT(shellPwa);
   const [state, setState] = useState<State>("loading");
   const [busy, setBusy] = useState(false);
   const [testing, startTest] = useTransition();
@@ -109,7 +112,7 @@ export function PushToggle({ publicKey, accountPushEnabled }: { publicKey: strin
       throw new Error("save");
     }
     setState("on");
-    toast.success("Notifiche attive su questo dispositivo");
+    toast.success(t("push.enabled"));
   };
 
   const disable = async () => {
@@ -120,7 +123,7 @@ export function PushToggle({ publicKey, accountPushEnabled }: { publicKey: strin
       await sub.unsubscribe();
     }
     setState("off");
-    toast.success("Notifiche disattivate su questo dispositivo");
+    toast.success(t("push.disabled"));
   };
 
   const toggle = async (on: boolean) => {
@@ -128,7 +131,7 @@ export function PushToggle({ publicKey, accountPushEnabled }: { publicKey: strin
     try {
       await (on ? enable() : disable());
     } catch {
-      toast.error("Impossibile cambiare le notifiche su questo dispositivo. Riprova.");
+      toast.error(t("push.failed"));
       await refresh().catch(() => {});
     } finally {
       setBusy(false);
@@ -138,11 +141,12 @@ export function PushToggle({ publicKey, accountPushEnabled }: { publicKey: strin
   const test = () =>
     startTest(async () => {
       const res = await sendTestPushAction();
-      if (res.ok) toast.success("Notifica di prova inviata");
+      if (res.ok) toast.success(t("push.testSent"));
       else toast.error(res.error);
     });
 
-  const message = MESSAGES[state];
+  const messageKey = state in MESSAGE_KEYS ? MESSAGE_KEYS[state as keyof typeof MESSAGE_KEYS] : null;
+  const message = messageKey ? t(messageKey) : undefined;
   const switchable = state === "on" || state === "off";
 
   return (
@@ -150,12 +154,12 @@ export function PushToggle({ publicKey, accountPushEnabled }: { publicKey: strin
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
           <Label htmlFor="push-device" className="text-sm font-medium">
-            Notifiche su questo dispositivo
+            {t("push.label")}
           </Label>
           <p id="push-device-status" className="mt-0.5 text-sm text-muted-foreground" aria-live="polite">
-            {state === "loading" && "Verifica in corso…"}
-            {state === "on" && "Attive: questo dispositivo riceve le notifiche."}
-            {state === "off" && "Disattivate su questo dispositivo."}
+            {state === "loading" && t("push.loading")}
+            {state === "on" && t("push.on")}
+            {state === "off" && t("push.off")}
             {message}
           </p>
         </div>
@@ -170,14 +174,14 @@ export function PushToggle({ publicKey, accountPushEnabled }: { publicKey: strin
       </div>
       {state === "on" && !accountPushEnabled && (
         <p className="text-sm text-amber-700 dark:text-amber-400">
-          «Notifiche push» è disattivato nel tuo profilo: riattivalo per ricevere le notifiche del team.
+          {t("push.accountOff")}
         </p>
       )}
       {state === "on" && (
         <div>
           <Button variant="outline" className="min-h-11 md:min-h-9" onClick={test} disabled={testing}>
             <BellRing aria-hidden />
-            Invia notifica di prova
+            {t("push.testSend")}
           </Button>
         </div>
       )}

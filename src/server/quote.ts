@@ -1,22 +1,27 @@
 import { eq } from "drizzle-orm";
-import { z } from "@/lib/zod-it";
+import { vmsg, z } from "@/lib/zod-it";
 import type { Db } from "@/db/client";
 import { customer, job, jobAssignee, note, user, type QuoteResponse } from "@/db/schema";
 import { projectHref } from "@/domain/paths";
 import { cleanPersonName, NAME_ERROR, NAME_MAX, NAME_TOO_LONG, personNameError } from "@/domain/person-name";
 import { isTerminal, type Status } from "@/domain/status";
 import { formatEuro, formatWhen } from "@/lib/format";
+import { makeFormat } from "@/i18n/format";
+import notifyErrors from "@/i18n/messages/notify-errors";
+import notifyText from "@/i18n/messages/notify-text";
+import { tFor } from "@/i18n/translate";
 import { quoteValidUntil } from "@/domain/quote-follow-up";
 import { formatQuoteAmount } from "@/domain/quote-totals";
 import { quoteUrl } from "@/domain/quote-token";
+import type { Locale } from "@/i18n/locales";
 import type { Deps } from "@/server/deps";
-import { UserError } from "@/server/errors";
+import { userError } from "@/server/errors";
 import { fireNotify, type Job } from "@/server/jobs";
 import { renderQuotePdf } from "@/pdf/quote";
 import { createQuoteLink, loadQuotePdfData, quoteLinkByToken } from "@/server/quote-link";
 import { getSettings } from "@/server/settings";
 import { BUTTON_PROPOSAL_QUOTE } from "@/server/email/content";
-import { changeStatus, STALE_STATUS, type ChangeStatusResult } from "@/server/status";
+import { changeStatus, type ChangeStatusInput, type ChangeStatusResult } from "@/server/status";
 
 export type QuoteDecision = "approve" | "reject";
 export type QuoteChannel = "telefono" | "email" | "di_persona";
@@ -32,11 +37,9 @@ const DECISION_STATUS = { approve: "approvato", reject: "rifiutato" } as const;
 
 export const QUOTE_MAX_CENTS = 100_000_000; // 1.000.000,00 €
 export const QUOTE_DESCRIPTION_MAX = 2000;
-export const QUOTE_NO_PENDING = "Nessun preventivo in attesa di risposta";
-export const QUOTE_VIA_DIALOG =
-  "Per passare a «Proposta inviata» usa «Invia preventivo»: servono importo e descrizione";
-export const QUOTE_ANSWER_VIA_DIALOG =
-  "Il preventivo attende la risposta del cliente: per approvarlo o rifiutarlo usa «Registra risposta»";
+export const QUOTE_NO_PENDING = notifyErrors.it.quote.noPending;
+export const QUOTE_VIA_DIALOG = notifyErrors.it.quote.viaDialog;
+export const QUOTE_ANSWER_VIA_DIALOG = notifyErrors.it.quote.answerViaDialog;
 
 /**
  * Routing rules for generic status changes (changeStatusAction):
@@ -46,10 +49,33 @@ export const QUOTE_ANSWER_VIA_DIALOG =
  * `from` is the status the operator saw; changeStatus rejects it when it is not the current one.
  * Returns the Italian reason, or null when the change is allowed.
  */
-export function manualStatusError(to: Status, from?: Status): string | null {
-  if (to === "proposta_inviata") return QUOTE_VIA_DIALOG;
-  if (from === "proposta_inviata" && (to === "approvato" || to === "rifiutato")) return QUOTE_ANSWER_VIA_DIALOG;
+export function manualStatusError(to: Status, from?: Status, locale: Locale = "it"): string | null {
+  const t = tFor(notifyErrors, locale);
+  if (to === "proposta_inviata") return t("quote.viaDialog");
+  if (from === "proposta_inviata" && (to === "approvato" || to === "rifiutato")) return t("quote.answerViaDialog");
   return null;
+}
+
+/**
+ * A status change asked by a person or an agent (not the quote flow): `manualStatusError` is checked
+ * inside the status transaction against the status the job really has, so a stale caller can never
+ * skip the quote dialog. Throws UserError with the Italian reason (QUOTE_VIA_DIALOG / QUOTE_ANSWER_VIA_DIALOG).
+ */
+export function changeStatusManually(db: Db, input: ChangeStatusInput, deps: Deps): Promise<ChangeStatusResult> {
+  const hook = input.inTransaction;
+  return changeStatus(
+    db,
+    {
+      ...input,
+      inTransaction: (tx, current) => {
+        const extras = hook?.(tx, current); // the caller's own checks first (the API's If-Match)
+        const blocked = manualStatusError(input.to, current.status);
+        if (blocked) throw userError(notifyErrors, blocked === QUOTE_VIA_DIALOG ? "quote.viaDialog" : "quote.answerViaDialog");
+        return extras;
+      },
+    },
+    deps,
+  );
 }
 
 /** The job's quote amount as its customer reads it ("… + IVA" / "… IVA inclusa"); "" without a quote. */
@@ -72,6 +98,7 @@ export function quoteAwaitingAnswer(j: Pick<Job, "status" | "quoteVersion" | "qu
  * Internal note text archiving a recorded answer before a revision clears it: version, amount,
  * decision, name, channel, IP, operator who recorded it, date and time (Europe/Rome).
  */
+// i18n: data (the archived note is stored in Italian)
 export function archivedResponseText(
   r: QuoteResponse,
   amountCents: number | null,
@@ -94,13 +121,15 @@ export function archivedResponseText(
 
 /** Throws UserError with the Italian message; returns the trimmed description. */
 export function validateQuote(amountCents: number, description: string): string {
-  if (!Number.isSafeInteger(amountCents)) throw new UserError("Importo non valido");
-  if (amountCents <= 0) throw new UserError("L'importo deve essere maggiore di zero");
-  if (amountCents > QUOTE_MAX_CENTS) throw new UserError(`L'importo non può superare ${formatEuro(QUOTE_MAX_CENTS)}`);
+  if (!Number.isSafeInteger(amountCents)) throw userError(notifyErrors, "quote.amountInvalid");
+  if (amountCents <= 0) throw userError(notifyErrors, "quote.amountPositive");
+  if (amountCents > QUOTE_MAX_CENTS) {
+    throw userError(notifyErrors, "quote.amountMax", { max: formatEuro(QUOTE_MAX_CENTS) });
+  }
   const d = (typeof description === "string" ? description : "").trim();
-  if (!d) throw new UserError("Scrivi la descrizione del preventivo");
+  if (!d) throw userError(notifyErrors, "quote.descriptionRequired");
   if (d.length > QUOTE_DESCRIPTION_MAX) {
-    throw new UserError(`La descrizione può contenere al massimo ${QUOTE_DESCRIPTION_MAX} caratteri`);
+    throw userError(notifyErrors, "quote.descriptionLong", { max: QUOTE_DESCRIPTION_MAX });
   }
   return d;
 }
@@ -168,8 +197,8 @@ export async function sendQuote(db: Db, input: SendQuoteInput, deps: Deps): Prom
       allowSame: true,
       emailOverride: getSettings(db).quoteTemplate,
       inTransaction: (tx, current) => {
-        if (isTerminal(current.status)) throw new UserError("Il progetto è chiuso: non si può inviare un preventivo");
-        if (input.expectedVersion !== undefined && current.quoteVersion !== input.expectedVersion) throw new UserError(STALE_STATUS);
+        if (isTerminal(current.status)) throw userError(notifyErrors, "quote.projectClosed");
+        if (input.expectedVersion !== undefined && current.quoteVersion !== input.expectedVersion) throw userError(notifyErrors, "job.stale");
         version = current.quoteVersion + 1;
         const previous = current.quoteResponse;
         if (previous) {
@@ -349,11 +378,15 @@ async function respondToQuoteForJob(
     throw e;
   }
 
-  const amount = found.quoteAmountCents == null ? "" : ` · ${formatEuro(found.quoteAmountCents)}`;
   fireNotify(deps, {
     userIds: assigneeIds(db, found.id),
-    title: `Preventivo ${decision}${afterExpiry && decision === "approvato" ? " dopo la scadenza" : ""} · ${found.code}`,
-    body: `${input.name}, dalla pagina pubblica${amount}`,
+    text: (locale) => {
+      const t = tFor(notifyText, locale);
+      const key =
+        decision === "rifiutato" ? "quote.rejectedTitle" : afterExpiry ? "quote.approvedLateTitle" : "quote.approvedTitle";
+      const amount = found.quoteAmountCents == null ? "" : ` · ${makeFormat(locale).euro(found.quoteAmountCents)}`;
+      return { title: t(key, { code: found.code }), body: `${t("quote.fromPage", { name: input.name })}${amount}` };
+    },
     url: projectHref(found.id),
   });
   return { result: "ok", job: reload(db, found.id) };
@@ -376,8 +409,8 @@ export type RecordQuoteResponseInput = {
 
 const recordSchema = z.object({
   jobId: z.string().min(1),
-  decision: z.enum(["approve", "reject"], { error: "Scegli approvato o rifiutato" }),
-  channel: z.enum(["telefono", "email", "di_persona"], { error: "Scegli il canale della risposta" }),
+  decision: z.enum(["approve", "reject"], { error: vmsg(notifyErrors, "quote.decisionInvalid") }),
+  channel: z.enum(["telefono", "email", "di_persona"], { error: vmsg(notifyErrors, "quote.channelInvalid") }),
   byUserId: z.string().min(1),
   sendEmail: z.boolean().optional(),
   version: z.number().int().min(1).optional(),
@@ -405,10 +438,10 @@ export async function recordQuoteResponse(
       byUserId: input.byUserId,
       sendEmail: input.sendEmail ?? true,
       inTransaction: (_tx, current) => {
-        if (input.version !== undefined && current.quoteVersion !== input.version) throw new UserError(STALE_STATUS);
+        if (input.version !== undefined && current.quoteVersion !== input.version) throw userError(notifyErrors, "job.stale");
         const kind = blocked(current, current.quoteVersion);
-        if (kind === "already") throw new UserError("La risposta a questo preventivo è già registrata");
-        if (kind) throw new UserError(QUOTE_NO_PENDING);
+        if (kind === "already") throw userError(notifyErrors, "quote.alreadyAnswered");
+        if (kind) throw userError(notifyErrors, "quote.noPending");
         seen.code = current.code;
         seen.amount = current.quoteAmountCents;
         return {
@@ -420,8 +453,13 @@ export async function recordQuoteResponse(
   );
   fireNotify(deps, {
     userIds: assigneeIds(db, input.jobId).filter((u) => u !== input.byUserId),
-    title: `Preventivo ${decision} · ${seen.code}`,
-    body: `Risposta ricevuta via ${CHANNEL_TEXT[input.channel]}${seen.amount == null ? "" : ` · ${formatEuro(seen.amount)}`}`,
+    text: (locale) => {
+      const t = tFor(notifyText, locale);
+      return {
+        title: t(decision === "approvato" ? "quote.approvedTitle" : "quote.rejectedTitle", { code: seen.code }),
+        body: `${t(`quote.received.${input.channel}`)}${seen.amount == null ? "" : ` · ${makeFormat(locale).euro(seen.amount)}`}`,
+      };
+    },
     url: projectHref(input.jobId),
   });
   return r;

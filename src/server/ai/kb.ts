@@ -7,12 +7,13 @@ import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { aiKbDoc, mailAccount, mailAccountKb } from "@/db/schema";
 import { kbDocSchema, type KbDocInput } from "@/domain/mail/validation";
-import { UserError } from "@/server/errors";
+import ai from "@/i18n/messages/mailsrv-ai";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { userError } from "@/server/errors";
 import { assertMailAdmin, type MailUser } from "@/server/mail/access";
 
 export type KbDoc = typeof aiKbDoc.$inferSelect & { accountIds: string[] };
 
-const NOT_FOUND = "Documento non trovato";
 const ORDER = [asc(aiKbDoc.sortOrder), asc(aiKbDoc.createdAt), asc(aiKbDoc.title)] as const;
 
 function assignments(db: Db): Map<string, string[]> {
@@ -36,14 +37,14 @@ export function listKbDocs(db: Db, admin: MailUser): KbDoc[] {
 
 export function getKbDoc(db: Db, admin: MailUser, id: string): KbDoc {
   const doc = listKbDocs(db, admin).find((d) => d.id === id);
-  if (!doc) throw new UserError(NOT_FOUND);
+  if (!doc) throw userError(ai, "kb.notFound");
   return doc;
 }
 
 function assertAccountsExist(db: Db, ids: string[]): void {
   if (!ids.length) return;
   const found = db.select({ id: mailAccount.id }).from(mailAccount).where(inArray(mailAccount.id, ids)).all();
-  if (found.length !== new Set(ids).size) throw new UserError("Casella non trovata");
+  if (found.length !== new Set(ids).size) throw userError(mailErrors, "access.accountNotFound");
 }
 
 function writeAssignments(db: Db, docId: string, accountIds: string[]): void {
@@ -75,7 +76,7 @@ export function updateKbDoc(db: Db, admin: MailUser, id: string, input: KbDocInp
     const t = tx as unknown as Db;
     assertAccountsExist(t, accountIds);
     const res = t.update(aiKbDoc).set({ ...doc, updatedById: admin.id, updatedAt: now }).where(eq(aiKbDoc.id, id)).run();
-    if (!Number(res.changes)) throw new UserError(NOT_FOUND);
+    if (!Number(res.changes)) throw userError(ai, "kb.notFound");
     writeAssignments(t, id, doc.scope === "caselle" ? accountIds : []);
   });
   return getKbDoc(db, admin, id);
@@ -83,7 +84,7 @@ export function updateKbDoc(db: Db, admin: MailUser, id: string, input: KbDocInp
 
 export function deleteKbDoc(db: Db, admin: MailUser, id: string): void {
   assertMailAdmin(admin);
-  if (!Number(db.delete(aiKbDoc).where(eq(aiKbDoc.id, id)).run().changes)) throw new UserError(NOT_FOUND);
+  if (!Number(db.delete(aiKbDoc).where(eq(aiKbDoc.id, id)).run().changes)) throw userError(ai, "kb.notFound");
 }
 
 /** `ids`: every document, in the new order. */
@@ -93,7 +94,7 @@ export function reorderKbDocs(db: Db, admin: MailUser, ids: string[]): void {
     const t = tx as unknown as Db;
     const known = new Set(t.select({ id: aiKbDoc.id }).from(aiKbDoc).all().map((d) => d.id));
     if (ids.length !== known.size || new Set(ids).size !== ids.length || ids.some((id) => !known.has(id))) {
-      throw new UserError("L'elenco dei documenti è cambiato: ricarica la pagina");
+      throw userError(ai, "kb.listChanged");
     }
     ids.forEach((id, sortOrder) => t.update(aiKbDoc).set({ sortOrder }).where(eq(aiKbDoc.id, id)).run());
   });
@@ -109,7 +110,7 @@ export function setAccountKbDocs(db: Db, admin: MailUser, accountId: string, doc
     const found = wanted.length
       ? t.select({ id: aiKbDoc.id }).from(aiKbDoc).where(and(inArray(aiKbDoc.id, wanted), eq(aiKbDoc.scope, "caselle"))).all()
       : [];
-    if (found.length !== wanted.length) throw new UserError(NOT_FOUND);
+    if (found.length !== wanted.length) throw userError(ai, "kb.notFound");
     t.delete(mailAccountKb).where(eq(mailAccountKb.accountId, accountId)).run();
     for (const docId of wanted) t.insert(mailAccountKb).values({ accountId, docId }).run();
   });

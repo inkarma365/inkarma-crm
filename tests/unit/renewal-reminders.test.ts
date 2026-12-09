@@ -9,6 +9,7 @@ import { addDaysKey } from "@/domain/rome-time";
 import type { Mailer } from "@/server/deps";
 import { outboxMailer } from "@/server/mailer";
 import {
+  currentStage,
   nextPlannedReminder,
   planReminders,
   reminderTemplateVars,
@@ -17,13 +18,13 @@ import {
   type ReminderRow,
 } from "@/server/renewal-reminders";
 import type { RenewalItem } from "@/server/renewals";
-import { updateSettings } from "@/server/settings";
+import { getSettings, saveRenewalsForm, updateSettings } from "@/server/settings";
 import { createTestDb } from "../helpers/db";
-import { testDeps } from "../helpers/deps";
+import { SENT, testDeps } from "../helpers/deps";
 
 const today = "2026-12-02";
 const dueDate = "2027-01-01";
-const settings = { ...DEFAULT_SETTINGS.renewals, leadDays: [30, 7] };
+const settings = { ...DEFAULT_SETTINGS.renewals, leadDays: [30, 7], overdueEnabled: true, overdueFrom: "2026-01-01" };
 
 function item(overrides: Partial<RenewalItem> = {}): RenewalItem {
   return {
@@ -38,7 +39,13 @@ function item(overrides: Partial<RenewalItem> = {}): RenewalItem {
     period: "annuale",
     serviceKind: "hosting",
     reminderEnabled: true,
+    agentEdited: false,
+    contactChanged: false,
     autoRenew: true,
+    reminderDays: null,
+    paymentMethod: null,
+    parentServiceId: null,
+    parentDescription: null,
     ...overrides,
   };
 }
@@ -198,11 +205,11 @@ describe("runRenewalReminders", () => {
     let finish!: () => void;
     const wait = new Promise<void>((resolve) => { finish = resolve; });
     const slow = runRenewalReminders(db, {
-      ...deps, mailer: { async send(msg) { messages.push(msg); await wait; } },
+      ...deps, mailer: { async send(msg) { messages.push(msg); await wait; return SENT; } },
     });
     addService("new");
     const second = await runRenewalReminders(db, {
-      ...deps, mailer: { async send(msg) { messages.push(msg); } },
+      ...deps, mailer: { async send(msg) { messages.push(msg); return SENT; } },
     });
     finish();
     await slow;
@@ -324,5 +331,122 @@ describe("runRenewalReminders", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("currentStage: own notice days and solleciti", () => {
+  const at = (days: number, o: Partial<RenewalItem> = {}, s = settings) => currentStage(item({ dueDate: addDaysKey(today, days), ...o }), s, today);
+
+  it.each([[0, 7], [-1, null], [-2, null], [-3, -3], [-14, -3], [-15, -15], [-45, -15], [-46, null]])(
+    "at %i days gives %s",
+    (days, expected) => expect(at(days)).toBe(expected),
+  );
+
+  it("sends no sollecito for domains, muted items or when turned off", () => {
+    expect(at(-3, { kind: "dominio" })).toBeNull();
+    expect(at(-3, { reminderEnabled: false })).toBeNull();
+    expect(at(-3, {}, { ...settings, overdueEnabled: false })).toBeNull();
+  });
+
+  it("is off by default and covers only expiries from the day it was switched on", () => {
+    expect(DEFAULT_SETTINGS.renewals).toMatchObject({ overdueEnabled: false, overdueFrom: null });
+    expect(at(-3, {}, { ...settings, overdueFrom: null as unknown as string })).toBeNull();
+    expect(at(-3, {}, { ...settings, overdueFrom: addDaysKey(today, -2) })).toBeNull();
+    expect(at(-3, {}, { ...settings, overdueFrom: addDaysKey(today, -3) })).toBe(-3);
+  });
+
+  it("uses the service's own days as they are, without the short period rule", () => {
+    const own = { reminderDays: [60, 10], period: "mensile" as const };
+    expect([61, 60, 11, 10, 0].map((days) => at(days, own))).toEqual([null, 60, 60, 10, 10]);
+    expect(at(-3, own)).toBe(-3);
+  });
+
+  it("plans a sollecito group once per stage", () => {
+    const items = [item({ dueDate: addDaysKey(today, -3) })];
+    expect(planReminders(items, [], settings, today).map((g) => g.leadDays)).toEqual([-3]);
+    expect(planReminders(items, [row({ dueDate: items[0].dueDate, leadDays: -3 })], settings, today)).toEqual([]);
+  });
+});
+
+describe("runRenewalReminders: solleciti", () => {
+  const DAY = 24 * 3_600_000;
+  function overdueFixture() {
+    const f = fixture();
+    updateSettings(f.db, {
+      renewals: { overdueEnabled: true, overdueFrom: "2026-11-29", overdueSubject: "Sollecito {{scadenza}}", overdueBody: "{{giorni}} giorni\n\n{{elenco}}\n\n{{pagamento}}\n\nGrazie" },
+      payments: { instructions: { bonifico: "IBAN IT00 X", paypal: "paga@example.com" } },
+    });
+    // 3 days before «today» of the fixture (2026-12-02)
+    f.addService("main", { nextRenewalAt: "2026-11-29", paymentMethod: "bonifico" });
+    f.addService("add", { nextRenewalAt: "2026-11-29", parentServiceId: "main", priceCents: 3_000 });
+    return f;
+  }
+
+  it("sends the sollecito template with payment instructions and the add-on line, once per stage", async () => {
+    const { db, deps, sent, advance, reminders } = overdueFixture();
+    expect(await runRenewalReminders(db, deps)).toEqual({ sent: 1, failed: 0, noEmail: 0 });
+    expect(sent[0]).toMatchObject({ subject: "Sollecito 29/11/2026", meta: { kind: "sollecito" } });
+    expect(sent[0].text).toContain("3 giorni");
+    expect(sent[0].text).toContain("Hosting add (aggiuntivo di: Hosting main)");
+    expect(sent[0].text).toContain("Bonifico: IBAN IT00 X");
+    expect(sent[0].text).not.toContain("PayPal");
+    expect(reminders()).toMatchObject([{ leadDays: -3, status: "inviata" }]);
+
+    expect((await runRenewalReminders(db, deps)).sent).toBe(0);
+    advance(12 * DAY);
+    expect((await runRenewalReminders(db, deps)).sent).toBe(1);
+    expect(reminders().map((r) => r.leadDays).sort()).toEqual([-15, -3]);
+  });
+
+  it("leaves no hole when there are no payment instructions, and stops once renewed", async () => {
+    const { db, deps, sent, advance } = overdueFixture();
+    updateSettings(db, { payments: { instructions: { bonifico: "" } } });
+    await runRenewalReminders(db, deps);
+    expect(sent[0].text).not.toContain("IBAN");
+    expect(sent[0].text).not.toMatch(/\n{3,}/);
+    db.update(service).set({ nextRenewalAt: "2027-11-29" }).run();
+    advance(12 * DAY);
+    expect((await runRenewalReminders(db, deps)).sent).toBe(0);
+  });
+
+  it("switching the solleciti on never writes about what had already expired", async () => {
+    const { db, deps, sent } = overdueFixture();
+    updateSettings(db, { renewals: { overdueEnabled: false, overdueFrom: null } });
+    saveRenewalsForm(db, { renewals: { overdueEnabled: true } }, initialTime);
+    expect(getSettings(db).renewals.overdueFrom).toBe(today);
+    expect((await runRenewalReminders(db, deps)).sent).toBe(0);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("records the switch-on day server side: kept while on or off, reset when switched on again", () => {
+    const db = createTestDb();
+    const save = (overdueEnabled: boolean, day: string, extra: Record<string, unknown> = {}) =>
+      saveRenewalsForm(db, { renewals: { overdueEnabled, ...extra } }, new Date(`${day}T08:00:00Z`)).renewals.overdueFrom;
+    expect(save(false, "2026-12-01", { overdueFrom: "2020-01-01" })).toBeNull();
+    expect(save(true, "2026-12-02", { overdueFrom: "2020-01-01" })).toBe("2026-12-02");
+    expect(save(true, "2026-12-05")).toBe("2026-12-02");
+    expect(save(false, "2026-12-06")).toBe("2026-12-02");
+    expect(save(true, "2026-12-09")).toBe("2026-12-09");
+  });
+
+  it("marks the reminder failed when the customer is refused and only the hidden copy goes", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { db, deps, reminders } = overdueFixture();
+    deps.mailer = { send: async () => ({ ...SENT, accepted: ["ufficio@example.com"], rejected: ["cliente@example.com"] }) };
+    expect(await runRenewalReminders(db, deps)).toMatchObject({ sent: 0, failed: 1 });
+    expect(reminders()).toMatchObject([{ status: "errore", error: "Il server ha rifiutato l'indirizzo del cliente" }]);
+  });
+
+  it("retries a failed sollecito after the due date", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { db, deps, sent, advance, reminders } = overdueFixture();
+    const mailer = deps.mailer;
+    deps.mailer = { send: vi.fn(async () => { throw new Error("SMTP indisponibile"); }) };
+    expect((await runRenewalReminders(db, deps)).failed).toBe(1);
+    deps.mailer = mailer;
+    advance(3_600_000);
+    expect((await runRenewalReminders(db, deps)).sent).toBe(1);
+    expect(sent[0].meta.kind).toBe("sollecito");
+    expect(reminders()).toMatchObject([{ leadDays: -3, status: "inviata", attempts: 2 }]);
   });
 });

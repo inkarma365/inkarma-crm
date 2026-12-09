@@ -13,6 +13,9 @@ import { getSettings } from "@/server/settings";
 import { CUSTOMER_ACTOR, signatureAttachment } from "@/server/signature";
 import { statusWhatsAppUrl, type EmailStatus } from "@/server/status";
 import { listJobTasks } from "@/server/tasks";
+import storedMessages from "@/i18n/messages/server-stored";
+import type { Locale } from "@/i18n/locales";
+import { tFor } from "@/i18n/translate";
 
 
 export type LinkedJob = { id: string; code: string; title: string; categories: CategoryRef[]; status: Status; createdAt: Date };
@@ -89,7 +92,8 @@ export type JobSignLink = { url: string; expiresAt: Date; expired: boolean; /** 
  * Everything the project page renders, as plain data (nothing here is sent to the customer).
  * `job.domain` is the linked domain `{ id, name }`, or null.
  */
-export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new Date()) {
+export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new Date(), locale: Locale = "it") {
+  const person = tFor(storedMessages, locale);
   const row = db
     .select({ job, customer })
     .from(job)
@@ -100,7 +104,7 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
   const j = row.job;
   const users = new Map(db.select({ id: user.id, name: user.name }).from(user).all().map((u) => [u.id, u.name]));
   const nameOf = (uid: string | null) =>
-    uid === CUSTOMER_ACTOR ? "Cliente" : uid ? (users.get(uid) ?? "Utente rimosso") : "";
+    uid === CUSTOMER_ACTOR ? person("person.customer") : uid ? (users.get(uid) ?? person("person.removedUser")) : "";
 
   const domain = j.domainId
     ? (db.select({ id: domainName.id, name: domainName.name }).from(domainName).where(eq(domainName.id, j.domainId)).get() ?? null)
@@ -114,7 +118,7 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
     .where(or(...linkedConds))
     .orderBy(asc(job.createdAt))
     .all();
-  const catalogs = loadJobCatalogs(db, [id, ...linkedRows.map((l) => l.id)]);
+  const catalogs = loadJobCatalogs(db, [id, ...linkedRows.map((l) => l.id)], locale);
   const linked: LinkedJob[] = linkedRows.map((l) => ({ ...l, categories: catalogs.get(l.id)?.categories ?? [] }));
   const { categories, services } = catalogs.get(id)!;
 
@@ -148,7 +152,7 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
       at: e.at,
       from: e.from,
       to: e.to,
-      by: e.byCustomer ? "Cliente" : nameOf(e.byUserId),
+      by: e.byCustomer ? person("person.customer") : nameOf(e.byUserId),
       emailStatus: e.emailStatus,
       whatsappClickedAt: e.whatsappClickedAt,
       ...(e.id === latestEventId && e.to === j.status ? { whatsappUrl: statusWhatsAppUrl(db, id, e.to, baseUrl) } : {}),
@@ -240,7 +244,7 @@ export function loadJobPage(db: Db, id: string, baseUrl: string, now: Date = new
     signature,
     signLink,
     /** Calendar events of the job ("Appuntamenti" card). */
-    events: listJobEvents(db, id),
+    events: listJobEvents(db, id, locale),
     /** Active users, for the event dialog's and the task form's "Per chi". */
     users: listUsers(db),
     /** "Attività" card: open tasks by due date, then the completed ones. */

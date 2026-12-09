@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useT } from "@/i18n/client";
+import mailClient from "@/i18n/messages/mail-client";
 import type { MessagePage } from "@/server/mail/queries";
 import { appendPage, mergeRefresh, type Row } from "./list-state";
 import { useMailSignals } from "./use-mail-events";
@@ -18,11 +20,9 @@ export type ListData = {
 
 const REFRESH_DELAY_MS = 400;
 const SCROLLED_PX = 40;
-const LOAD_ERROR = "Non riesco a caricare le email. Controlla la connessione e riprova.";
-
 async function fetchPage(url: string, signal?: AbortSignal): Promise<MessagePage> {
   const res = await fetch(url, { cache: "no-store", signal });
-  if (!res.ok) throw new Error(LOAD_ERROR);
+  if (!res.ok) throw new Error(`list ${res.status}`);
   return (await res.json()) as MessagePage;
 }
 
@@ -45,6 +45,7 @@ export function useMailList(
   initial: { key: string; page: MessagePage },
   scrollRef: RefObject<HTMLElement | null>,
 ) {
+  const t = useT(mailClient);
   const key = listKey(scope, state);
   const [data, setData] = useState<ListData>(() => ready(initial.key, initial.page));
   const [attempt, setAttempt] = useState(0);
@@ -171,7 +172,7 @@ export function useMailList(
     nextCursor: loaded ? data.nextCursor : null,
     status: loaded ? data.status : ("loading" as const),
     held: loaded ? data.held : 0,
-    error: LOAD_ERROR,
+    error: t("errors.loadList"),
     loadMore,
     mutate,
     refresh: scheduleRefresh,

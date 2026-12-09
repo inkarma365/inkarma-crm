@@ -1,3 +1,4 @@
+import { mailApiT } from "@/app/api/posta/locale";
 /**
  * Server-sent events with the changes of the user's mailboxes (`MailEvent` as JSON in `data`).
  * The client reconnects by itself and reloads the list when it does.
@@ -15,8 +16,9 @@ const PING_MS = 25_000;
 const MAX_LIFE_MS = 30 * 60_000;
 
 export async function GET(req: Request) {
+  const t = await mailApiT();
   const user = await getSessionUser();
-  if (!user) return json(401, { error: "Non autenticato" });
+  if (!user) return json(401, { error: t("unauthenticated") });
   const db = getDb();
   const encoder = new TextEncoder();
   let stop = () => {};

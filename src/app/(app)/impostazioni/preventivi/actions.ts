@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { SettingsResult } from "@/app/(app)/impostazioni/actions";
 import { getDb } from "@/db/client";
+import { getLocale } from "@/i18n/server";
 import { quoteSettingsSchema } from "@/domain/settings-validation";
 import { requireAdmin } from "@/lib/session";
 import { userMessage } from "@/server/errors";
@@ -16,7 +17,7 @@ export async function saveQuoteSettingsAction(input: unknown): Promise<SettingsR
   try {
     updateSettings(getDb(), formSchema.parse(input));
   } catch (e) {
-    return { ok: false, error: userMessage(e, "settings:quote") };
+    return { ok: false, error: userMessage(e, "settings:quote", await getLocale()) };
   }
   revalidatePath("/impostazioni", "layout");
   return { ok: true };

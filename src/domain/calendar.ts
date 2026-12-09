@@ -1,5 +1,8 @@
 import { format } from "date-fns";
-import { it } from "date-fns/locale";
+import { makeFormat } from "@/i18n/format";
+import type { Locale } from "@/i18n/locales";
+import calendarCore from "@/i18n/messages/calendar-core";
+import { tFor } from "@/i18n/translate";
 import { isWorkspace, WORKSPACES } from "./catalog";
 import {
   addDaysKey,
@@ -191,10 +194,15 @@ export function hourBounds(blocks: { startMin: number; endMin: number }[]): { fr
   return { from, to: Math.min(to, 24) };
 }
 
-// --- labels (Italian, date-fns `it` on timezone-free local dates built from Rome day keys) ---
+// --- labels (Italian by default; date-fns locale on timezone-free local dates built from Rome day keys) ---
 
-export function dayLabel(key: string, pattern = "EEEE d MMMM"): string {
-  return format(keyToLocalDate(key), pattern, { locale: it });
+const DATE_FNS_LOCALE: Record<Locale, ReturnType<typeof makeFormat>["dateFnsLocale"]> = {
+  it: makeFormat("it").dateFnsLocale,
+  hr: makeFormat("hr").dateFnsLocale,
+};
+
+export function dayLabel(key: string, pattern = "EEEE d MMMM", locale: Locale = "it"): string {
+  return format(keyToLocalDate(key), pattern, { locale: DATE_FNS_LOCALE[locale] });
 }
 
 /** "24 dicembre 2026" from a Rome day key `YYYY-MM-DD` (project delivery date). */
@@ -203,19 +211,19 @@ export function deadlineLabel(key: string): string {
 }
 
 /** Short due date: "ven 12 dic" within the year of `today`, "12 dic 2027" otherwise. */
-export function shortDayLabel(key: string, today: string): string {
-  return dayLabel(key, key.slice(0, 4) === today.slice(0, 4) ? "EEE d MMM" : "d MMM yyyy");
+export function shortDayLabel(key: string, today: string, locale: Locale = "it"): string {
+  return dayLabel(key, key.slice(0, 4) === today.slice(0, 4) ? "EEE d MMM" : "d MMM yyyy", locale);
 }
 
 /** "10:00–11:00", "10:00" or "Tutto il giorno". */
-export function eventTimeLabel(e: CalendarItem): string {
-  if (e.allDay) return "Tutto il giorno";
+export function eventTimeLabel(e: CalendarItem, locale: Locale = "it"): string {
+  if (e.allDay) return tFor(calendarCore, locale)("allDay");
   const start = romeTime(e.startsAt);
   return e.endsAt && e.endsAt > e.startsAt ? `${start}–${romeTime(e.endsAt)}` : start;
 }
 
 /** "mer 2 dic, 10:00–11:00" / "mer 2 dic, tutto il giorno" (notifications, summaries). */
-export function eventWhenLabel(e: CalendarItem): string {
-  const day = dayLabel(romeDateKey(e.startsAt), "EEE d MMM");
-  return `${day}, ${e.allDay ? "tutto il giorno" : eventTimeLabel(e)}`;
+export function eventWhenLabel(e: CalendarItem, locale: Locale = "it"): string {
+  const day = dayLabel(romeDateKey(e.startsAt), "EEE d MMM", locale);
+  return `${day}, ${e.allDay ? tFor(calendarCore, locale)("whenAllDay") : eventTimeLabel(e, locale)}`;
 }

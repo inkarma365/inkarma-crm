@@ -33,6 +33,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { DraftKind } from "@/domain/mail/types";
+import { useT } from "@/i18n/client";
+import mailClient from "@/i18n/messages/mail-client";
 import { cn } from "@/lib/utils";
 import type { AccountCount } from "@/server/mail/queries";
 import { MoveMenu, SnoozeMenu } from "./menus";
@@ -79,6 +81,7 @@ export type ActionBarProps = {
 };
 
 export function ActionBar(props: ActionBarProps) {
+  const t = useT(mailClient);
   const bar = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   const wideOnly = "hidden @min-[480px]/reader:inline-flex";
@@ -87,34 +90,34 @@ export function ActionBar(props: ActionBarProps) {
     <div
       ref={bar}
       role="toolbar"
-      aria-label="Azioni sull'email"
+      aria-label={t("bar.aria")}
       className="flex items-center justify-between gap-0.5 px-1 py-1 @min-[480px]/reader:justify-start @min-[480px]/reader:px-2"
     >
-      <Action label="Rispondi" icon={Reply} show="first" hint="r" onClick={() => props.onCompose("risposta")} />
-      <Action label="Rispondi a tutti" icon={ReplyAll} show="rest" hint="a" className={wideOnly} onClick={() => props.onCompose("risposta_tutti")} />
-      <Action label="Inoltra" icon={Forward} show="rest" hint="f" className={wideOnly} onClick={() => props.onCompose("inoltro")} />
+      <Action label={t("act.reply")} icon={Reply} show="first" hint="r" onClick={() => props.onCompose("risposta")} />
+      <Action label={t("act.replyAll")} icon={ReplyAll} show="rest" hint="a" className={wideOnly} onClick={() => props.onCompose("risposta_tutti")} />
+      <Action label={t("act.forward")} icon={Forward} show="rest" hint="f" className={wideOnly} onClick={() => props.onCompose("inoltro")} />
       <span aria-hidden className="mx-1 hidden h-5 w-px bg-border @min-[480px]/reader:block" />
-      <Action label="Archivia" icon={Archive} show="first" hint="e" onClick={() => props.onOperation({ type: "archive" })} />
+      <Action label={t("act.archive")} icon={Archive} show="first" hint="e" onClick={() => props.onOperation({ type: "archive" })} />
       <Action
-        label={props.inTrash ? "Elimina per sempre" : "Elimina"}
+        label={props.inTrash ? t("act.deleteForever") : t("act.delete")}
         icon={Trash2}
         show="first"
         hint="#"
         onClick={() => props.onOperation({ type: props.inTrash ? "deleteForever" : "trash" })}
       />
       <MoveMenu account={props.account} currentFolderId={props.folderId} onMove={(folder, label) => props.onOperation({ type: "move", folder, label })}>
-        <Action label="Sposta" icon={FolderInput} show="rest" />
+        <Action label={t("act.move")} icon={FolderInput} show="rest" />
       </MoveMenu>
       {props.inJunk ? (
-        <Action label="Non è spam" icon={ShieldCheck} show="rest" className={wideOnly} onClick={() => props.onOperation({ type: "notSpam" })} />
+        <Action label={t("act.notSpam")} icon={ShieldCheck} show="rest" className={wideOnly} onClick={() => props.onOperation({ type: "notSpam" })} />
       ) : (
-        <Action label="Spam" icon={ShieldAlert} show="rest" hint="!" className={wideOnly} onClick={() => props.onOperation({ type: "spam" })} />
+        <Action label={t("act.spam")} icon={ShieldAlert} show="rest" hint="!" className={wideOnly} onClick={() => props.onOperation({ type: "spam" })} />
       )}
       <SnoozeMenu snoozed={props.snoozed} onSnooze={(until) => props.onOperation({ type: "snooze", until })}>
-        <Action label="Rimanda" icon={AlarmClock} show="rest" />
+        <Action label={t("act.snooze")} icon={AlarmClock} show="rest" />
       </SnoozeMenu>
       <Action
-        label="Stella"
+        label={t("act.star")}
         icon={Star}
         show="rest"
         hint="s"
@@ -124,40 +127,40 @@ export function ActionBar(props: ActionBarProps) {
       />
       <DropdownMenu onOpenChange={(open) => open && setNarrow((bar.current?.offsetWidth ?? 0) < 480)}>
         <DropdownMenuTrigger asChild>
-          <Action label="Altro" icon={Ellipsis} show="rest" />
+          <Action label={t("bar.more")} icon={Ellipsis} show="rest" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60">
           {narrow && (
             <>
               <DropdownMenuItem onSelect={() => props.onCompose("risposta_tutti")}>
-                <ReplyAll aria-hidden /> Rispondi a tutti
+                <ReplyAll aria-hidden /> {t("act.replyAll")}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => props.onCompose("inoltro")}>
-                <Forward aria-hidden /> Inoltra
+                <Forward aria-hidden /> {t("act.forward")}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => props.onOperation({ type: props.inJunk ? "notSpam" : "spam" })}>
                 {props.inJunk ? <ShieldCheck aria-hidden /> : <ShieldAlert aria-hidden />}
-                {props.inJunk ? "Non è spam" : "Spam"}
+                {props.inJunk ? t("act.notSpam") : t("act.spam")}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
             </>
           )}
           <DropdownMenuItem onSelect={props.onUnread}>
-            <Mail aria-hidden /> Segna come non letta
+            <Mail aria-hidden /> {t("act.markUnread")}
           </DropdownMenuItem>
           <DropdownMenuItem asChild>
             <a href={props.emlHref} download>
-              <Download aria-hidden /> Scarica .eml
+              <Download aria-hidden /> {t("bar.downloadEml")}
             </a>
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={props.onHeaders}>
-            <Code aria-hidden /> Mostra intestazioni
+            <Code aria-hidden /> {t("bar.showHeaders")}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={props.onPrint}>
-            <Printer aria-hidden /> Stampa
+            <Printer aria-hidden /> {t("bar.print")}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={props.onTask}>
-            <ListTodo aria-hidden /> Crea attività
+            <ListTodo aria-hidden /> {t("bar.createTask")}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

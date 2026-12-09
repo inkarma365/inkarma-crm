@@ -1,0 +1,86 @@
+import { defineMessages, plural } from "../define.ts";
+
+/** "Nuovo progetto" (intake form): the form, its action bar and the stored-draft offer. */
+const it = {
+  form: {
+    checkFields: "Controlla i campi evidenziati",
+    created: "Progetto {code} creato",
+    connection: "Connessione non riuscita. Controlla la rete e riprova.",
+    connectionToast: "Connessione non riuscita: controlla la rete e riprova",
+    notCreated: "Progetto non creato",
+    sectionCustomer: "Cliente",
+    sectionProject: "Progetto",
+    title: "Titolo *",
+    titlePlaceholder: "Es. Nuovo sito Rossi Arredamenti",
+    brief: "Brief *",
+    briefHint: "Obiettivi, pagine o attività richieste, riferimenti",
+    urgency: "Urgenza",
+    deadline: "Consegna prevista",
+  },
+  urgency: {
+    standard: "Normale",
+    priorita: "Alta",
+    emergenza: "Urgente",
+  },
+  actions: {
+    printAria: "Crea e stampa",
+    print: "Stampa",
+    printDesktop: "Crea e stampa",
+    signAria: "Crea e firma",
+    sign: "Firma",
+    signDesktop: "Crea e firma",
+    create: "Crea progetto",
+  },
+  draft: {
+    regionAria: "Bozza non salvata",
+    title: "Hai una bozza non salvata",
+    ignoredOnce: "Hai già creato un progetto senza riprenderla: se ne salvi un'altra, questa bozza verrà scartata.",
+    keepWork: "Quello che scrivi ora viene salvato a parte: la bozza resta qui finché non scegli.",
+    untitled: "Progetto iniziato",
+    categories: plural({ one: "{count} categoria", other: "{count} categorie" }),
+    discard: "Scarta",
+    resume: "Riprendi bozza",
+  },
+} as const;
+
+export default defineMessages("customers-intake", it, {
+  form: {
+    checkFields: "Provjeri označena polja",
+    created: "Projekt {code} je stvoren",
+    connection: "Veza nije uspjela. Provjeri mrežu i pokušaj ponovno.",
+    connectionToast: "Veza nije uspjela: provjeri mrežu i pokušaj ponovno",
+    notCreated: "Projekt nije stvoren",
+    sectionCustomer: "Klijent",
+    sectionProject: "Projekt",
+    title: "Naslov *",
+    titlePlaceholder: "Npr. Nova web stranica Rossi Arredamenti",
+    brief: "Opis zadatka *",
+    briefHint: "Ciljevi, stranice ili tražene aktivnosti, reference",
+    urgency: "Hitnost",
+    deadline: "Predviđena isporuka",
+  },
+  urgency: {
+    standard: "Normalno",
+    priorita: "Visoko",
+    emergenza: "Hitno",
+  },
+  actions: {
+    printAria: "Stvori i ispiši",
+    print: "Ispis",
+    printDesktop: "Stvori i ispiši",
+    signAria: "Stvori i potpiši",
+    sign: "Potpis",
+    signDesktop: "Stvori i potpiši",
+    create: "Stvori projekt",
+  },
+  draft: {
+    regionAria: "Nespremljeni nacrt",
+    title: "Imaš nespremljeni nacrt",
+    ignoredOnce: "Projekt je već stvoren bez nastavka nacrta: ako spremiš drugi, ovaj nacrt će biti odbačen.",
+    keepWork: "Ono što sada upisuješ sprema se zasebno: nacrt ostaje ovdje dok ne odlučiš.",
+    untitled: "Započet projekt",
+    categories: plural({ one: "{count} kategorija", few: "{count} kategorije", other: "{count} kategorija" }),
+    discard: "Odbaci",
+    resume: "Nastavi s nacrtom",
+  },
+});

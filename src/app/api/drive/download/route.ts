@@ -1,7 +1,8 @@
 import { Readable } from "node:stream";
+import filesApi from "@/i18n/messages/files-api";
 import { getSessionUser } from "@/lib/session";
 import { UserError } from "@/server/errors";
-import { canInline, contentDisposition, DOWNLOAD_HEADERS, failure, json, parseRange } from "@/server/files/http";
+import { canInline, contentDisposition, DOWNLOAD_HEADERS, failure, json, parseRange, requestT } from "@/server/files/http";
 import { DriveNotFoundError, normalizeDrivePath, parseStorageIdParam } from "@/server/files/paths";
 import { getDriver } from "@/server/files/storage";
 
@@ -11,14 +12,15 @@ import { getDriver } from "@/server/files/storage";
  * run (nosniff + sandboxed CSP). Session required.
  */
 async function serve(req: Request, head: boolean): Promise<Response> {
-  if (!(await getSessionUser())) return json(401, { error: "Non autenticato" });
+  const t = await requestT(filesApi);
+  if (!(await getSessionUser())) return json(401, { error: t("auth") });
   try {
     const q = new URL(req.url).searchParams;
     const driver = getDriver(parseStorageIdParam(q.get("storage")));
     const p = normalizeDrivePath(q.get("path") ?? "");
     const entry = await driver.stat(p);
     if (!entry) throw new DriveNotFoundError();
-    if (entry.type !== "file") throw new UserError("È una cartella: scaricala come ZIP");
+    if (entry.type !== "file") throw new UserError(t("folderDownload"));
     const size = entry.size ?? 0;
     const mime = entry.mime ?? "application/octet-stream";
     const headers: Record<string, string> = {

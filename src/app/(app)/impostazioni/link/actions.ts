@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { SettingsResult } from "@/app/(app)/impostazioni/actions";
 import { getDb } from "@/db/client";
+import { getLocale } from "@/i18n/server";
 import { quickLinksSchema } from "@/domain/settings-validation";
 import { requireAdmin } from "@/lib/session";
 import { userMessage } from "@/server/errors";
@@ -16,7 +17,7 @@ export async function saveLinksAction(input: unknown): Promise<SettingsResult> {
   try {
     updateSettings(getDb(), formSchema.parse(input));
   } catch (e) {
-    return { ok: false, error: userMessage(e, "settings:links") };
+    return { ok: false, error: userMessage(e, "settings:links", await getLocale()) };
   }
   // the links are in the menus of every page: refresh the whole app layout
   revalidatePath("/", "layout");

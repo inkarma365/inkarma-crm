@@ -23,6 +23,9 @@ import {
   type IntakeDraft,
   type StoredDraft,
 } from "@/domain/intake";
+import { useLocale, useT } from "@/i18n/client";
+import { localizeMessage } from "@/i18n/zod";
+import customersIntake from "@/i18n/messages/customers-intake";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { CustomerPicker } from "./customer-picker";
 import { afterSave, autosaveDraft, discardOffered, openDrafts, resumeOffered } from "./draft-store";
@@ -93,6 +96,8 @@ function IntakeFormInner({
 }) {
   const storageKey = draftKey(userId);
   const router = useRouter();
+  const t = useT(customersIntake);
+  const locale = useLocale();
   const formRef = useRef<HTMLFormElement>(null);
   // A stored draft is offered even with a ?da= prefill and is never replaced before the user
   // chooses; work typed meanwhile lives in its own key and is restored after a reload. With a
@@ -152,10 +157,10 @@ function IntakeFormInner({
 
   async function submit(after: IntakeAfter) {
     if (pending) return;
-    const local = validateDraft(draft);
+    const local = Object.fromEntries(Object.entries(validateDraft(draft)).map(([k, m]) => [k, localizeMessage(m, locale)]));
     if (Object.keys(local).length) {
       showErrors(local);
-      toast.error("Controlla i campi evidenziati");
+      toast.error(t("form.checkFields"));
       return;
     }
     setPending(after);
@@ -168,16 +173,16 @@ function IntakeFormInner({
         try {
           afterSave(localStorage, storageKey, offer);
         } catch {}
-        toast.success(`Progetto ${r.code} creato`);
+        toast.success(t("form.created", { code: r.code }));
         router.push(r.url);
         return;
       }
       showErrors({ ...r.fieldErrors }, r.formError);
-      toast.error(r.formError ?? "Controlla i campi evidenziati");
+      toast.error(r.formError ?? t("form.checkFields"));
     } catch {
-      flushSync(() => setFormError("Connessione non riuscita. Controlla la rete e riprova."));
+      flushSync(() => setFormError(t("form.connection")));
       alertRef.current?.focus();
-      toast.error("Connessione non riuscita: controlla la rete e riprova");
+      toast.error(t("form.connectionToast"));
     } finally {
       if (!saved.current) setPending(null);
     }
@@ -213,7 +218,7 @@ function IntakeFormInner({
         />
       )}
 
-      <Section n={1} title="Cliente">
+      <Section n={1} title={t("form.sectionCustomer")}>
         <CustomerPicker
           value={draft.customer}
           onChange={(c) =>
@@ -230,9 +235,9 @@ function IntakeFormInner({
         />
       </Section>
 
-      <Section n={2} title="Progetto">
+      <Section n={2} title={t("form.sectionProject")}>
         <Field data-invalid={!!errors.title || undefined}>
-          <FieldLabel htmlFor="title">Titolo *</FieldLabel>
+          <FieldLabel htmlFor="title">{t("form.title")}</FieldLabel>
           <Input
             id="title"
             value={draft.title}
@@ -241,7 +246,7 @@ function IntakeFormInner({
             autoComplete="off"
             aria-invalid={!!errors.title || undefined}
             aria-describedby={errors.title ? "title-error" : undefined}
-            placeholder="Es. Nuovo sito Rossi Arredamenti"
+            placeholder={t("form.titlePlaceholder")}
             className="h-11 text-base md:h-9 md:text-sm"
           />
           <FieldError id="title-error">{errors.title}</FieldError>
@@ -256,7 +261,7 @@ function IntakeFormInner({
         />
 
         <Field data-invalid={!!errors.description || undefined}>
-          <FieldLabel htmlFor="description">Brief *</FieldLabel>
+          <FieldLabel htmlFor="description">{t("form.brief")}</FieldLabel>
           <Textarea
             id="description"
             value={draft.description}
@@ -266,21 +271,21 @@ function IntakeFormInner({
             rows={5}
             className="min-h-28 text-base md:text-sm"
           />
-          <FieldDescription id="description-hint">Obiettivi, pagine o attività richieste, riferimenti</FieldDescription>
+          <FieldDescription id="description-hint">{t("form.briefHint")}</FieldDescription>
           <FieldError id="description-error">{errors.description}</FieldError>
         </Field>
 
         <div className="grid gap-4 md:grid-cols-2">
           <Segmented
             id="urgency"
-            label="Urgenza"
+            label={t("form.urgency")}
             value={draft.urgency}
-            options={URGENCY_OPTIONS}
+            options={URGENCY_OPTIONS.map((o) => ({ key: o.key, label: t(`urgency.${o.key}`) }))}
             onChange={(v) => set("urgency", v)}
             itemClass={(k) => URGENCY_ON[k]}
           />
           <Field data-invalid={!!errors.deadline || undefined}>
-            <FieldLabel htmlFor="deadline">Consegna prevista</FieldLabel>
+            <FieldLabel htmlFor="deadline">{t("form.deadline")}</FieldLabel>
             <Input
               id="deadline"
               type="date"
@@ -310,7 +315,7 @@ function IntakeFormInner({
 
       {formError && (
         <Alert ref={alertRef} variant="destructive" tabIndex={-1} className="outline-none focus-visible:ring-[3px] focus-visible:ring-destructive/30">
-          <AlertTitle>Progetto non creato</AlertTitle>
+          <AlertTitle>{t("form.notCreated")}</AlertTitle>
           <AlertDescription>{formError}</AlertDescription>
         </Alert>
       )}

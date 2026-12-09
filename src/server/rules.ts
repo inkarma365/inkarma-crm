@@ -3,9 +3,11 @@ import { z } from "zod";
 import type { Db } from "@/db/client";
 import { assignmentRule, projectCategory, projectService, user } from "@/db/schema";
 import type { Rule } from "@/domain/rules";
-import { UserError } from "@/server/errors";
+import { userError } from "@/server/errors";
+import msg from "@/i18n/messages/server-core";
+import { vmsg } from "@/i18n/zod";
 
-export const RULE_NO_USERS = "Scegli almeno un utente per ogni regola";
+export const RULE_NO_USERS = vmsg(msg, "rules.noUsers");
 export const RULES_MAX = 50;
 
 const ruleInput = z
@@ -20,12 +22,12 @@ const ruleInput = z
   })
   .superRefine((r, ctx) => {
     if (r.serviceId != null && r.categoryId == null) {
-      ctx.addIssue({ code: "custom", message: "Scegli la categoria del servizio", path: ["categoryId"] });
+      ctx.addIssue({ code: "custom", message: vmsg(msg, "rules.serviceCategory"), path: ["categoryId"] });
     }
   });
 
 export type RuleInput = z.input<typeof ruleInput>;
-export const rulesInput = z.array(ruleInput).max(RULES_MAX, `Al massimo ${RULES_MAX} regole`);
+export const rulesInput = z.array(ruleInput).max(RULES_MAX, vmsg(msg, "rules.max", { max: RULES_MAX }));
 
 /** Every assignment rule, by position. */
 export function listRules(db: Db): Rule[] {
@@ -43,14 +45,14 @@ export function saveRules(db: Db, input: RuleInput[]): Rule[] {
   const ids = [...new Set(rules.flatMap((r) => r.userIds))];
   if (ids.length > 0) {
     const known = new Set(db.select({ id: user.id }).from(user).where(inArray(user.id, ids)).all().map((u) => u.id));
-    if (ids.some((id) => !known.has(id))) throw new UserError("Utente non trovato: ricarica la pagina");
+    if (ids.some((id) => !known.has(id))) throw userError(msg, "rules.userNotFound");
   }
   db.transaction((tx) => {
     const cats = new Set(tx.select({ id: projectCategory.id }).from(projectCategory).all().map((c) => c.id));
     const svcs = new Map(tx.select({ id: projectService.id, categoryId: projectService.categoryId }).from(projectService).all().map((s) => [s.id, s.categoryId]));
     for (const r of rules) {
-      if (r.categoryId != null && !cats.has(r.categoryId)) throw new UserError("Categoria non valida");
-      if (r.serviceId != null && svcs.get(r.serviceId) !== r.categoryId) throw new UserError("Servizio non valido per la categoria scelta");
+      if (r.categoryId != null && !cats.has(r.categoryId)) throw userError(msg, "rules.categoryInvalid");
+      if (r.serviceId != null && svcs.get(r.serviceId) !== r.categoryId) throw userError(msg, "rules.serviceInvalid");
     }
     tx.delete(assignmentRule).run();
     for (const [position, r] of rules.entries()) {

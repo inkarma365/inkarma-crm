@@ -1,39 +1,43 @@
 "use client";
 
-import { Activity, BellRing, Building2, FileText, LifeBuoy, Tags, Image as ImageIcon, Link2, Mail, MessageSquareText, ReceiptText, Route, UsersRound, type LucideIcon } from "lucide-react";
+import { Activity, BellRing, Building2, FileText, LifeBuoy, Tags, Image as ImageIcon, Link2, Mail, MessageSquareText, Plug, ReceiptText, Route, UsersRound, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
+import { useT } from "@/i18n/client";
+import shared from "@/i18n/messages/settings-shared";
 import { cn } from "@/lib/utils";
 
-const SECTIONS: { href: string; label: string; icon: LucideIcon }[] = [
-  { href: "/impostazioni", label: "Azienda", icon: Building2 },
-  { href: "/impostazioni/logo", label: "Logo", icon: ImageIcon },
-  { href: "/impostazioni/preventivi", label: "Preventivi", icon: ReceiptText },
-  { href: "/impostazioni/utenti", label: "Utenti", icon: UsersRound },
-  { href: "/impostazioni/categorie", label: "Categorie", icon: Tags },
-  { href: "/impostazioni/regole", label: "Regole", icon: Route },
-  { href: "/impostazioni/condizioni", label: "Condizioni", icon: FileText },
-  { href: "/impostazioni/messaggi", label: "Messaggi", icon: MessageSquareText },
-  { href: "/posta/impostazioni", label: "Posta", icon: Mail },
-  { href: "/impostazioni/assistenza", label: "Assistenza", icon: LifeBuoy },
-  { href: "/impostazioni/rinnovi", label: "Rinnovi e avvisi", icon: BellRing },
-  { href: "/impostazioni/link", label: "Link", icon: Link2 },
-  { href: "/impostazioni/stato-server", label: "Stato server", icon: Activity },
-];
+const SECTIONS = [
+  { href: "/impostazioni", label: "azienda", icon: Building2 },
+  { href: "/impostazioni/logo", label: "logo", icon: ImageIcon },
+  { href: "/impostazioni/preventivi", label: "preventivi", icon: ReceiptText },
+  { href: "/impostazioni/utenti", label: "utenti", icon: UsersRound },
+  { href: "/impostazioni/categorie", label: "categorie", icon: Tags },
+  { href: "/impostazioni/regole", label: "regole", icon: Route },
+  { href: "/impostazioni/condizioni", label: "condizioni", icon: FileText },
+  { href: "/impostazioni/messaggi", label: "messaggi", icon: MessageSquareText },
+  { href: "/posta/impostazioni", label: "posta", icon: Mail },
+  { href: "/impostazioni/assistenza", label: "assistenza", icon: LifeBuoy },
+  { href: "/impostazioni/rinnovi", label: "rinnovi", icon: BellRing },
+  { href: "/impostazioni/link", label: "link", icon: Link2 },
+  { href: "/impostazioni/stato-server", label: "statoServer", icon: Activity },
+  { href: "/impostazioni/api", label: "api", icon: Plug },
+] as const satisfies readonly { href: string; label: string; icon: LucideIcon }[];
 
 /** Settings sub-navigation: a scrollable pill row on phones, a side list from md up. */
 export function SettingsNav() {
+  const t = useT(shared);
   const pathname = usePathname();
   const activeRef = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     activeRef.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [pathname]);
   return (
-    <nav aria-label="Sezioni impostazioni" className="-mx-4 md:mx-0">
+    <nav aria-label={t("nav.aria")} className="-mx-4 md:mx-0">
       <ul className="flex gap-1 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:flex-col md:overflow-visible md:px-0 md:pb-0">
         {SECTIONS.map((s) => {
-          const active = pathname === s.href;
+          const active = pathname === s.href || (s.href === "/impostazioni/api" && pathname.startsWith(`${s.href}/`));
           return (
             <li key={s.href} className="shrink-0">
               <Link
@@ -46,7 +50,7 @@ export function SettingsNav() {
                 )}
               >
                 <s.icon className={cn("hidden size-4 md:block", active && "text-brand")} aria-hidden />
-                {s.label}
+                {t(`nav.${s.label}`)}
               </Link>
             </li>
           );

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { useLocale } from "@/i18n/client";
 import { browserUploadDeps, UploadManager, type UploadItem } from "./upload-engine";
 
 const NONE: UploadItem[] = [];
@@ -10,7 +11,8 @@ const NONE: UploadItem[] = [];
  * whatever is still travelling is cancelled, so no half-uploaded temp file is left on the server.
  */
 export function useUploadManager(): UploadManager {
-  const [manager] = useState(() => new UploadManager(browserUploadDeps()));
+  const locale = useLocale();
+  const [manager] = useState(() => new UploadManager(browserUploadDeps(locale)));
   useEffect(() => () => manager.cancelAll(), [manager]);
   return manager;
 }

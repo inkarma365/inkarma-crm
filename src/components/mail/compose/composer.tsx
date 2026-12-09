@@ -4,10 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { openDraftAction } from "@/app/(app)/posta/compose-actions";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useLocale, useT } from "@/i18n/client";
+import mailCompose from "@/i18n/messages/mail-compose";
+import { tFor } from "@/i18n/translate";
 import { announceDrafts } from "./api";
 import type { ComposeRequest } from "./dock-logic";
 import { DraftEditor } from "./draft-editor";
-import { OFFLINE, pendingFlush, type DraftSession } from "./session";
+import { pendingFlush, type DraftSession } from "./session";
 import type { ComposeContext, DraftView } from "./types";
 import { createDraftSession } from "./use-draft-session";
 
@@ -39,6 +42,8 @@ export function Composer({
   onDiscarded: () => void;
   fallbackHref?: string;
 }) {
+  const t = useT(mailCompose);
+  const locale = useLocale();
   const [state, setState] = useState<State>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
   // one request per attempt: a second run of the effect must not create a second draft
@@ -64,10 +69,11 @@ export function Composer({
       .catch(() => null)
       .then((reply) => {
         if (!current) return;
-        if (!reply?.ok) return setState({ status: "error", error: reply?.error ?? OFFLINE });
+        if (!reply?.ok) return setState({ status: "error", error: reply?.error ?? tFor(mailCompose, locale)("errors.offline") });
         const session = createDraftSession({
           draft: reply.draft,
           now: reply.now,
+          locale,
           onEvent: (event) => {
             if (event === "discarded") callbacks.current.onDiscarded();
           },
@@ -81,12 +87,12 @@ export function Composer({
     return () => {
       current = false;
     };
-  }, [request, attempt]);
+  }, [request, attempt, locale]);
 
   if (state.status === "loading") {
     return (
       <div aria-busy="true" className="grid h-full content-start gap-3 rounded-[14px] border bg-card p-4">
-        <span className="sr-only">Apro la bozza…</span>
+        <span className="sr-only">{t("composer.opening")}</span>
         <Skeleton className="h-4 w-40" />
         <Skeleton className="h-8 w-full" />
         <Skeleton className="h-8 w-full" />
@@ -97,9 +103,9 @@ export function Composer({
   if (state.status === "error") {
     return (
       <div role="alert" className="grid h-full content-start justify-items-start gap-3 rounded-[14px] border bg-card p-4 text-sm">
-        <p>Non riesco ad aprire la bozza. {state.error}</p>
+        <p>{t("composer.failed", { error: state.error })}</p>
         <Button type="button" variant="outline" className="h-11 md:h-8" onClick={() => setAttempt((n) => n + 1)}>
-          Riprova
+          {t("strip.retry")}
         </Button>
       </div>
     );

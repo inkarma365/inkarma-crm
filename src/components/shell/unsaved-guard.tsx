@@ -12,6 +12,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useT } from "@/i18n/client";
+import shellNav from "@/i18n/messages/shell-nav";
 import { HISTORY_SENTINEL, setNavGuard } from "@/lib/nav-guard";
 
 /*
@@ -87,16 +89,18 @@ type Ask = { leave: () => void; fromBack: boolean };
  */
 export function UnsavedGuard({
   dirty,
-  title = "Modifiche non salvate",
-  description = "Se esci ora, le modifiche di questa pagina andranno perse.",
+  title,
+  description,
   fallbackHref,
 }: {
   dirty: boolean;
+  /** Default: the shared "Modifiche non salvate" text. */
   title?: string;
   description?: string;
   /** Where "Esci senza salvare" goes when there is no previous page (default: the parent path). */
   fallbackHref?: string;
 }) {
+  const t = useT(shellNav);
   const router = useRouter();
   const pathname = usePathname();
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -214,11 +218,11 @@ export function UnsavedGuard({
     <AlertDialog open={ask !== null} onOpenChange={(o) => !o && stay()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
+          <AlertDialogTitle>{title ?? t("guard.title")}</AlertDialogTitle>
+          <AlertDialogDescription>{description ?? t("guard.description")}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel className="h-11 md:h-8">Resta</AlertDialogCancel>
+          <AlertDialogCancel className="h-11 md:h-8">{t("guard.stay")}</AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
             className="h-11 md:h-8"
@@ -228,7 +232,7 @@ export function UnsavedGuard({
               leave?.();
             }}
           >
-            Esci senza salvare
+            {t("guard.leave")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -6,7 +6,12 @@ import { saveCompanyAction } from "@/app/(app)/impostazioni/actions";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import type { Settings } from "@/domain/defaults";
-import { COMPANY_LABELS, companySchema, DAYS_LIMITS, daysField } from "@/domain/settings-validation";
+import { companySchema, DAYS_LIMITS, daysField } from "@/domain/settings-validation";
+import { useLocale, useT } from "@/i18n/client";
+import labels from "@/i18n/messages/labels";
+import messages from "@/i18n/messages/settings-company";
+import shared from "@/i18n/messages/settings-shared";
+import { localizeZodIssue } from "@/i18n/zod";
 import { SaveBar } from "./save-bar";
 import { SettingsCard } from "./section";
 
@@ -14,21 +19,25 @@ type Company = Settings["company"];
 type Values = { company: Company; staleDays: number };
 type Errors = Partial<Record<keyof Company | "staleDays", string>>;
 
-const FIELDS: { key: keyof Company; type?: string; inputMode?: "numeric" | "email" | "tel" | "url"; hint?: string; wide?: boolean }[] = [
-  { key: "name", hint: "Come appare in email, pagine pubbliche e schede progetto" },
+const FIELDS: { key: keyof Company; type?: string; inputMode?: "numeric" | "email" | "tel" | "url"; hint?: "hintName" | "hintVat" | "hintWebsite" | "hintPrivacyUrl"; wide?: boolean }[] = [
+  { key: "name", hint: "hintName" },
   { key: "legalName" },
-  { key: "vat", inputMode: "numeric", hint: "11 cifre, senza «IT»" },
+  { key: "vat", inputMode: "numeric", hint: "hintVat" },
   { key: "rea" },
   { key: "address", wide: true },
   { key: "phone", type: "tel", inputMode: "tel" },
   { key: "email", type: "email", inputMode: "email" },
   { key: "pec", type: "email", inputMode: "email" },
-  { key: "website", type: "url", inputMode: "url", hint: "Con https://" },
-  { key: "privacyUrl", type: "url", inputMode: "url", wide: true, hint: "Mostrato sulla pagina del preventivo. Con https://, vuoto per non mostrarlo" },
+  { key: "website", type: "url", inputMode: "url", hint: "hintWebsite" },
+  { key: "privacyUrl", type: "url", inputMode: "url", wide: true, hint: "hintPrivacyUrl" },
 ];
 
 /** Settings → Azienda: company data (printed on project sheets, emails, public pages) + stale threshold. */
 export function CompanyForm({ initial }: { initial: Values }) {
+  const t = useT(messages);
+  const tl = useT(labels);
+  const ts = useT(shared);
+  const locale = useLocale();
   const [saved, setSaved] = useState(initial);
   const [company, setCompany] = useState(initial.company);
   const [stale, setStale] = useState(String(initial.staleDays));
@@ -48,9 +57,9 @@ export function CompanyForm({ initial }: { initial: Values }) {
   function validate(): Values | null {
     const next: Errors = {};
     const c = companySchema.safeParse(company);
-    if (!c.success) for (const i of c.error.issues) next[i.path[0] as keyof Company] ??= i.message;
+    if (!c.success) for (const i of c.error.issues) next[i.path[0] as keyof Company] ??= localizeZodIssue(i, locale);
     const d = daysField("staleDays").safeParse(Number(stale.trim() === "" ? NaN : stale));
-    if (!d.success) next.staleDays = d.error.issues[0].message;
+    if (!d.success) next.staleDays = localizeZodIssue(d.error.issues[0], locale);
     setErrors(next);
     if (!c.success || !d.success) {
       const first = Object.keys(next)[0];
@@ -63,7 +72,7 @@ export function CompanyForm({ initial }: { initial: Values }) {
   function onSave() {
     const v = validate();
     if (!v) {
-      toast.error("Controlla i campi evidenziati");
+      toast.error(ts("form.checkFields"));
       return;
     }
     start(async () => {
@@ -77,7 +86,7 @@ export function CompanyForm({ initial }: { initial: Values }) {
       setSaved(v);
       setCompany(v.company);
       setStale(String(v.staleDays));
-      toast.success("Dati aziendali salvati");
+      toast.success(t("company.saved"));
     });
   }
 
@@ -91,13 +100,13 @@ export function CompanyForm({ initial }: { initial: Values }) {
     <div className="space-y-6">
       <SettingsCard
         id="azienda-dati"
-        title="Dati aziendali"
-        description="Compaiono sulle schede progetto, nelle email ai clienti e sulle pagine pubbliche."
+        title={t("company.dataTitle")}
+        description={t("company.dataDescription")}
       >
         <FieldGroup className="grid gap-5 sm:grid-cols-2">
           {FIELDS.map((f) => (
             <Field key={f.key} data-invalid={!!errors[f.key]} className={f.wide ? "sm:col-span-2" : undefined}>
-              <FieldLabel htmlFor={`company-${f.key}`}>{COMPANY_LABELS[f.key]}</FieldLabel>
+              <FieldLabel htmlFor={`company-${f.key}`}>{tl(`company.${f.key}`)}</FieldLabel>
               <Input
                 id={`company-${f.key}`}
                 className="h-11 md:h-9"
@@ -107,15 +116,15 @@ export function CompanyForm({ initial }: { initial: Values }) {
                 aria-invalid={!!errors[f.key]}
                 onChange={(e) => set(f.key, e.target.value)}
               />
-              {errors[f.key] ? <FieldError>{errors[f.key]}</FieldError> : f.hint && <FieldDescription>{f.hint}</FieldDescription>}
+              {errors[f.key] ? <FieldError>{errors[f.key]}</FieldError> : f.hint && <FieldDescription>{t(`company.${f.hint}`)}</FieldDescription>}
             </Field>
           ))}
         </FieldGroup>
       </SettingsCard>
 
-      <SettingsCard id="azienda-progetti" title="Progetti" description="Quando un progetto senza movimenti viene segnalato come fermo.">
+      <SettingsCard id="azienda-progetti" title={t("company.projectsTitle")} description={t("company.projectsDescription")}>
         <Field data-invalid={!!errors.staleDays} className="max-w-56">
-          <FieldLabel htmlFor="company-staleDays">Segnala i progetti fermi da (giorni)</FieldLabel>
+          <FieldLabel htmlFor="company-staleDays">{t("company.staleDays")}</FieldLabel>
           <Input
             id="company-staleDays"
             className="h-11 md:h-9"

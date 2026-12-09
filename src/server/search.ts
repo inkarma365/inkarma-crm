@@ -1,6 +1,7 @@
+import type { Locale } from "@/i18n/locales";
 import { and, asc, desc, eq, inArray, notInArray, or, sql, type SQL } from "drizzle-orm";
 import type { Db } from "@/db/client";
-import { customer, domainName, job } from "@/db/schema";
+import { customer, domainName, job, service } from "@/db/schema";
 import type { CategoryRef } from "@/domain/categories";
 import { normalizeDomainName } from "@/domain/domain-name";
 import { phoneDigits } from "@/domain/phone";
@@ -44,12 +45,12 @@ const CLOSED: Status[] = ["chiuso", "annullato"];
  * `openOnly`: only non-terminal jobs, filtered in SQL before the cap (a customer with many closed
  * projects must not hide the open one), e.g. the job picker of "+ Attività".
  */
-export function searchAll(db: Db, rawQ: string, opts: { openOnly?: boolean } = {}): SearchResult {
+export function searchAll(db: Db, rawQ: string, opts: { openOnly?: boolean; directOnly?: boolean; locale?: Locale } = {}): SearchResult {
   const open = opts.openOnly ? notInArray(job.status, CLOSED) : undefined;
   const q = (rawQ ?? "").trim().slice(0, 100);
   if (q.length < 2) return { jobs: [], customers: [] };
 
-  // customers
+  // customers (`directOnly`: no customer data is matched at all; projects by their own code and title only)
   const custConds: SQL[] = [
     like(sql`${customer.name}`, q),
     like(sql`${customer.companyName}`, q),
@@ -59,13 +60,15 @@ export function searchAll(db: Db, rawQ: string, opts: { openOnly?: boolean } = {
     const ids = customerIdsByPhone(db, q);
     if (ids.length) custConds.push(inArray(customer.id, ids));
   }
-  const custRows = db
-    .select({ id: customer.id, name: customer.name })
-    .from(customer)
-    .where(or(...custConds))
-    .orderBy(asc(customer.name))
-    .limit(50)
-    .all();
+  const custRows = opts.directOnly
+    ? []
+    : db
+        .select({ id: customer.id, name: customer.name })
+        .from(customer)
+        .where(or(...custConds))
+        .orderBy(asc(customer.name))
+        .limit(50)
+        .all();
 
   // projects: by code or title
   const direct = db
@@ -107,9 +110,40 @@ export function searchAll(db: Db, rawQ: string, opts: { openOnly?: boolean } = {
     .where(inArray(job.id, jobIds))
     .all();
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const catalogs = loadJobCatalogs(db, jobIds);
+  const catalogs = loadJobCatalogs(db, jobIds, opts.locale);
   const jobs = jobIds.map((id) => ({ ...byId.get(id)!, categories: catalogs.get(id)?.categories ?? [] }));
   return { jobs, customers, ...(domains && { domains }) };
+}
+
+export type SearchService = { id: string; description: string; customerId: string; customer: string; cancelled: boolean };
+
+const MAX_SERVICES = 5;
+
+/** Services (external API search) whose description, supplier or customer matches the term; at most 5. `directOnly`: not the customer. */
+export function searchServices(db: Db, rawQ: string, opts: { directOnly?: boolean } = {}): SearchService[] {
+  const q = (rawQ ?? "").trim().slice(0, 100);
+  if (q.length < 2) return [];
+  return db
+    .select({ id: service.id, description: service.description, cancelledAt: service.cancelledAt, c: customer })
+    .from(service)
+    .innerJoin(customer, eq(customer.id, service.customerId))
+    .where(
+      or(
+        like(sql`${service.description}`, q),
+        like(sql`${service.provider}`, q),
+        ...(opts.directOnly ? [] : [like(sql`${customer.name}`, q), like(sql`${customer.companyName}`, q)]),
+      ),
+    )
+    .orderBy(asc(service.description), asc(service.id))
+    .limit(MAX_SERVICES)
+    .all()
+    .map((r) => ({
+      id: r.id,
+      description: r.description,
+      customerId: r.c.id,
+      customer: r.c.kind === "azienda" && r.c.companyName ? r.c.companyName : r.c.name,
+      cancelled: r.cancelledAt !== null,
+    }));
 }
 
 /** Domains whose name contains the term (as typed, or as its punycode form for "perché.it"). */

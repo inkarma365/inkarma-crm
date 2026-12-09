@@ -4,6 +4,9 @@
 import type { CustomerOption } from "@/domain/intake";
 import { DEFAULT_EXPIRY, resolveExpiry, type ExpiryChoice } from "./expiry";
 import type { ShareFormValues } from "./types";
+import { tFor } from "@/i18n/translate";
+import type { Locale } from "@/i18n/locales";
+import filesShareForm from "@/i18n/messages/files-share-form";
 
 export type ShareDraft = {
   title: string;
@@ -62,17 +65,18 @@ export type DraftErrors = Partial<Record<"title" | "expiry" | "password" | "reci
 
 export const MAX_RECIPIENTS = 20;
 
-export function validateDraft(d: ShareDraft, now: Date): DraftErrors {
+export function validateDraft(d: ShareDraft, now: Date, locale: Locale = "it"): DraftErrors {
+  const t = tFor(filesShareForm, locale);
   const errors: DraftErrors = {};
-  if (!d.title.trim()) errors.title = "Scrivi un titolo";
-  else if (d.title.trim().length > 200) errors.title = "Il titolo è troppo lungo (massimo 200 caratteri)";
-  const expiry = resolveExpiry(d.expiry, now);
+  if (!d.title.trim()) errors.title = t("title.required");
+  else if (d.title.trim().length > 200) errors.title = t("title.tooLong");
+  const expiry = resolveExpiry(d.expiry, now, locale);
   if (!expiry.ok) errors.expiry = expiry.error;
-  if (d.password !== "" && d.password.length < 6) errors.password = "La password deve avere almeno 6 caratteri";
-  else if (d.password.length > 128) errors.password = "La password può avere al massimo 128 caratteri";
+  if (d.password !== "" && d.password.length < 6) errors.password = t("password.tooShort");
+  else if (d.password.length > 128) errors.password = t("password.tooLong");
   const { list, invalid } = addRecipients(d.recipients, d.recipientInput);
-  if (invalid.length > 0) errors.recipients = `«${invalid[0]}» non è un indirizzo email valido`;
-  else if (list.length > MAX_RECIPIENTS) errors.recipients = `Puoi inviare a massimo ${MAX_RECIPIENTS} destinatari`;
+  if (invalid.length > 0) errors.recipients = t("recipients.invalid", { address: invalid[0] });
+  else if (list.length > MAX_RECIPIENTS) errors.recipients = t("recipients.tooMany", { max: MAX_RECIPIENTS });
   return errors;
 }
 
@@ -92,9 +96,9 @@ export function draftToValues(d: ShareDraft): ShareFormValues {
 }
 
 /** A default title for a share of `names`: the file name without extension, or "N file". */
-export function defaultTitle(names: string[]): string {
+export function defaultTitle(names: string[], locale: Locale = "it"): string {
   if (names.length === 0) return "";
-  if (names.length > 1) return `${names.length} file`;
+  if (names.length > 1) return tFor(filesShareForm, locale).plural("defaults.files", names.length);
   const n = names[0];
   const dot = n.lastIndexOf(".");
   return dot > 0 ? n.slice(0, dot) : n;

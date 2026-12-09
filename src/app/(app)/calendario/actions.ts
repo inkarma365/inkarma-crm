@@ -4,6 +4,8 @@ import { projectHref } from "@/domain/paths";
 import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import { getDb } from "@/db/client";
+import { getLocale, getT } from "@/i18n/server";
+import calendarActions from "@/i18n/messages/calendar-actions";
 import { requireUser } from "@/lib/session";
 import { getDeps } from "@/server/deps";
 import { userMessage } from "@/server/errors";
@@ -24,9 +26,9 @@ export type EventActionResult = { ok: true; id: string; date: string } | Fail;
 
 const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length < 100;
 
-function fail(e: unknown, context: string): Fail {
+async function fail(e: unknown, context: string): Promise<Fail> {
   const field = e instanceof ZodError ? String(e.issues[0]?.path[0] ?? "") || undefined : undefined;
-  return { ok: false, error: userMessage(e, context), field };
+  return { ok: false, error: userMessage(e, context, await getLocale()), field };
 }
 
 function revalidate(jobId: string | null) {
@@ -50,7 +52,7 @@ export async function createEventAction(input: EventInput): Promise<EventActionR
 
 export async function updateEventAction(id: string, input: EventInput): Promise<EventActionResult> {
   const user = await requireUser();
-  if (!isId(id)) return { ok: false, error: "Richiesta non valida" };
+  if (!isId(id)) return { ok: false, error: (await getT(calendarActions))("invalidRequest") };
   try {
     const e = updateEvent(getDb(), id, input, user.id, getDeps());
     revalidate(e.job?.id ?? null);
@@ -62,7 +64,7 @@ export async function updateEventAction(id: string, input: EventInput): Promise<
 
 export async function deleteEventAction(id: string): Promise<{ ok: true } | Fail> {
   const user = await requireUser();
-  if (!isId(id)) return { ok: false, error: "Richiesta non valida" };
+  if (!isId(id)) return { ok: false, error: (await getT(calendarActions))("invalidRequest") };
   try {
     const r = deleteEvent(getDb(), id, user.id, getDeps());
     revalidate(r.jobId);

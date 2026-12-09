@@ -13,6 +13,9 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import type { CustomerOption } from "@/domain/intake";
+import { useT } from "@/i18n/client";
+import calendarDomain from "@/i18n/messages/calendar-domain";
+import common from "@/i18n/messages/common";
 
 /** The domain as the form edits it (plain data from the server; the price is already text). */
 export type EditableDomain = {
@@ -60,6 +63,8 @@ export function DomainFormDialog({
 }) {
   const [open, setOpen] = useState(false);
   const [gen, setGen] = useState(0);
+  const t = useT(calendarDomain);
+  const tc = useT(common);
   const edit = !!domain;
   return (
     <Dialog
@@ -73,7 +78,7 @@ export function DomainFormDialog({
         {trigger ?? (
           <Button variant={edit || fixedCustomer ? "outline" : "default"} className="h-11 md:h-9">
             {edit ? <Pencil aria-hidden /> : <Plus aria-hidden />}
-            {edit ? "Modifica" : fixedCustomer ? "Aggiungi dominio" : "Nuovo dominio"}
+            {edit ? tc("edit") : fixedCustomer ? t("form.addOnCustomer") : t("form.newDomain")}
           </Button>
         )}
       </DialogTrigger>
@@ -86,6 +91,8 @@ export function DomainFormDialog({
 
 function DomainForm({ domain, fixedCustomer, onDone }: { domain?: EditableDomain; fixedCustomer?: CustomerOption; onDone: () => void }) {
   const router = useRouter();
+  const t = useT(calendarDomain);
+  const tc = useT(common);
   const [f, setF] = useState<Form>(() => (domain ? { ...domain } : blank(fixedCustomer ?? null)));
   const [error, setError] = useState<{ field: DomainFormField | null; message: string } | null>(null);
   const [pending, start] = useTransition();
@@ -108,7 +115,7 @@ function DomainForm({ domain, fixedCustomer, onDone }: { domain?: EditableDomain
     e.preventDefault();
     setError(null);
     if (!f.customer) {
-      setError({ field: "customerId", message: "Scegli il cliente" });
+      setError({ field: "customerId", message: t("form.chooseCustomer") });
       return;
     }
     const { customer, ...rest } = f;
@@ -119,7 +126,7 @@ function DomainForm({ domain, fixedCustomer, onDone }: { domain?: EditableDomain
         if (r.field) document.getElementById(id(r.field))?.focus();
         return;
       }
-      toast.success(domain ? "Dominio aggiornato" : "Dominio salvato. Lettura dei dati in corso…");
+      toast.success(domain ? t("form.updated") : t("form.saved"));
       onDone();
       if (!domain && !fixedCustomer) router.push(`/domini/${r.id}`);
     });
@@ -140,14 +147,12 @@ function DomainForm({ domain, fixedCustomer, onDone }: { domain?: EditableDomain
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>{domain ? "Modifica dominio" : "Nuovo dominio"}</DialogTitle>
-        <DialogDescription>
-          {domain ? "Se cambi il nome, i dati letti dal registro vengono riletti." : "Scadenza, registrar e DNS si leggono da soli dopo il salvataggio."}
-        </DialogDescription>
+        <DialogTitle>{domain ? t("form.titleEdit") : t("form.titleNew")}</DialogTitle>
+        <DialogDescription>{domain ? t("form.descEdit") : t("form.descNew")}</DialogDescription>
       </DialogHeader>
 
       <div className="grid gap-2">
-        <Label htmlFor={id("name")}>Dominio</Label>
+        <Label htmlFor={id("name")}>{t("form.name")}</Label>
         <Input
           id={id("name")}
           value={f.name}
@@ -167,17 +172,17 @@ function DomainForm({ domain, fixedCustomer, onDone }: { domain?: EditableDomain
 
       {!fixedCustomer && (
         <div className="grid gap-2" id={id("customerId")} tabIndex={-1}>
-          <Label>Cliente</Label>
+          <Label>{t("form.customer")}</Label>
           <CustomerPicker value={f.customer} onChange={(c) => set("customer", c)} error={error?.field === "customerId" ? error.message : undefined} />
         </div>
       )}
 
       <div className="grid gap-3 rounded-lg border p-3">
-        {switchRow("managedByUs", "Rinnovo gestito da noi", "Se è spento il dominio resta monitorato, ma senza promemoria né rinnovi.")}
+        {switchRow("managedByUs", t("form.managed"), t("form.managedHint"))}
         {f.managedByUs && (
           <>
             <div className="grid gap-2">
-              <Label htmlFor={id("renewalPrice")}>Prezzo di rinnovo annuo (€, IVA esclusa)</Label>
+              <Label htmlFor={id("renewalPrice")}>{t("form.renewalPrice")}</Label>
               <Input
                 id={id("renewalPrice")}
                 value={f.renewalPrice}
@@ -191,13 +196,13 @@ function DomainForm({ domain, fixedCustomer, onDone }: { domain?: EditableDomain
               />
               {fieldError("renewalPrice")}
             </div>
-            {switchRow("reminderEnabled", "Email di promemoria al cliente", "Il cliente riceve un avviso prima della scadenza.")}
+            {switchRow("reminderEnabled", t("form.reminder"), t("form.reminderHint"))}
           </>
         )}
       </div>
 
       <div className="grid gap-2">
-        <Label htmlFor={id("expiresAtManual")}>Scadenza manuale</Label>
+        <Label htmlFor={id("expiresAtManual")}>{t("form.expiresManual")}</Label>
         <Input
           id={id("expiresAtManual")}
           type="date"
@@ -208,20 +213,20 @@ function DomainForm({ domain, fixedCustomer, onDone }: { domain?: EditableDomain
           className="h-11 md:h-9"
           disabled={pending}
         />
-        <p className="text-xs text-muted-foreground">Solo se il registro non la fornisce.</p>
+        <p className="text-xs text-muted-foreground">{t("form.expiresManualHint")}</p>
         {fieldError("expiresAtManual")}
       </div>
 
       <div className="grid gap-3 rounded-lg border p-3">
-        {switchRow("monitorEnabled", "Monitoraggio attivo", "Il sito viene controllato ogni 5 minuti.")}
+        {switchRow("monitorEnabled", t("form.monitor"), t("form.monitorHint"))}
         {f.monitorEnabled && (
           <div className="grid gap-2">
-            <Label htmlFor={id("monitorUrl")}>Indirizzo da controllare</Label>
+            <Label htmlFor={id("monitorUrl")}>{t("form.monitorUrl")}</Label>
             <Input
               id={id("monitorUrl")}
               value={f.monitorUrl}
               onChange={(e) => set("monitorUrl", e.target.value)}
-              placeholder={`https://${f.name.trim() || "<dominio>"}/`}
+              placeholder={`https://${f.name.trim() || t("form.slot")}/`}
               inputMode="url"
               aria-invalid={invalid("monitorUrl")}
               aria-describedby={describedBy("monitorUrl")}
@@ -230,14 +235,14 @@ function DomainForm({ domain, fixedCustomer, onDone }: { domain?: EditableDomain
               autoCapitalize="off"
               spellCheck={false}
             />
-            <p className="text-xs text-muted-foreground">Lascia vuoto per controllare la home page del dominio.</p>
+            <p className="text-xs text-muted-foreground">{t("form.monitorUrlHint")}</p>
             {fieldError("monitorUrl")}
           </div>
         )}
       </div>
 
       <div className="grid gap-2">
-        <Label htmlFor={id("notes")}>Note</Label>
+        <Label htmlFor={id("notes")}>{t("form.notes")}</Label>
         <Textarea id={id("notes")} rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} aria-invalid={invalid("notes")} disabled={pending} />
         {fieldError("notes")}
       </div>
@@ -250,12 +255,12 @@ function DomainForm({ domain, fixedCustomer, onDone }: { domain?: EditableDomain
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className="h-11 md:h-9" disabled={pending}>
-            Annulla
+            {tc("cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className="h-11 md:h-9" disabled={pending}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          Salva
+          {tc("save")}
         </Button>
       </DialogFooter>
     </form>

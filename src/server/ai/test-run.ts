@@ -7,12 +7,14 @@ import type { Db } from "@/db/client";
 import { mailAccount, mailMessage } from "@/db/schema";
 import type { DraftOut, Triage } from "@/domain/mail/types";
 import { MAIL_LIMITS, modelSlugSchema } from "@/domain/mail/validation";
-import { UserError } from "@/server/errors";
-import { assertMailAdmin, type MailUser } from "@/server/mail/access";
-import { MESSAGE_NOT_FOUND } from "@/server/mail/drafts";
+import ai from "@/i18n/messages/mailsrv-ai";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { tFor } from "@/i18n/translate";
+import { UserError, userError } from "@/server/errors";
+import { assertMailAdmin, userLocale, type MailUser } from "@/server/mail/access";
 import { getSettings } from "@/server/settings";
 import { llmOf, type AiDeps } from "./deps";
-import { AI_OFF, assertAiAllowed, draftErrorMessage, draftRequestFor, newMeter, runDraftModel } from "./draft-generate";
+import { assertAiAllowed, draftErrorMessage, draftRequestFor, newMeter, runDraftModel } from "./draft-generate";
 import { skillsForAccount } from "./skills";
 import { runTriageModel } from "./triage";
 import { recordRun } from "./usage";
@@ -33,12 +35,13 @@ export async function testModel(
   deps: AiDeps = { now: () => new Date() },
 ): Promise<TestModelResult> {
   assertMailAdmin(admin);
+  const locale = userLocale(db, admin.id);
   const message = db.select().from(mailMessage).where(eq(mailMessage.id, input.messageId)).get();
-  if (!message) throw new UserError(MESSAGE_NOT_FOUND);
+  if (!message) throw userError(mailErrors, "message.notFound");
   const account = db.select().from(mailAccount).where(eq(mailAccount.id, message.accountId)).get()!;
   assertAiAllowed(db, account, message);
   const llm = llmOf(deps);
-  if (!llm) throw new UserError(AI_OFF);
+  if (!llm) throw userError(ai, "off");
   const settings = getSettings(db);
   const choose = (chosen: string | undefined, fallback: string) => (chosen?.trim() ? modelSlugSchema.parse(chosen) : fallback);
   const triageModel = choose(input.triageModel, account.triageModel ?? settings.ai.defaultTriageModel);
@@ -49,7 +52,7 @@ export async function testModel(
       const run = await runTriageModel(db, llm, account, message, { model: triageModel, kind: "prova", userId: admin.id, now: deps.now });
       return { ok: true, result: run.triage, model: run.model, costUsd: run.costUsd, durationMs: run.durationMs };
     } catch (e) {
-      return { ok: false, model: triageModel, error: draftErrorMessage(e) };
+      return { ok: false, model: triageModel, error: draftErrorMessage(e, locale) };
     }
   };
 
@@ -97,8 +100,8 @@ export async function testModel(
         durationMs: deps.now().getTime() - started,
       };
     } catch (e) {
-      const error = draftErrorMessage(e);
-      record("errore", error);
+      const error = draftErrorMessage(e, locale);
+      record("errore", e instanceof UserError ? e.message : tFor(ai, "it")("draft.failed")); // stored in Italian
       return { ok: false, model: draftModel, error };
     }
   };

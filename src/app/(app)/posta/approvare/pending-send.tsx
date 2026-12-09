@@ -7,9 +7,15 @@ import type { DraftSession } from "@/components/mail/compose/session";
 import { useDraftSession } from "@/components/mail/compose/use-draft-session";
 import { Button } from "@/components/ui/button";
 import { displayName } from "@/domain/mail/addresses";
+import { useLocale, useT } from "@/i18n/client";
+import mailCompose from "@/i18n/messages/mail-compose";
+import mailDesk from "@/i18n/messages/mail-desk";
 
 /** An approved draft that left the desk: still cancellable until its time. */
 export function PendingSend({ session, onReopen, onDone }: { session: DraftSession; onReopen: () => void; onDone: () => void }) {
+  const t = useT(mailDesk);
+  const tc = useT(mailCompose);
+  const locale = useLocale();
   const state = useDraftSession(session);
   const draft = state.draft;
   const sent = draft?.status === "inviata";
@@ -25,18 +31,18 @@ export function PendingSend({ session, onReopen, onDone }: { session: DraftSessi
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-card px-4 py-2.5 text-sm">
       <p className="min-w-0 flex-1 basis-52 truncate">
-        <span className="font-medium">{draft.subject || "(senza oggetto)"}</span>
-        {to && <span className="text-muted-foreground"> · a {to}</span>}
+        <span className="font-medium">{draft.subject || t("noSubject")}</span>
+        {to && <span className="text-muted-foreground">{t("pending.to", { to })}</span>}
       </p>
       {draft.status === "programmata" || draft.status === "in_invio" ? (
         <ScheduledStatus session={session} state={state} stamp={false} />
       ) : sent ? (
-        <p className="font-medium">{draft.sentAt ? `Inviata alle ${clockLabel(draft.sentAt)}` : "Inviata"}</p>
+        <p className="font-medium">{draft.sentAt ? tc("strip.sentAt", { time: clockLabel(draft.sentAt) }) : tc("strip.sent")}</p>
       ) : (
         <>
-          <p className="text-destructive">{draft.error ?? "Non inviata."}</p>
+          <p className="text-destructive">{draft.error ?? t("pending.notSent")}</p>
           <Button type="button" variant="outline" className="h-11 md:h-8" onClick={onReopen}>
-            Riapri la bozza
+            {t("pending.reopen")}
           </Button>
         </>
       )}
@@ -46,7 +52,7 @@ export function PendingSend({ session, onReopen, onDone }: { session: DraftSessi
         </p>
       )}
       <p role="status" aria-live="polite" className="sr-only">
-        {announcement(state, session.remainingMs())}
+        {announcement(state, session.remainingMs(), locale)}
       </p>
     </li>
   );

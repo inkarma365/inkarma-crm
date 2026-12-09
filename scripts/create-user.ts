@@ -1,4 +1,4 @@
-// Usage: npm run user:create -- --email a@b.it --name "Nome" --password "..." --role admin|user
+// Usage: npm run user:create -- --email a@b.it --name "Nome" --password "..." --role admin|user [--locale it|hr]
 // Runs on Node >= 22.18 (native type stripping); honours DATA_DIR and runs migrations first.
 import { mkdirSync } from "node:fs";
 import path from "node:path";
@@ -13,14 +13,19 @@ const { values } = parseArgs({
     name: { type: "string" },
     password: { type: "string" },
     role: { type: "string", default: "user" },
+    locale: { type: "string", default: "it" },
   },
 });
 
-const { email, name, password, role } = values;
+const { email, name, password, role, locale } = values;
 if (!email || !name || !password || (role !== "admin" && role !== "user")) {
   console.error(
-    'Uso: npm run user:create -- --email <email> --name <nome> --password <password> --role admin|user',
+    'Uso: npm run user:create -- --email <email> --name <nome> --password <password> --role admin|user [--locale it|hr]',
   );
+  process.exit(1);
+}
+if (locale !== "it" && locale !== "hr") {
+  console.error("La lingua deve essere it o hr");
   process.exit(1);
 }
 if (password.length < 8) {
@@ -44,6 +49,7 @@ const user = await ctx.internalAdapter.createUser({
   name,
   emailVerified: true,
   role,
+  locale,
 }, { method: "admin" });
 await ctx.internalAdapter.linkAccount({
   userId: user.id,
@@ -51,4 +57,4 @@ await ctx.internalAdapter.linkAccount({
   accountId: user.id,
   password: await ctx.password.hash(password),
 });
-console.log(`Utente creato: ${normalized} (${role})`);
+console.log(`Utente creato: ${normalized} (${role}, ${locale})`);

@@ -7,19 +7,19 @@ import { describeJobChanges, type EditableJobFields } from "@/domain/job-changes
 import { isTerminal, type Status } from "@/domain/status";
 import { catalogLabels, currentSelection, loadJobCatalogs } from "@/server/categories";
 import type { Deps, NotifyPayload } from "@/server/deps";
-import { UserError } from "@/server/errors";
+import notifyErrors from "@/i18n/messages/notify-errors";
+import { UserError, userError } from "@/server/errors";
 import { assignmentNotice, fireNotify, getActiveUserIds, IntakeFieldError, jobPatch, updateJobDetails, type Job } from "@/server/jobs";
-import { STALE_STATUS } from "@/server/status";
 
 /**
  * Project page edits (Task 12b, I4): "Modifica progetto" and the "Assegnatari" card. Closed
  * projects (isTerminal) are frozen.
  */
 
-export const ASSIGNEE_LAST = "Deve restare almeno un assegnatario";
-export const ASSIGNEE_INACTIVE = "Utente non attivo: non può essere assegnato";
+export const ASSIGNEE_LAST = notifyErrors.it.user.lastAssignee;
+export const ASSIGNEE_INACTIVE = notifyErrors.it.user.inactive;
 /** Chiuso / annullato: no edits, no (re)assignment, no notifications. */
-export const JOB_CLOSED = "Il progetto è chiuso: riaprilo per modificarlo";
+export const JOB_CLOSED = notifyErrors.it.job.closed;
 
 /**
  * Fields "Modifica progetto" may send (strict). `categoryIds` / `serviceIds` replace the project's
@@ -33,6 +33,7 @@ type Tx = Db;
 const asTx = (t: unknown) => t as Tx;
 
 function userName(tx: Tx, id: string): string {
+  // i18n: data (name used in stored timeline notes)
   return tx.select({ name: user.name }).from(user).where(eq(user.id, id)).get()?.name ?? "utente rimosso";
 }
 
@@ -47,7 +48,13 @@ export function editJob(
   db: Db,
   jobId: string,
   rawPatch: JobEditPatch,
-  opts: { byUserId: string; expectedUpdatedAt: number },
+  opts: {
+    byUserId: string;
+    /** The project page's guard. Omit it when `check` guards the write instead (the API's If-Match). */
+    expectedUpdatedAt?: number;
+    /** Runs inside the transaction on the stored job, before anything else; it may throw to refuse (nothing is written). */
+    check?: (tx: Db, stored: Job) => void;
+  },
   deps: Deps,
 ): { job: Job; addedAssigneeIds: string[]; changes: string[] } {
   const patch = jobEditPatch.parse(rawPatch);
@@ -55,9 +62,10 @@ export function editJob(
   const out = db.transaction((t) => {
     const tx = asTx(t);
     const prev = tx.select().from(job).where(eq(job.id, jobId)).get();
-    if (!prev) throw new UserError("Progetto non trovato");
-    if (isTerminal(prev.status)) throw new UserError(JOB_CLOSED);
-    if (prev.updatedAt.getTime() !== opts.expectedUpdatedAt) throw new UserError(STALE_STATUS);
+    if (!prev) throw userError(notifyErrors, "job.notFound");
+    opts.check?.(tx, prev);
+    if (isTerminal(prev.status)) throw userError(notifyErrors, "job.closed");
+    if (opts.expectedUpdatedAt !== undefined && prev.updatedAt.getTime() !== opts.expectedUpdatedAt) throw userError(notifyErrors, "job.stale");
     const prevFields: EditableJobFields = { ...prev, ...currentSelection(tx, jobId) };
     const at = new Date(Math.max(deps.now().getTime(), prev.updatedAt.getTime() + 1));
     let r: ReturnType<typeof updateJobDetails>;
@@ -71,13 +79,14 @@ export function editJob(
         },
       });
     } catch (e) {
-      if (e instanceof IntakeFieldError) throw new UserError(e.message);
+      if (e instanceof IntakeFieldError) throw new UserError(e.message, e.ref);
       throw e;
     }
     const codeOf = (id: string) => tx.select({ code: job.code }).from(job).where(eq(job.id, id)).get()?.code ?? id;
     const domainOf = (id: string) => tx.select({ name: domainName.name }).from(domainName).where(eq(domainName.id, id)).get()?.name ?? id;
     const changes = describeJobChanges(prevFields, { ...r.job, ...currentSelection(tx, jobId) }, codeOf, domainOf, catalogLabels(tx));
     if (r.addedAssigneeIds.length) {
+      // i18n: data (timeline note stored in Italian)
       changes.push(`Assegnato a ${r.addedAssigneeIds.map((id) => userName(tx, id)).join(", ")} (regole di assegnazione)`);
     }
     if (changes.length) {
@@ -161,12 +170,13 @@ export function addAssignee(db: Db, jobId: string, userId: string, byUserId: str
       .innerJoin(customer, eq(customer.id, job.customerId))
       .where(eq(job.id, jobId))
       .get();
-    if (!row) throw new UserError("Progetto non trovato");
-    if (isTerminal(row.status)) throw new UserError(JOB_CLOSED);
-    if (!getActiveUserIds(tx).includes(userId)) throw new UserError(ASSIGNEE_INACTIVE);
+    if (!row) throw userError(notifyErrors, "job.notFound");
+    if (isTerminal(row.status)) throw userError(notifyErrors, "job.closed");
+    if (!getActiveUserIds(tx).includes(userId)) throw userError(notifyErrors, "user.inactive");
     const exists = tx.select().from(jobAssignee).where(and(eq(jobAssignee.jobId, jobId), eq(jobAssignee.userId, userId))).get();
     if (exists) return null;
     tx.insert(jobAssignee).values({ jobId, userId }).run();
+    // i18n: data (timeline note stored in Italian)
     tx.insert(note).values({ id: crypto.randomUUID(), jobId, authorId: byUserId, body: `Assegnato a ${userName(tx, userId)}`, createdAt: now }).run();
     // same wording as the rule-based assignment (updateJobDetails)
     return assignmentNotice(row, row.name, [userId]);
@@ -181,12 +191,13 @@ export function removeAssignee(db: Db, jobId: string, userId: string, byUserId: 
   return db.transaction((t) => {
     const tx = asTx(t);
     const j = tx.select({ status: job.status }).from(job).where(eq(job.id, jobId)).get();
-    if (!j) throw new UserError("Progetto non trovato");
-    if (isTerminal(j.status)) throw new UserError(JOB_CLOSED);
+    if (!j) throw userError(notifyErrors, "job.notFound");
+    if (isTerminal(j.status)) throw userError(notifyErrors, "job.closed");
     const current = tx.select().from(jobAssignee).where(eq(jobAssignee.jobId, jobId)).all().map((a) => a.userId);
     if (!current.includes(userId)) return { removed: false };
-    if (current.length <= 1) throw new UserError(ASSIGNEE_LAST);
+    if (current.length <= 1) throw userError(notifyErrors, "user.lastAssignee");
     tx.delete(jobAssignee).where(and(eq(jobAssignee.jobId, jobId), eq(jobAssignee.userId, userId))).run();
+    // i18n: data (timeline note stored in Italian)
     tx.insert(note)
       .values({ id: crypto.randomUUID(), jobId, authorId: byUserId, body: `Rimossa l'assegnazione a ${userName(tx, userId)}`, createdAt: now })
       .run();

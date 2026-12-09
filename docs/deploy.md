@@ -162,6 +162,10 @@ GOOGLE_PLACES_API_KEY=
 GOOGLE_CALENDAR_CLIENT_ID=
 GOOGLE_CALENDAR_CLIENT_SECRET=
 
+# --- API esterna per agenti AI: chiave dei hash delle chiavi API (obbligatoria, salvo API_DISABLED=1) ---
+API_KEY_PEPPER=<openssl rand -base64 32>
+# API_DISABLED=1   # spegne l'API esterna (vince sull'impostazione in Impostazioni → API)
+
 # TRUSTED_PROXY_HOPS=   # vuota con nginx di CloudPanel: vedi sotto
 ```
 
@@ -173,6 +177,8 @@ GOOGLE_CALENDAR_CLIENT_SECRET=
 | `BETTER_AUTH_URL` | sì | `https://<dominio>` (cookie di sessione `Secure`) |
 | `BETTER_AUTH_SECRET` | sì | almeno 32 caratteri. Firma le sessioni e i link ICS del calendario |
 | `SECRETS_KEY` | sì | 32 byte in base64. Cifra password e chiavi di cifratura dei clienti |
+| `API_KEY_PEPPER` | sì, salvo `API_DISABLED=1` | almeno 32 byte in base64 o esadecimale (`openssl rand -base64 32`). Chiave dei hash delle chiavi API esterne: **non perderla né cambiarla**, altrimenti tutte le chiavi smettono di funzionare. Il controllo del deploy la richiede |
+| `API_DISABLED` | no | `1` spegne l'API esterna (`/api/v1/*`, `/api/mcp` rispondono 503) e vince sempre sull'impostazione «API esterna attiva» |
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | no | push. Il «subject» VAPID è l'email aziendale di Impostazioni (o `PUBLIC_BASE_URL`) |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | no | lasciala vuota (solo ripiego lato server, non usata dalla build) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | no | email ai clienti e al team |
@@ -500,6 +506,104 @@ Prova: dal Profilo → **Collega Google Calendar**, scegli l'account e concedi i
 profilo con «Google Calendar collegato», e entro un paio di minuti il calendario «inKarma CRM» compare sul
 telefono. `pm2 logs inkarma-crm` riporta gli errori con il prefisso `[google-calendar`; mai token o codici.
 
+## API esterna per agenti AI
+
+Guida d'uso per chi configura l'agente: [api/README.md](api/README.md). Qui solo ciò che serve al server.
+
+### Variabili
+
+| Variabile | Cosa fa |
+| --- | --- |
+| `API_KEY_PEPPER` | segreto con cui si calcolano gli hash delle chiavi API (HMAC-SHA256). **Obbligatoria** in produzione, salvo `API_DISABLED=1`: il controllo del deploy (`scripts/check-env.mjs`, `src/lib/deploy-env.ts`) rifiuta il `.env` senza, o con meno di 32 byte. Si genera con `openssl rand -base64 32` (anche esadecimale: `openssl rand -hex 32`). Conservala nel gestore di password |
+| `API_DISABLED` | `1` spegne l'API: `/api/v1/*` e `/api/mcp` rispondono 503. Vince sempre sull'impostazione «API esterna attiva» (kill switch di emergenza) |
+| `API_WORKER` | `off` non avvia il lavoro in background dell'API (scrittura al minuto degli aggregati dei fallimenti, pulizia giornaliera del registro a 90 giorni e delle richieste di idempotenza a 7, scadenza delle richieste di approvazione dopo 7 giorni, avviso agli admin 7 giorni prima della scadenza di una chiave). Lasciala vuota; serve solo su una seconda copia del sito che non deve scrivere |
+
+**Il pepper non si cambia.** Il codice conosce oggi una sola versione (`pepperVersion` = 1, `src/server/api/keys.ts`) e non ha una
+procedura di rotazione: cambiare `API_KEY_PEPPER` rende invalide **tutte** le chiavi, che vanno ricreate una a una dalla pagina
+admin. Il valore va quindi anche nei backup del `.env`. Si cambia deliberatamente solo se il database è stato copiato da
+terzi (vedi «Chiave compromessa» in [api/README.md](api/README.md#12-chiave-compromessa-cosa-fare)); per una chiave sola basta
+la revoca. Una versione nuova del pepper richiederebbe una modifica al codice (`getPepper`, colonna `pepperVersion`).
+
+### Primo rilascio: API presente ma spenta
+
+Decisione per il primo rilascio dell'API esterna:
+
+- nel `.env` del server si aggiunge `API_KEY_PEPPER`, generata **sul server** con `openssl rand -base64 32`. Non va stampata in
+  log o chat né messa nel repository, e va conservata al sicuro: cambiarla invalida tutte le chiavi;
+- `API_DISABLED` **non** si imposta;
+- l'API resta comunque spenta perché l'interruttore «API esterna attiva» (Impostazioni → API) è spento in partenza.
+
+Prima che un amministratore la accenda:
+
+1. aggiungere al vhost il blocco `location` descritto sotto, in [nginx](#nginx-per-lapi);
+2. lasciare pm2 in **fork mode con 1 istanza** (vedi sotto);
+3. provare l'API con un client MCP vero.
+
+### Un solo processo (pm2 in fork mode)
+
+Rate limit, blocco dopo i fallimenti di autenticazione, aggregati dei fallimenti e le notifiche di anomalia stanno **in memoria
+del processo**. pm2 deve quindi girare in **fork mode con 1 istanza** (è la configurazione di `ecosystem.config.cjs`: nessun
+`instances` e nessun `exec_mode: "cluster"`). Non passare mai a `pm2 scale` o al cluster: con due processi i limiti raddoppiano
+e ogni processo ha i suoi contatori.
+
+### Emergenza
+
+Prima cosa: `API_DISABLED=1` nel `.env` e `pm2 restart ecosystem.config.cjs --update-env`. Non serve nessun login. Revoca delle
+chiavi, disattivazione dell'account di servizio e interruttore nelle impostazioni richiedono invece un login di meno di 15
+minuti fa. Il kill switch **non annulla** le richieste di approvazione `pending`: una persona le rifiuta da `/approvazioni`.
+Dettagli in [api/README.md](api/README.md#12-chiave-compromessa-cosa-fare).
+
+### Promemoria di rinnovo
+
+Servizi e domini scritti dall'API non fanno partire i promemoria automatici ai clienti finché una persona non preme «Conferma»
+(migrazione `agente_modifica_rinnovi`, colonna `agentEditedAt`). Dopo il deploy i servizi e i domini già presenti non hanno il
+segnalino: i loro promemoria continuano come prima.
+
+### nginx per l'API
+
+Le regole sono le stesse del vhost del punto 6, con questi punti in più per `/api/v1/` e `/api/mcp`:
+
+```nginx
+  location ~ ^/api/(v1/|mcp$) {
+    proxy_pass http://127.0.0.1:<porta>;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;                       # SOVRASCRIVE quella del client
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    proxy_cache off;                # mai in cache: le risposte sono per chiave e portano Cache-Control: no-store
+    proxy_buffering off;            # i download (file, allegati) passano in streaming, senza file temporanei di nginx
+    proxy_read_timeout 150s;        # POST /api/v1/mail/drafts/generate dura fino a 120 s
+    client_max_body_size 10m;       # upload fino a 9 MB (più la busta multipart)
+  }
+```
+
+- **Nessuna cache**: non mettere `proxy_cache`, `fastcgi_cache` o regole CDN su `/api/v1` e `/api/mcp`. Se c'è un CDN davanti,
+  imposta «Bypass cache» per quei percorsi.
+- **Limiti del body**: l'app accetta 1 MB per il JSON e **9 MB** per gli upload (`POST /api/v1/files/upload`, raw, e
+  `POST /api/v1/jobs/{id}/attachments`, multipart: le foto arrivano a 8 MB). `client_max_body_size 10m;` basta; un valore più
+  basso fa rispondere nginx con un 413 in testo semplice, non JSON.
+- **`Content-Length` obbligatorio** sulle mutazioni (411 senza). Non disattivare `proxy_request_buffering`: nginx deve inoltrare i
+  corpi con la lunghezza, non chunked.
+- **Streaming**: `proxy_buffering off` evita che nginx accumuli un download intero prima di inoltrarlo. Con il buffering attivo
+  funziona lo stesso, ma usa disco e ritarda il primo byte.
+- **IP del chiamante**: l'API legge l'IP con la stessa regola del resto del CRM (`clientIp`, `src/lib/client-ip.ts`), per le
+  allowlist CIDR, il blocco dopo 20 autenticazioni fallite al minuto, il Registro e `lastUsedIp`. Con `TRUSTED_PROXY_HOPS` vuota
+  (il caso CloudPanel) conta **solo `X-Real-IP`**, che nginx deve sovrascrivere con `$remote_addr`; `X-Forwarded-For` è ignorato.
+  Senza `proxy_set_header X-Real-IP $remote_addr;` l'IP è sconosciuto: una chiave con CIDR non funziona più (401) e tutti i
+  chiamanti condividono lo stesso contatore dei fallimenti. Con `TRUSTED_PROXY_HOPS=1` o `2` conta invece `X-Forwarded-For`
+  (vedi la tabella delle variabili).
+
+### Verifica
+
+```bash
+# spenta (o chiave sbagliata): 503 / 401 in JSON, mai 404 di nginx
+curl -si https://<dominio>/api/v1/me | head -1
+# con una chiave: 200 e Cache-Control: no-store
+curl -si https://<dominio>/api/v1/me -H "Authorization: Bearer $INKCRM_KEY" | grep -i -E '^(HTTP|cache-control|x-request-id)'
+```
+
 ## Rotazione delle chiavi
 
 Si modifica il `.env`, poi `pm2 reload ecosystem.config.cjs --update-env` nella cartella dell'app.
@@ -509,6 +613,7 @@ Si modifica il `.env`, poi `pm2 reload ecosystem.config.cjs --update-env` nella 
 | `BETTER_AUTH_SECRET` | tutti gli utenti escono e rifanno il login. **Tutti i link ICS del calendario smettono di funzionare**: sono firmati con questa chiave | ognuno copia il nuovo link da Profilo e rifà l'iscrizione in Google/Apple Calendar, togliendo la vecchia |
 | `SECRETS_KEY` | **le password e le chiavi di cifratura dei clienti già salvate non si possono più leggere** (e i collegamenti Google Calendar vanno rifatti), nemmeno dai backup. Non esiste uno strumento di ricifratura | non cambiarla. Se è compromessa, avvisa i clienti interessati. Conservala nel gestore di password |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | le iscrizioni push esistenti non valgono più: al primo invio il server le riconosce e le **cancella** | ogni utente riattiva le notifiche da Profilo su ogni dispositivo. Lascia vuota `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, oppure aggiornala allo stesso valore |
+| `API_KEY_PEPPER` | **tutte le chiavi API smettono di funzionare** (401), nessuna procedura di rotazione | non cambiarla. Se il database è stato copiato, cambiala e ricrea le chiavi dalla pagina admin (vedi «API esterna per agenti AI») |
 | `SMTP_PASS` | nessuna | aggiorna e ricarica |
 | `GOOGLE_CALENDAR_CLIENT_SECRET` | nessuna | in Google Cloud crea un nuovo segreto per lo stesso client, aggiorna, ricarica, poi elimina il vecchio |
 | `GOOGLE_PLACES_API_KEY` | nessuna | crea la nuova chiave con le stesse restrizioni, aggiorna, ricarica, poi elimina la vecchia |
@@ -609,6 +714,8 @@ deploy, rollback e ripristino.
 | Pagine senza stile o JavaScript | un `location` statico nel vhost intercetta `/_next/static` (vedi nginx) |
 | «Rate limiting could not determine a client IP» | manca `proxy_set_header X-Real-IP $remote_addr;` nel vhost |
 | «Suggerimenti non disponibili» nell'indirizzo | chiave Google rifiutata o quota esaurita: righe `[places]` in `pm2 logs` (vedi «Autocompletamento indirizzi») |
+| API esterna: 504 su «genera bozza» | `proxy_read_timeout` troppo basso: la generazione dura fino a 120 s (vedi «API esterna per agenti AI») |
+| API esterna: chiave con CIDR sempre 401 | l'IP non arriva: manca `proxy_set_header X-Real-IP $remote_addr;` |
 | Upload rifiutato con 413 da nginx | `client_max_body_size 10m;` mancante nel vhost |
 | Disco pieno | `du -sh ~/backups ~/crm-releases ~/crm-data/pre-restore-* ~/.npm ~/.cache 2>/dev/null`; abbassa `DEPLOY_KEEP`, sposta i backup altrove |
 | Dopo il riavvio del server il CRM è giù | manca `@reboot … pm2 resurrect` nel crontab, oppure `pm2 save` non è stato eseguito |

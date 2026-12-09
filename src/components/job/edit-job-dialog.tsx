@@ -15,8 +15,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DESCRIPTION_MIN, TITLE_MAX, URGENCY_OPTIONS, type DomainOption } from "@/domain/intake";
-import { STATUS_LABELS } from "@/domain/status";
 import { cn } from "@/lib/utils";
+import { useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import jobsEdit from "@/i18n/messages/jobs-edit";
+import jobsList from "@/i18n/messages/jobs-list";
+import labels from "@/i18n/messages/labels";
 import type { CategoryRow } from "@/server/categories";
 import type { EditableJob, JobEditPatch, LinkCandidate } from "@/server/job-edit";
 import { categoryColorClass } from "@/domain/categories";
@@ -80,6 +84,7 @@ export function EditJobDialog({
   /** Categories the picker offers: the active ones plus those the project already has. */
   catalog: CategoryRow[];
 }) {
+  const t = useT(jobsEdit);
   const [open, setOpen] = useState(false);
   const [gen, setGen] = useState(0);
   return (
@@ -93,7 +98,7 @@ export function EditJobDialog({
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="h-11 md:h-8">
           <Pencil aria-hidden />
-          Modifica progetto
+          {t("dialog.open")}
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl">
@@ -117,6 +122,10 @@ function JobForm({
   onDone: () => void;
 }) {
   const router = useRouter();
+  const t = useT(jobsEdit);
+  const tu = useT(jobsList);
+  const tl = useT(labels);
+  const tc = useT(common);
   // the data the form is based on (captured at opening: a background refresh must not make a stale
   // form look fresh); replaced by the current data on "Aggiorna e riprova"
   const [base, setBase] = useState<EditableJob>(job);
@@ -153,7 +162,7 @@ function JobForm({
         else router.refresh(); // e.g. closed meanwhile: the page shows the current state
         return;
       }
-      toast.success("Progetto aggiornato");
+      toast.success(t("dialog.saved"));
       onDone(); // the action's revalidatePath already refreshes this page
     });
   }
@@ -161,16 +170,16 @@ function JobForm({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!f.title.trim()) {
-      setError("Scrivi il nome del progetto");
+      setError(t("validation.titleRequired"));
       document.getElementById(id("title"))?.focus();
       return;
     }
     if (f.categoryIds.length === 0) {
-      setError("Scegli almeno una categoria");
+      setError(t("validation.categoryRequired"));
       return;
     }
     if (f.description.trim().length < DESCRIPTION_MIN) {
-      setError(`Descrivi il brief (almeno ${DESCRIPTION_MIN} caratteri)`);
+      setError(t("validation.briefMin", { min: DESCRIPTION_MIN }));
       document.getElementById(id("description"))?.focus();
       return;
     }
@@ -191,12 +200,12 @@ function JobForm({
   return (
     <form onSubmit={submit} noValidate className="grid gap-5">
       <DialogHeader>
-        <DialogTitle>Modifica progetto</DialogTitle>
-        <DialogDescription>Le modifiche vengono annotate nella cronologia.</DialogDescription>
+        <DialogTitle>{t("dialog.open")}</DialogTitle>
+        <DialogDescription>{t("dialog.description")}</DialogDescription>
       </DialogHeader>
 
       <div className="grid gap-2">
-        <Label htmlFor={id("title")}>Titolo</Label>
+        <Label htmlFor={id("title")}>{t("field.title")}</Label>
         <Input
           id={id("title")}
           value={f.title}
@@ -215,11 +224,11 @@ function JobForm({
           serviceIds={f.serviceIds}
           onChange={(categoryIds, serviceIds) => setF((p) => ({ ...p, categoryIds, serviceIds }))}
         />
-        <p className="text-xs text-muted-foreground">Cambiando le categorie o i servizi le regole di assegnazione vengono rivalutate.</p>
+        <p className="text-xs text-muted-foreground">{t("hint.categories")}</p>
       </div>
 
       <div className="grid gap-2">
-        <Label htmlFor={id("description")}>Brief</Label>
+        <Label htmlFor={id("description")}>{t("field.brief")}</Label>
         <Textarea
           id={id("description")}
           rows={5}
@@ -232,7 +241,7 @@ function JobForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid gap-2">
-          <Label id={id("urgency-label")}>Urgenza</Label>
+          <Label id={id("urgency-label")}>{t("field.urgency")}</Label>
           <ToggleGroup
             type="single"
             variant="outline"
@@ -249,13 +258,13 @@ function JobForm({
                 value={o.key}
                 className={cn("h-11 flex-1 text-muted-foreground data-[state=on]:font-semibold md:h-9", URGENCY_ON[o.key], "data-[state=on]:text-foreground")}
               >
-                {o.label}
+                {tu(`urgency.${o.key}`)}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
         </div>
         <div className="grid gap-2">
-          <Label htmlFor={id("deadline")}>Consegna prevista</Label>
+          <Label htmlFor={id("deadline")}>{t("field.deadline")}</Label>
           <Input
             id={id("deadline")}
             type="date"
@@ -266,17 +275,17 @@ function JobForm({
           />
         </div>
       </div>
-      <p className="-mt-3 text-xs text-muted-foreground">Cambiando l&apos;urgenza le regole di assegnazione vengono rivalutate.</p>
+      <p className="-mt-3 text-xs text-muted-foreground">{t("hint.urgency")}</p>
 
       {domains.length > 0 && (
         <div className="grid gap-2">
-          <Label htmlFor={id("domain")}>Dominio</Label>
+          <Label htmlFor={id("domain")}>{t("field.domain")}</Label>
           <Select value={domainValue} onValueChange={(v) => set("domainId", v === NONE ? null : v)} disabled={pending}>
             <SelectTrigger id={id("domain")} className="h-11! w-full md:h-9!">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={NONE}>Nessun dominio</SelectItem>
+              <SelectItem value={NONE}>{t("field.noDomain")}</SelectItem>
               {domains.map((d) => (
                 <SelectItem key={d.id} value={d.id}>
                   {d.name}
@@ -288,9 +297,9 @@ function JobForm({
       )}
 
       <div className="grid gap-2">
-        <Label id={id("link-label")}>Progetto collegato</Label>
+        <Label id={id("link-label")}>{t("field.linked")}</Label>
         {candidates.length === 0 && !f.linkedJobId ? (
-          <p className="text-sm text-muted-foreground">Il cliente non ha altri progetti da collegare.</p>
+          <p className="text-sm text-muted-foreground">{t("field.noCandidates")}</p>
         ) : (
           <ToggleGroup
             type="single"
@@ -305,13 +314,13 @@ function JobForm({
           >
             <ToggleGroupItem value={NONE} className="h-11 justify-start gap-2 px-3 text-muted-foreground data-[state=on]:bg-muted data-[state=on]:text-foreground md:h-9">
               <Unlink aria-hidden />
-              Nessuno
+              {tc("none")}
             </ToggleGroupItem>
             {candidates.map((c) => (
               <ToggleGroupItem key={c.id} value={c.id} className="h-11 justify-start gap-2 px-3 data-[state=on]:bg-muted data-[state=on]:font-semibold md:h-9">
                 <span className={cn("size-2 shrink-0 rounded-full", categoryColorClass(c.categories[0]?.color ?? "grigio").dot)} aria-hidden />
                 <span className="font-mono">{c.code}</span>
-                <span className="truncate text-xs font-normal text-muted-foreground">{c.title} · {STATUS_LABELS[c.status]}</span>
+                <span className="truncate text-xs font-normal text-muted-foreground">{c.title} · {tl(`status.${c.status}`)}</span>
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
@@ -320,13 +329,13 @@ function JobForm({
 
       {error && (
         <div role="alert" className="grid gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
-          <p className="text-destructive">{fresh ? "Il progetto è stato aggiornato da un altro utente." : error}</p>
+          <p className="text-destructive">{fresh ? t("stale.message") : error}</p>
           {fresh && (
             <>
-              <p className="text-muted-foreground">Le tue modifiche restano; gli altri campi prendono i valori aggiornati.</p>
+              <p className="text-muted-foreground">{t("stale.hint")}</p>
               <Button type="button" variant="outline" className="h-11 justify-self-start md:h-9" onClick={retryWithCurrent} disabled={pending}>
                 <RefreshCw aria-hidden />
-                Aggiorna e riprova
+                {t("stale.retry")}
               </Button>
             </>
           )}
@@ -335,12 +344,12 @@ function JobForm({
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className="h-11 md:h-9" disabled={pending}>
-            Annulla
+            {tc("cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className="h-11 md:h-9" disabled={pending || !!fresh}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          Salva modifiche
+          {t("dialog.save")}
         </Button>
       </DialogFooter>
     </form>

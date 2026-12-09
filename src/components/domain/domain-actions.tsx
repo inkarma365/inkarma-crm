@@ -18,10 +18,15 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useT } from "@/i18n/client";
+import calendarDomain from "@/i18n/messages/calendar-domain";
+import common from "@/i18n/messages/common";
 
 /** "Aggiorna dati WHOIS" and "Controlla ora": the action is awaited and the outcome shown in a toast. */
 export function DomainRefreshButtons({ id, monitorEnabled }: { id: string; monitorEnabled: boolean }) {
   const router = useRouter();
+  const t = useT(calendarDomain);
+  const tc = useT(common);
   const [busy, setBusy] = useState<"whois" | "check" | null>(null);
   const [, start] = useTransition();
 
@@ -35,7 +40,7 @@ export function DomainRefreshButtons({ id, monitorEnabled }: { id: string; monit
         else toast.success(r.message);
         router.refresh();
       } catch {
-        toast.error("Operazione non riuscita. Riprova tra poco.");
+        toast.error(tc("error"));
       } finally {
         setBusy(null);
       }
@@ -46,7 +51,7 @@ export function DomainRefreshButtons({ id, monitorEnabled }: { id: string; monit
     <>
       <Button type="button" variant="outline" className="h-11 md:h-9" disabled={busy !== null} onClick={() => run("whois")}>
         {busy === "whois" ? <Loader2 className="animate-spin" aria-hidden /> : <RefreshCw aria-hidden />}
-        Aggiorna dati WHOIS
+        {t("actions.whois")}
       </Button>
       <Button
         type="button"
@@ -54,10 +59,10 @@ export function DomainRefreshButtons({ id, monitorEnabled }: { id: string; monit
         className="h-11 md:h-9"
         disabled={busy !== null}
         onClick={() => run("check")}
-        title={monitorEnabled ? undefined : "Il monitoraggio automatico è spento: questo è un controllo una tantum"}
+        title={monitorEnabled ? undefined : t("actions.checkOneOff")}
       >
         {busy === "check" ? <Loader2 className="animate-spin" aria-hidden /> : <Stethoscope aria-hidden />}
-        Controlla ora
+        {t("actions.check")}
       </Button>
     </>
   );
@@ -66,6 +71,8 @@ export function DomainRefreshButtons({ id, monitorEnabled }: { id: string; monit
 /** "Elimina": asks to type the domain name first. */
 export function DeleteDomainButton({ id, name, displayName }: { id: string; name: string; displayName: string }) {
   const router = useRouter();
+  const t = useT(calendarDomain);
+  const tc = useT(common);
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -101,20 +108,17 @@ export function DeleteDomainButton({ id, name, displayName }: { id: string; name
       <AlertDialogTrigger asChild>
         <Button type="button" variant="outline" className="h-11 text-destructive md:h-9">
           <Trash2 aria-hidden />
-          Elimina
+          {tc("delete")}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <form onSubmit={submit} className="grid gap-4">
           <AlertDialogHeader>
-            <AlertDialogTitle>Eliminare {displayName}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Si cancellano anche lo storico dei controlli del sito. I servizi collegati restano, senza il collegamento al dominio.
-              Per confermare scrivi il nome del dominio.
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t("actions.deleteTitle", { name: displayName })}</AlertDialogTitle>
+            <AlertDialogDescription>{t("actions.deleteText")}</AlertDialogDescription>
           </AlertDialogHeader>
           <div className="grid gap-2">
-            <Label htmlFor={`del-${id}`}>Nome del dominio</Label>
+            <Label htmlFor={`del-${id}`}>{t("actions.deleteName")}</Label>
             <Input
               id={`del-${id}`}
               value={typed}
@@ -134,11 +138,11 @@ export function DeleteDomainButton({ id, name, displayName }: { id: string; name
           </div>
           <AlertDialogFooter>
             <AlertDialogCancel type="button" className="h-11 md:h-9" disabled={pending}>
-              Annulla
+              {tc("cancel")}
             </AlertDialogCancel>
             <Button type="submit" variant="destructive" className="h-11 md:h-9" disabled={!matches || pending}>
               {pending && <Loader2 className="animate-spin" aria-hidden />}
-              Elimina dominio
+              {t("actions.deleteSubmit")}
             </Button>
           </AlertDialogFooter>
         </form>

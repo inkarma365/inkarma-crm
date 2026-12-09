@@ -150,6 +150,12 @@ export type TriageSource = (typeof TRIAGE_SOURCES)[number];
 export const SUGGESTED_ACTIONS = ["rispondi", "leggi", "archivia", "disiscriviti", "segnala_spam", "nessuna"] as const;
 export type SuggestedAction = (typeof SUGGESTED_ACTIONS)[number];
 
+/** A catalog text by namespace name, for texts the code (not the model) wrote: see `src/i18n/messages/mailsrv-reasons.ts`. */
+export type ReasonRef = { ns: string; key: string; params?: Record<string, string | number> };
+
+/** The Croatian version of the model's texts (`Triage.i18n.hr`); `keyPoints` has the order and length of `Triage.keyPoints`. */
+export type TriageHr = { summary: string; keyPoints: string[]; reason: string };
+
 /** Structured output of the triage model (`mail_message.triage`). */
 export type Triage = {
   category: Category;
@@ -170,6 +176,10 @@ export type Triage = {
   reason: string;
   /** ISO 639-1 */
   language: string;
+  /** Why, when the code decided (rule, heuristic): translatable; `reason` stays the Italian text. */
+  reasonRef?: ReasonRef;
+  /** Croatian texts, only when someone with access to the mailbox reads Croatian at triage time. */
+  i18n?: { hr?: TriageHr };
 };
 
 /** `mail_feedback.before` / `.after`. */
@@ -208,7 +218,8 @@ export const DRAFT_STATUS_LABELS: Record<DraftStatus, string> = {
   scartata: "Scartata",
 };
 
-export const DRAFT_ORIGINS = ["ai", "manuale"] as const;
+/** `api`: proposed by an external agent (service account); a person still approves it. */
+export const DRAFT_ORIGINS = ["ai", "manuale", "api"] as const;
 export type DraftOrigin = (typeof DRAFT_ORIGINS)[number];
 
 /** `mail_draft.attachments`: an upload (`path`) or a part of a synced message (`messageId` + `partId`). */
@@ -234,7 +245,13 @@ export const DRAFT_TONE_LABELS: Record<DraftTone, string> = {
 };
 
 /** Structured output of the drafting model. */
-export type DraftOut = { subject: string | null; body: string; notes: string[] };
+export type DraftOut = {
+  subject: string | null;
+  body: string;
+  notes: string[];
+  /** The notes in Croatian, same order and length as `notes`; only when the mailbox has a Croatian reader. */
+  notesHr?: string[];
+};
 
 // ── Subscriptions ────────────────────────────────────────────────────────────────────────────
 
@@ -334,6 +351,7 @@ export type AiRunStatus = (typeof AI_RUN_STATUSES)[number];
 
 // ── Views and live events ────────────────────────────────────────────────────────────────────
 
+// i18n: data (Italian source constants; the UI translates by `slug`)
 export const MAIL_VIEWS = [
   { slug: "arrivo", label: "Tutte le caselle" },
   { slug: "approvare", label: "Da approvare" },

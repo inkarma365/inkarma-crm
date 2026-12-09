@@ -16,7 +16,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { addressFieldErrors, emptyAddressParts, type AddressParts } from "@/domain/address";
 import { customerFormPayload, type CustomerFormValues } from "@/domain/customer-form";
-import { formatDate } from "@/lib/format";
+import { useFormat, useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import customersEdit from "@/i18n/messages/customers-edit";
 import { cn } from "@/lib/utils";
 
 /** The customer as the dialog edits it (plain data from the server). */
@@ -59,6 +61,8 @@ const fromCustomer = (c: EditableCustomer): Form => ({
  * takes effect from the next message.
  */
 export function CustomerEditDialog({ customer, compact = false }: { customer: EditableCustomer; compact?: boolean }) {
+  const t = useT(customersEdit);
+  const tc = useT(common);
   const [open, setOpen] = useState(false);
   const [gen, setGen] = useState(0);
   return (
@@ -73,12 +77,12 @@ export function CustomerEditDialog({ customer, compact = false }: { customer: Ed
         {compact ? (
           <Button variant="ghost" size="sm" className="-ml-2 h-11 text-muted-foreground md:h-7">
             <Pencil aria-hidden />
-            Modifica cliente
+            {t("editCompact")}
           </Button>
         ) : (
           <Button variant="outline" className="h-11 md:h-9">
             <Pencil aria-hidden />
-            Modifica
+            {tc("edit")}
           </Button>
         )}
       </DialogTrigger>
@@ -92,6 +96,9 @@ export function CustomerEditDialog({ customer, compact = false }: { customer: Ed
 /** `customer` null = "Nuovo cliente" (creation, then the new customer's page opens). */
 export function CustomerForm({ customer, onDone }: { customer: EditableCustomer | null; onDone: () => void }) {
   const router = useRouter();
+  const t = useT(customersEdit);
+  const tc = useT(common);
+  const fmt = useFormat();
   // the consent as it was when the dialog opened: a page refresh meanwhile must not turn the
   // untouched checkbox into a change (fix N-2)
   const [opened] = useState(() => customer?.privacyAcceptedAt ?? null);
@@ -135,12 +142,12 @@ export function CustomerForm({ customer, onDone }: { customer: EditableCustomer 
         return;
       }
       if (!customer && "id" in r) {
-        toast.success("Cliente creato");
+        toast.success(t("created"));
         onDone();
         router.push(`/clienti/${r.id}`);
         return;
       }
-      toast.success("Cliente aggiornato");
+      toast.success(t("updated"));
       onDone(); // the action's revalidatePath already refreshes this page
     });
   }
@@ -173,14 +180,12 @@ export function CustomerForm({ customer, onDone }: { customer: EditableCustomer 
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>{customer ? "Modifica cliente" : "Nuovo cliente"}</DialogTitle>
-        <DialogDescription>
-          {customer ? "Le modifiche a email e telefono valgono dai prossimi messaggi." : "Serve almeno un telefono o un’email."}
-        </DialogDescription>
+        <DialogTitle>{customer ? t("editTitle") : t("newTitle")}</DialogTitle>
+        <DialogDescription>{customer ? t("descriptionEdit") : t("descriptionNew")}</DialogDescription>
       </DialogHeader>
 
       <div className="grid gap-2">
-        <Label id={id("kind-label")}>Tipo</Label>
+        <Label id={id("kind-label")}>{t("kind")}</Label>
         <ToggleGroup
           type="single"
           variant="outline"
@@ -193,22 +198,22 @@ export function CustomerForm({ customer, onDone }: { customer: EditableCustomer 
         >
           <ToggleGroupItem value="privato" className="h-11 flex-1 data-[state=on]:bg-muted data-[state=on]:font-semibold md:h-9">
             <User aria-hidden />
-            Privato
+            {t("private")}
           </ToggleGroupItem>
           <ToggleGroupItem value="azienda" className="h-11 flex-1 data-[state=on]:bg-muted data-[state=on]:font-semibold md:h-9">
             <Building2 aria-hidden />
-            Azienda
+            {t("company")}
           </ToggleGroupItem>
         </ToggleGroup>
       </div>
 
-      {azienda && text("companyName", "Ragione sociale", { autoComplete: "organization" })}
-      {text("name", azienda ? "Referente" : "Nome e cognome", { autoComplete: "name" })}
+      {azienda && text("companyName", t("companyName"), { autoComplete: "organization" })}
+      {text("name", azienda ? t("contactPerson") : t("fullName"), { autoComplete: "name" })}
       <div className="grid gap-4 sm:grid-cols-2">
-        {text("phone", "Telefono", { type: "tel", inputMode: "tel", autoComplete: "tel" })}
-        {text("email", "Email", { type: "email", inputMode: "email", autoComplete: "email" })}
+        {text("phone", t("phone"), { type: "tel", inputMode: "tel", autoComplete: "tel" })}
+        {text("email", t("email"), { type: "email", inputMode: "email", autoComplete: "email" })}
       </div>
-      {text("taxCode", azienda ? "P. IVA / Codice fiscale" : "Codice fiscale", { autoComplete: "off", className: "h-11 font-mono uppercase placeholder:font-sans md:h-9" })}
+      {text("taxCode", azienda ? t("taxCodeCompany") : t("taxCodePrivate"), { autoComplete: "off", className: "h-11 font-mono uppercase placeholder:font-sans md:h-9" })}
       <AddressField
         idPrefix={id("addr")}
         value={f.addressParts}
@@ -221,7 +226,7 @@ export function CustomerForm({ customer, onDone }: { customer: EditableCustomer 
         disabled={pending}
       />
       <div className="grid gap-2">
-        <Label htmlFor={id("notes")}>Note</Label>
+        <Label htmlFor={id("notes")}>{t("notes")}</Label>
         <Textarea id={id("notes")} rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} disabled={pending} />
       </div>
 
@@ -235,17 +240,17 @@ export function CustomerForm({ customer, onDone }: { customer: EditableCustomer 
             className="size-5"
           />
           <Label htmlFor={id("privacyAccepted")} className="flex-1 cursor-pointer font-normal">
-            Consenso privacy acquisito
+            {t("privacy.label")}
           </Label>
         </div>
         <p className="mt-1 pl-8 text-xs text-muted-foreground">
           {f.privacyAccepted
             ? opened
-              ? `Acquisito il ${formatDate(opened)}. Togli la spunta per revocarlo.`
-              : "Verrà registrato con la data di oggi."
+              ? t("privacy.acquiredOn", { date: fmt.date(opened) })
+              : t("privacy.willRecordToday")
             : opened
-              ? "Il consenso verrà revocato."
-              : "Si registra anche quando il cliente firma la scheda progetto."}
+              ? t("privacy.willRevoke")
+              : t("privacy.recordedWithProject")}
         </p>
       </div>
 
@@ -257,12 +262,12 @@ export function CustomerForm({ customer, onDone }: { customer: EditableCustomer 
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className="h-11 md:h-9" disabled={pending}>
-            Annulla
+            {tc("cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className="h-11 md:h-9" disabled={pending}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          {customer ? "Salva" : "Crea cliente"}
+          {customer ? tc("save") : t("create")}
         </Button>
       </DialogFooter>
     </form>

@@ -5,6 +5,8 @@ import { ZodError } from "zod";
 import type { CustomerFormField } from "@/app/(app)/clienti/[id]/actions";
 import { getDb } from "@/db/client";
 import { emptyAddressParts, type AddressParts } from "@/domain/address";
+import { getLocale, getT } from "@/i18n/server";
+import customersPages from "@/i18n/messages/customers-pages";
 import { requireUser } from "@/lib/session";
 import { createCustomer, customerFormInput, type CustomerInput } from "@/server/customers";
 import { userMessage } from "@/server/errors";
@@ -19,7 +21,8 @@ const ADDRESS_FIELDS = new Set<string>(Object.keys(emptyAddressParts()));
 /** "Nuovo cliente" on /clienti: same fields and Italian validation as "Modifica cliente". */
 export async function createCustomerAction(raw: CustomerInput): Promise<CreateCustomerResult> {
   await requireUser();
-  if (typeof raw !== "object" || raw === null) return { ok: false, error: "Richiesta non valida", field: null };
+  const t = await getT(customersPages);
+  if (typeof raw !== "object" || raw === null) return { ok: false, error: t("errors.invalidRequest"), field: null };
   try {
     const c = createCustomer(getDb(), customerFormInput(raw));
     revalidatePath("/clienti");
@@ -28,6 +31,6 @@ export async function createCustomerAction(raw: CustomerInput): Promise<CreateCu
     const path = e instanceof ZodError ? (e.issues[0]?.path ?? []).map(String) : [];
     const field = FIELDS.has(path[0] ?? "") ? (path[0] as CustomerFormField) : null;
     const sub = field === "addressParts" && ADDRESS_FIELDS.has(path[1] ?? "") ? (path[1] as keyof AddressParts) : undefined;
-    return { ok: false, error: userMessage(e, "createCustomer"), field, ...(sub ? { addressField: sub } : {}) };
+    return { ok: false, error: userMessage(e, "createCustomer", await getLocale()), field, ...(sub ? { addressField: sub } : {}) };
   }
 }

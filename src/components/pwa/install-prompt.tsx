@@ -3,6 +3,8 @@
 import { Share, SquarePlus } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useT } from "@/i18n/client";
+import shellPwa from "@/i18n/messages/shell-pwa";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -35,6 +37,7 @@ const IOS_DELAY_MS = 1500;
  * automation (navigator.webdriver: it would cover the buttons e2e tests click).
  */
 export function InstallPrompt() {
+  const t = useT(shellPwa);
   const pathname = usePathname();
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
   const [env, setEnv] = useState<{ standalone: boolean; ios: boolean; dismissed: boolean } | null>(null);
@@ -90,32 +93,30 @@ export function InstallPrompt() {
     <>
       {mode !== "none" && (
         <section
-          aria-label="Installa inKarma"
+          aria-label={t("install.title")}
           className="fixed inset-x-3 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-40 rounded-xl border bg-popover p-3 text-popover-foreground shadow-lg md:inset-x-auto md:right-6 md:bottom-6 md:w-96"
         >
           <div className="flex items-start gap-3">
             {/* eslint-disable-next-line @next/next/no-img-element -- static icon, images are unoptimized anyway */}
             <img src="/icons/192.png" alt="" width={40} height={40} className="size-10 shrink-0 rounded-lg" />
             <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">Installa inKarma</p>
+              <p className="text-sm font-semibold">{t("install.title")}</p>
               <p className="mt-0.5 text-sm text-muted-foreground">
-                {mode === "prompt"
-                  ? "Aprila dalla schermata Home a schermo intero e ricevi le notifiche dei progetti."
-                  : "Aggiungila alla schermata Home: su iPhone serve anche per ricevere le notifiche."}
+                {mode === "prompt" ? t("install.promptText") : t("install.iosText")}
               </p>
             </div>
           </div>
           <div className="mt-3 flex justify-end gap-2">
             <Button variant="ghost" className="min-h-11 md:min-h-9" onClick={dismiss}>
-              Non ora
+              {t("install.later")}
             </Button>
             {mode === "prompt" ? (
               <Button className="min-h-11 md:min-h-9" onClick={install}>
-                Installa app
+                {t("install.installApp")}
               </Button>
             ) : (
               <Button className="min-h-11 md:min-h-9" onClick={() => setSheetOpen(true)}>
-                Come installare
+                {t("install.howTo")}
               </Button>
             )}
           </div>
@@ -124,31 +125,29 @@ export function InstallPrompt() {
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent side="bottom" showCloseButton={false} className="mx-auto max-w-lg rounded-t-2xl pb-[env(safe-area-inset-bottom)]">
           <SheetHeader>
-            <SheetTitle className="text-base font-semibold">Installa inKarma su iPhone</SheetTitle>
-            <SheetDescription>
-              Su iPhone e iPad le notifiche arrivano solo all&apos;app aggiunta alla schermata Home (iOS 16.4 o
-              successivo). Bastano tre passaggi in Safari:
-            </SheetDescription>
+            <SheetTitle className="text-base font-semibold">{t("install.iosTitle")}</SheetTitle>
+            <SheetDescription>{t("install.iosDescription")}</SheetDescription>
           </SheetHeader>
           <ol className="grid gap-3 px-4 text-sm">
             <li className="flex items-center gap-3">
               <Step n={1} />
               <span>
-                Tocca <Share className="inline size-4 align-text-bottom" aria-hidden /> <strong>Condividi</strong> nella barra
-                di Safari.
+                {t("install.tap")} <Share className="inline size-4 align-text-bottom" aria-hidden /> <strong>{t("install.share")}</strong>{" "}
+                {t("install.inSafariBar")}
               </span>
             </li>
             <li className="flex items-center gap-3">
               <Step n={2} />
               <span>
-                Scorri e scegli <SquarePlus className="inline size-4 align-text-bottom" aria-hidden />{" "}
-                <strong>Aggiungi a Home</strong>, poi tocca <strong>Aggiungi</strong>.
+                {t("install.chooseStep")} <SquarePlus className="inline size-4 align-text-bottom" aria-hidden />{" "}
+                <strong>{t("install.addToHome")}</strong>
+                {t("install.thenTap")} <strong>{t("install.add")}</strong>.
               </span>
             </li>
             <li className="flex items-center gap-3">
               <Step n={3} />
               <span>
-                Apri inKarma dall&apos;icona nella schermata Home e attiva le notifiche da <strong>Profilo</strong>.
+                {t("install.openStep")} <strong>{t("install.profile")}</strong>.
               </span>
             </li>
           </ol>
@@ -160,7 +159,7 @@ export function InstallPrompt() {
                 dismiss();
               }}
             >
-              Ho capito
+              {t("install.gotIt")}
             </Button>
           </SheetFooter>
         </SheetContent>

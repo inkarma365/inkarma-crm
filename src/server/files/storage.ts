@@ -1,9 +1,10 @@
+import fileMessages from "@/i18n/messages/server-files";
+import { userError } from "@/server/errors";
 // Storage registry (docs/domini-servizi/DESIGN-FILE.md §4): configuration and the per-process cache
 // of the two drivers. Path rules live in paths.ts (re-exported here: the contract names this file).
 // Agent F1.
 import path from "node:path";
 import { STORAGE_LABELS, type StorageDriver, type StorageId } from "./types";
-import { UserError } from "@/server/errors";
 import { LocalDriver } from "./local-driver";
 import { WebDavDriver } from "./webdav-driver";
 
@@ -51,7 +52,7 @@ export function getDriver(id: StorageId): StorageDriver {
   }
   if (id === "hetzner") {
     const cfg = hetznerConfig();
-    if (!cfg) throw new UserError("Hetzner Storage Box non è configurato su questo server");
+    if (!cfg) throw userError(fileMessages, "message1");
     // the key lives only in memory: it is compared, never shown
     const key = JSON.stringify(cfg);
     const hit = cache.get(id);
@@ -60,5 +61,5 @@ export function getDriver(id: StorageId): StorageDriver {
     cache.set(id, { key, driver });
     return driver;
   }
-  throw new UserError("Archivio non valido");
+  throw userError(fileMessages, "message2");
 }

@@ -5,12 +5,13 @@ import { LATEST_NEWS } from "../../src/domain/news";
 
 export const E2E_DATA_DIR = ".e2e-data";
 
-export type SeedUser = { email: string; name: string; password: string; role: "admin" | "user" };
+export type SeedUser = { email: string; name: string; password: string; role: "admin" | "user"; locale?: "it" | "hr" };
 
 /** Users created before the e2e run. Extend this list to add more. */
 export const SEED_USERS: SeedUser[] = [
   { email: "admin@test.local", name: "Admin Test", password: "Test-Password-1", role: "admin" },
   { email: "operatore@test.local", name: "Operatore Test", password: "Test-Password-1", role: "user" },
+  { email: "hrvat@test.local", name: "Hrvoje Test", password: "Test-Password-1", role: "user", locale: "hr" },
 ];
 
 /** The seeded users have already read the "Novità" window: it would cover every page. news.spec opens it again. */
@@ -34,6 +35,7 @@ export default function globalSetup() {
         "--name", u.name,
         "--password", u.password,
         "--role", u.role,
+        "--locale", u.locale ?? "it",
       ],
       {
         stdio: "inherit",

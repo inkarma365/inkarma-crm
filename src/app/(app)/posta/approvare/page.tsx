@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
 import { composeContext } from "@/components/mail/compose/context";
 import { getDb } from "@/db/client";
+import mailDesk from "@/i18n/messages/mail-desk";
+import { getT } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
 import { getDraft, listDrafts } from "@/server/mail/drafts";
 import { ApprovalDesk } from "./approval-desk";
 
-export const metadata: Metadata = { title: "Da approvare · Posta · inKarma CRM" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getT(mailDesk))("meta.approve") };
+}
 
 type Params = Promise<Record<string, string | string[] | undefined>>;
 

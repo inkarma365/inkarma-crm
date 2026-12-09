@@ -1,0 +1,46 @@
+import { defineMessages } from "../define.ts";
+
+/** Validation of what staff type on the support desk and its settings (public form messages stay Italian). */
+const it = {
+  tagEmpty: "Etichetta vuota",
+  tagLength: "Ogni etichetta può avere al massimo {max} caratteri",
+  tagCount: "Al massimo {max} etichette",
+  subject: "Scrivi l'oggetto",
+  max: "Massimo {max} caratteri",
+  category: "Categoria non valida",
+  priority: "Priorità non valida",
+  domain: "Indirizzo del sito non valido",
+  name: "Scrivi il nome",
+  status: "Stato non valido",
+  note: "Scrivi la nota",
+  noteMax: "La nota può avere al massimo {max} caratteri",
+  title: "Scrivi il titolo",
+  text: "Scrivi il testo",
+  kind: "Tipo non valido",
+  address: "Scrivi l'indirizzo",
+  email: "Indirizzo email non valido",
+  blockDomain: "Dominio non valido (es. example.com)",
+  url: "Indirizzo non valido",
+} as const;
+
+export default defineMessages("ticketsrv-validation", it, {
+  tagEmpty: "Prazna oznaka",
+  tagLength: "Najveći broj znakova po oznaci: {max}",
+  tagCount: "Najveći broj oznaka: {max}",
+  subject: "Upiši predmet",
+  max: "Najveći broj znakova: {max}",
+  category: "Nevaljana kategorija",
+  priority: "Nevaljan prioritet",
+  domain: "Nevaljana adresa web stranice",
+  name: "Upiši ime",
+  status: "Nevaljan status",
+  note: "Upiši bilješku",
+  noteMax: "Najveći broj znakova u bilješci: {max}",
+  title: "Upiši naslov",
+  text: "Upiši tekst",
+  kind: "Nevaljana vrsta",
+  address: "Upiši adresu",
+  email: "Nevaljana e-mail adresa",
+  blockDomain: "Nevaljana domena (npr. example.com)",
+  url: "Nevaljana adresa",
+});

@@ -22,6 +22,8 @@ import Link from "next/link";
 import { useEffect, useRef, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { useLocale, useT } from "@/i18n/client";
+import mailClient from "@/i18n/messages/mail-client";
 import type { AccountCount } from "@/server/mail/queries";
 import { neighbourRow, rowKey, type Row } from "./list-state";
 import { MessageRow, type RowProps } from "./message-row";
@@ -64,6 +66,8 @@ type Props = {
 };
 
 export function MessageList(props: Props) {
+  const t = useT(mailClient);
+  const locale = useLocale();
   const { list, scope, q, selected, scrollRef } = props;
   const { items, status, nextCursor, held, loadMore } = list;
   const sentinel = useRef<HTMLDivElement>(null);
@@ -108,7 +112,7 @@ export function MessageList(props: Props) {
   };
 
   return (
-    <section aria-label="Elenco delle email" className="flex h-full min-h-0 flex-col">
+    <section aria-label={t("list.aria")} className="flex h-full min-h-0 flex-col">
       <div className="space-y-2 border-b p-2">
         <div className="flex min-h-9 items-center gap-1">
           <Button
@@ -116,7 +120,7 @@ export function MessageList(props: Props) {
             size="icon"
             className="size-11 shrink-0 md:size-8 @min-[840px]/mail:hidden"
             onClick={props.onShowRail}
-            aria-label="Caselle e viste"
+            aria-label={t("shell.railTitle")}
           >
             <Menu aria-hidden />
           </Button>
@@ -128,15 +132,15 @@ export function MessageList(props: Props) {
             aria-pressed={props.selectMode}
             onClick={() => props.onSelectMode(!props.selectMode)}
           >
-            {props.selectMode ? "Fine" : "Seleziona"}
+            {props.selectMode ? t("list.done") : t("list.select")}
           </Button>
           <Button
             variant="ghost"
             size="icon"
             className="hidden size-8 shrink-0 md:inline-flex"
             onClick={props.onHelp}
-            aria-label="Scorciatoie da tastiera"
-            title="Scorciatoie da tastiera (?)"
+            aria-label={t("shortcuts.title")}
+            title={t("list.shortcutsTitle")}
           >
             <Keyboard aria-hidden />
           </Button>
@@ -145,7 +149,7 @@ export function MessageList(props: Props) {
             size="icon"
             className="size-11 shrink-0 md:size-8 @min-[840px]/mail:hidden"
             onClick={props.onCompose}
-            aria-label="Scrivi"
+            aria-label={t("list.compose")}
           >
             <PenLine aria-hidden />
           </Button>
@@ -161,12 +165,12 @@ export function MessageList(props: Props) {
         {held > 0 && (
           <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
             <Button size="sm" className="pointer-events-auto rounded-full shadow-md" onClick={list.showHeld}>
-              {held === 1 ? "1 nuova" : `${held} nuove`}
+              {t.plural("list.held", held)}
             </Button>
           </div>
         )}
         <p role="status" className="sr-only">
-          {held > 0 ? (held === 1 ? "1 nuova email in cima" : `${held} nuove email in cima`) : ""}
+          {held > 0 ? t.plural("list.heldStatus", held) : ""}
         </p>
         <div ref={scrollRef} className="h-full overflow-x-hidden overflow-y-auto overscroll-contain">
           {status === "loading" ? (
@@ -175,28 +179,28 @@ export function MessageList(props: Props) {
             <div role="alert" className="space-y-3 p-6 text-center text-sm">
               <p>{list.error}</p>
               <Button variant="outline" onClick={list.retry}>
-                Riprova
+                {t("retry")}
               </Button>
             </div>
           ) : items.length === 0 ? (
             <div className="space-y-3 p-8 text-center text-sm text-muted-foreground">
               {props.accounts.length === 0 ? (
                 <>
-                  <p>Nessuna casella collegata.</p>
+                  <p>{t("list.noMailbox")}</p>
                   {props.isAdmin ? (
                     <Button asChild>
-                      <Link href="/posta/impostazioni/caselle/nuova">Collega una casella</Link>
+                      <Link href="/posta/impostazioni/caselle/nuova">{t("list.connectMailbox")}</Link>
                     </Button>
                   ) : (
-                    <p>Chiedi a un amministratore di collegarne una.</p>
+                    <p>{t("list.askAdmin")}</p>
                   )}
                 </>
               ) : (
                 <>
-                  <p>{emptyListText(scope, q)}</p>
+                  <p>{emptyListText(scope, q, locale)}</p>
                   {q.trim() && (
                     <Button variant="outline" onClick={() => props.onSearch("")}>
-                      Togli la ricerca
+                      {t("list.clearSearch")}
                     </Button>
                   )}
                 </>
@@ -227,7 +231,7 @@ export function MessageList(props: Props) {
               {nextCursor && (
                 <div ref={sentinel} className="p-3 text-center">
                   <Button variant="ghost" size="sm" disabled={list.loadingMore} onClick={() => void loadMore()}>
-                    {list.loadingMore ? "Carico…" : "Carica altre"}
+                    {list.loadingMore ? t("loading") : t("list.loadMore")}
                   </Button>
                 </div>
               )}
@@ -240,6 +244,7 @@ export function MessageList(props: Props) {
 }
 
 function BulkBar(props: Props) {
+  const t = useT(mailClient);
   const rows = props.list.items.filter((r) => props.selected.has(rowKey(r)));
   const all = rows.length > 0 && rows.length === props.list.items.length;
   const accountIds = [...new Set(rows.map((r) => r.accountId))];
@@ -256,32 +261,32 @@ function BulkBar(props: Props) {
   );
 
   return (
-    <div role="toolbar" aria-label="Azioni sulle email selezionate" className="flex flex-wrap items-center gap-0.5">
+    <div role="toolbar" aria-label={t("list.bulkAria")} className="flex flex-wrap items-center gap-0.5">
       <label className="flex min-h-11 cursor-pointer items-center gap-2 px-1.5 text-sm md:min-h-8">
         <Checkbox
           checked={all ? true : rows.length ? "indeterminate" : false}
           onCheckedChange={() => props.onSelectAll(!all)}
-          aria-label="Seleziona tutte"
+          aria-label={t("list.selectAll")}
         />
         <span aria-live="polite" className="tabular-nums">
-          {rows.length === 1 ? "1 selezionata" : `${rows.length} selezionate`}
+          {t.plural("list.selected", rows.length)}
         </span>
       </label>
       <div className="ml-auto flex flex-wrap items-center gap-0.5">
-        {action("Archivia", Archive, () => props.onBulk({ type: "archive" }))}
-        {action(inTrash ? "Elimina per sempre" : "Elimina", Trash2, () => props.onBulk({ type: inTrash ? "deleteForever" : "trash" }))}
-        {action("Segna come letta", MailOpen, () => props.onBulk({ type: "read", seen: true }))}
-        {action("Segna come non letta", Mail, () => props.onBulk({ type: "read", seen: false }))}
+        {action(t("act.archive"), Archive, () => props.onBulk({ type: "archive" }))}
+        {action(inTrash ? t("act.deleteForever") : t("act.delete"), Trash2, () => props.onBulk({ type: inTrash ? "deleteForever" : "trash" }))}
+        {action(t("act.markRead"), MailOpen, () => props.onBulk({ type: "read", seen: true }))}
+        {action(t("act.markUnread"), Mail, () => props.onBulk({ type: "read", seen: false }))}
         <MoveMenu account={account} currentFolderId={folderId} onMove={(folder, label) => props.onBulk({ type: "move", folder, label })}>
-          <Button variant="ghost" size="icon" className="size-11 md:size-8" disabled={none} aria-label="Sposta" title="Sposta">
+          <Button variant="ghost" size="icon" className="size-11 md:size-8" disabled={none} aria-label={t("act.move")} title={t("act.move")}>
             <FolderInput aria-hidden />
           </Button>
         </MoveMenu>
         {inJunk
-          ? action("Non è spam", ShieldCheck, () => props.onBulk({ type: "notSpam" }))
-          : action("Spam", ShieldAlert, () => props.onBulk({ type: "spam" }))}
+          ? action(t("act.notSpam"), ShieldCheck, () => props.onBulk({ type: "notSpam" }))
+          : action(t("act.spam"), ShieldAlert, () => props.onBulk({ type: "spam" }))}
         <SnoozeMenu onSnooze={(until) => props.onBulk({ type: "snooze", until })}>
-          <Button variant="ghost" size="icon" className="size-11 md:size-8" disabled={none} aria-label="Rimanda" title="Rimanda">
+          <Button variant="ghost" size="icon" className="size-11 md:size-8" disabled={none} aria-label={t("act.snooze")} title={t("act.snooze")}>
             <AlarmClock aria-hidden />
           </Button>
         </SnoozeMenu>
@@ -293,8 +298,8 @@ function BulkBar(props: Props) {
             props.onSelectMode(false);
             props.onSelectAll(false);
           }}
-          aria-label="Annulla la selezione"
-          title="Annulla la selezione (Esc)"
+          aria-label={t("list.clearSelection")}
+          title={t("list.clearSelectionTitle")}
         >
           <X aria-hidden />
         </Button>

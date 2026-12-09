@@ -23,8 +23,14 @@ import {
 } from "@/server/job-list";
 import { listCategories } from "@/server/categories";
 import { getSettings } from "@/server/settings";
+import { getT } from "@/i18n/server";
+import jobsList from "@/i18n/messages/jobs-list";
+import labels from "@/i18n/messages/labels";
 
-export const metadata: Metadata = { title: "Progetti · inKarma CRM" };
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getT(jobsList);
+  return { title: t("meta") };
+}
 
 type Current = {
   stato?: string;
@@ -38,6 +44,8 @@ type Current = {
 /** Project list. Filters live in the URL: `?categoria=a&categoria=b&servizio=x&stato=…&assegnatario=<userId>&urgenza=…&q=…` (several categories / services = any of them). */
 export default async function ProjectsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const me = await requireUser();
+  const t = await getT(jobsList);
+  const tl = await getT(labels);
   const sp = await searchParams;
   const db = getDb();
 
@@ -47,14 +55,14 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const assigneeParam = sp.assegnatario === "me" ? me.id : sp.assegnatario;
   const assigneeId = typeof assigneeParam === "string" && users.some((u) => u.id === assigneeParam) ? assigneeParam : undefined;
 
-  const catalog = listCategories(db, { includeArchived: true });
+  const catalog = listCategories(db, { includeArchived: true, locale: me.locale });
   const categoryIds = parseIdList(sp.categoria, catalog.map((c) => c.id));
   const serviceIds = parseIdList(sp.servizio, catalog.flatMap((c) => c.services.map((s) => s.id)));
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) || undefined : undefined;
 
   const counts = statusCounts(db, { categoryIds, assigneeId, urgency, serviceIds, q });
   const perCategory = categoryCounts(db, { status, assigneeId, urgency, serviceIds, q });
-  const rows = listJobs(db, { categoryIds, status, assigneeId, urgency, serviceIds, q });
+  const rows = listJobs(db, { categoryIds, status, assigneeId, urgency, serviceIds, q, locale: me.locale });
   const { staleDays } = getSettings(db);
 
   const current: Current = {
@@ -81,19 +89,19 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   const open = STATUSES.filter((s) => !isTerminal(s.key)).reduce((n, s) => n + counts[s.key], 0);
   const all = STATUSES.reduce((n, s) => n + counts[s.key], 0);
   const statusOptions: FilterOption[] = [
-    { href: href({ stato: undefined }), label: "Aperti", count: open, active: status === "aperte" },
+    { href: href({ stato: undefined }), label: t("filter.open"), count: open, active: status === "aperte" },
     ...STATUSES.filter((s) => counts[s.key] > 0 || status === s.key).map((s) => ({
       href: href({ stato: s.key }),
-      label: s.label,
+      label: tl(`status.${s.key}`),
       count: counts[s.key],
       active: status === s.key,
       dot: STATUS_TONE[s.key].dot,
     })),
-    { href: href({ stato: "tutte" }), label: "Tutte", count: all, active: status === "tutte" },
+    { href: href({ stato: "tutte" }), label: t("filter.allStatuses"), count: all, active: status === "tutte" },
   ];
   // an archived category only shows while it still has projects here or is selected
   const categoryOptions: FilterOption[] = [
-    { href: href({ categoria: undefined }), label: "Tutte", active: !categoryIds },
+    { href: href({ categoria: undefined }), label: t("filter.allCategories"), active: !categoryIds },
     ...catalog
       .filter((c) => !c.archived || categoryIds?.includes(c.id) || (perCategory[c.id] ?? 0) > 0)
       .map((c) => {
@@ -111,13 +119,13 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
   ];
   const others = users.filter((u) => u.id !== me.id);
   const assigneeOptions: FilterOption[] = [
-    { href: href({ assegnatario: undefined }), label: "Tutti", active: !assigneeId },
-    { href: href({ assegnatario: me.id }), label: "Me", active: assigneeId === me.id },
+    { href: href({ assegnatario: undefined }), label: t("filter.allAssignees"), active: !assigneeId },
+    { href: href({ assegnatario: me.id }), label: t("filter.me"), active: assigneeId === me.id },
     ...others.map((u) => ({ href: href({ assegnatario: u.id }), label: u.name, active: assigneeId === u.id })),
   ];
   const urgencyOptions: FilterOption[] = [
-    { href: href({ urgenza: undefined }), label: "Tutte", active: !urgency },
-    ...URGENCY_OPTIONS.map((o) => ({ href: href({ urgenza: o.key }), label: o.label, active: urgency === o.key })),
+    { href: href({ urgenza: undefined }), label: t("filter.allUrgency"), active: !urgency },
+    ...URGENCY_OPTIONS.map((o) => ({ href: href({ urgenza: o.key }), label: t(`urgency.${o.key}`), active: urgency === o.key })),
   ];
   const serviceGroups: FilterGroup[] = catalog
     .map((c) => ({
@@ -128,32 +136,37 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
     }))
     .filter((g) => g.options.length > 0);
   const serviceLabels = catalog.flatMap((c) => c.services).filter((s) => serviceIds?.includes(s.id)).map((s) => s.label);
-  const serviceSummary = serviceLabels.length === 0 ? "Tutti" : serviceLabels.length === 1 ? serviceLabels[0] : `${serviceLabels.length} servizi`;
+  const serviceSummary =
+    serviceLabels.length === 0
+      ? t("filter.allServices")
+      : serviceLabels.length === 1
+        ? serviceLabels[0]
+        : t.plural("filter.serviceCount", serviceLabels.length);
   const filtered = status !== "aperte" || !!assigneeId || !!urgency || !!categoryIds || !!serviceIds || !!q;
 
   return (
     <>
-      <PageHeader title="Progetti" />
+      <PageHeader title={t("title")} />
       <div className="mb-4 space-y-3">
-        <FilterChips label="Filtra per categoria" options={categoryOptions} />
-        <FilterChips label="Filtra per stato" options={statusOptions} />
+        <FilterChips label={t("filter.category")} options={categoryOptions} />
+        <FilterChips label={t("filter.status")} options={statusOptions} />
         <div className="flex flex-wrap items-center gap-2">
-          {serviceGroups.length > 0 && <FilterGroupMenu label="Servizio" summary={serviceSummary} groups={serviceGroups} />}
-          <FilterMenu label="Assegnatario" options={assigneeOptions} />
-          <FilterMenu label="Urgenza" options={urgencyOptions} />
+          {serviceGroups.length > 0 && <FilterGroupMenu label={t("filter.service")} summary={serviceSummary} groups={serviceGroups} />}
+          <FilterMenu label={t("filter.assignee")} options={assigneeOptions} />
+          <FilterMenu label={t("filter.urgency")} options={urgencyOptions} />
           <form action="/progetti" method="get" role="search" className="flex items-center gap-1.5">
             {/* the other filters stay when searching */}
             {Object.entries({ ...current, q: undefined }).flatMap(([k, v]) =>
               (Array.isArray(v) ? v : [v]).filter(Boolean).map((one) => <input key={`${k}:${one}`} type="hidden" name={k} value={one} />),
             )}
-            <Input type="search" name="q" defaultValue={q ?? ""} placeholder="Cerca progetto o cliente" aria-label="Cerca progetti" className="h-11 w-56 md:h-8" />
+            <Input type="search" name="q" defaultValue={q ?? ""} placeholder={t("search.placeholder")} aria-label={t("search.label")} className="h-11 w-56 md:h-8" />
             <Button type="submit" variant="outline" className="h-11 md:h-8">
-              Cerca
+              {t("search.submit")}
             </Button>
           </form>
           {filtered && (
             <Link href="/progetti" className="inline-flex h-11 items-center px-2 text-sm text-muted-foreground underline-offset-4 hover:underline md:h-8">
-              Azzera filtri
+              {t("search.reset")}
             </Link>
           )}
         </div>
@@ -161,11 +174,11 @@ export default async function ProjectsPage({ searchParams }: { searchParams: Pro
       <JobsTable
         rows={rows}
         staleDays={staleDays}
-        empty={filtered ? "Nessun progetto con questi filtri." : "Nessun progetto"}
+        empty={filtered ? t("empty.filtered") : t("empty.plain")}
       />
       {rows.length === LIST_LIMIT && (
         <p className="mt-3 text-center text-xs text-muted-foreground">
-          Mostrati i primi {LIST_LIMIT} progetti: usa i filtri o la ricerca per trovarne altre.
+          {t("limit", { limit: LIST_LIMIT })}
         </p>
       )}
     </>

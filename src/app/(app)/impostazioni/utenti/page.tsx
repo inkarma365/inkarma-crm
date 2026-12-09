@@ -11,6 +11,7 @@ export default async function UtentiPage() {
     email: u.email,
     role: u.role,
     active: u.active,
+    locale: u.locale,
     isSelf: u.id === me.id,
   }));
   return <UsersPanel users={users} />;

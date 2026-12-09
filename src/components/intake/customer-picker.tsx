@@ -11,6 +11,9 @@ import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { addressFieldErrors, emptyAddressParts, isAddressEmpty, type AddressParts } from "@/domain/address";
 import type { CustomerOption, FieldErrors } from "@/domain/intake";
+import { useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import customersPickers from "@/i18n/messages/customers-pickers";
 import { cn } from "@/lib/utils";
 
 /** "Ditta Srl · Mario Rossi" for companies, the name otherwise. */
@@ -58,6 +61,7 @@ export function CustomerPicker({
   const [creating, setCreating] = useState<NewCustomer | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const errorId = useId();
+  const t = useT(customersPickers);
   const q = query.trim();
 
   useEffect(() => {
@@ -100,7 +104,7 @@ export function CustomerPicker({
             requestAnimationFrame(() => inputRef.current?.focus());
           }}
         >
-          Cambia
+          {t("customer.change")}
         </Button>
       </div>
     );
@@ -126,7 +130,7 @@ export function CustomerPicker({
   return (
     <Field data-invalid={!!error || undefined}>
       <Command
-        label="Cerca cliente"
+        label={t("customer.search")}
         shouldFilter={false}
         className={cn(
           "overflow-visible rounded-lg bg-transparent p-0",
@@ -140,7 +144,7 @@ export function CustomerPicker({
           ref={inputRef}
           value={query}
           onValueChange={setQuery}
-          placeholder="Cerca per nome, telefono o email"
+          placeholder={t("customer.searchPlaceholder")}
           enterKeyHint="search"
           aria-invalid={!!error || undefined}
           aria-describedby={error ? errorId : undefined}
@@ -166,14 +170,12 @@ export function CustomerPicker({
                 className="min-h-11 gap-3 py-2 text-brand data-selected:text-brand"
               >
                 <Plus aria-hidden className="text-brand!" />
-                <span className="truncate">
-                  Crea nuovo «<span className="font-medium">{q}</span>»
-                </span>
+                <span className="truncate">{t("customer.createNew", { query: q })}</span>
               </CommandItem>
             </CommandGroup>
             {searching && (
               <p className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground" aria-live="polite">
-                <Loader2 className="size-3 animate-spin" aria-hidden /> Ricerca…
+                <Loader2 className="size-3 animate-spin" aria-hidden /> {t("customer.searching")}
               </p>
             )}
             </>
@@ -202,6 +204,8 @@ function NewCustomerForm({
   const [pending, setPending] = useState(false);
   // optional and collapsed by default: the intake form stays short (UX §2.5)
   const [showAddress, setShowAddress] = useState(false);
+  const t = useT(customersPickers);
+  const tc = useT(common);
   const azienda = v.kind === "azienda";
   const addrPrefix = "nc-addr";
   const addressErrors: AddressFieldErrors = Object.fromEntries(
@@ -241,7 +245,7 @@ function NewCustomerForm({
       if (r.ok) onCreated(r.customer);
       else setErrors(r.fieldErrors);
     } catch {
-      setErrors({ form: "Creazione non riuscita. Riprova." });
+      setErrors({ form: t("customer.createFailed") });
     } finally {
       setPending(false);
     }
@@ -282,42 +286,42 @@ function NewCustomerForm({
   return (
     <div
       role="group"
-      aria-label="Nuovo cliente"
+      aria-label={t("customer.newGroup")}
       onKeyDown={onKeyDown}
       data-invalid={!!error || undefined}
       className="rounded-lg border bg-muted/20 p-3 data-[invalid=true]:border-destructive md:p-4"
     >
       <div className="mb-4 flex items-center justify-between gap-3">
-        <p className="font-medium">Nuovo cliente</p>
+        <p className="font-medium">{t("customer.newGroup")}</p>
         <ToggleGroup
           type="single"
           variant="outline"
           spacing={0}
           value={v.kind}
           onValueChange={(k) => k && set({ kind: k as NewCustomer["kind"] })}
-          aria-label="Tipo cliente"
+          aria-label={t("customer.typeAria")}
         >
           <ToggleGroupItem value="privato" className="h-11 px-3 md:h-8">
-            Privato
+            {t("customer.privato")}
           </ToggleGroupItem>
           <ToggleGroupItem value="azienda" className="h-11 px-3 md:h-8">
-            Azienda
+            {t("customer.azienda")}
           </ToggleGroupItem>
         </ToggleGroup>
       </div>
-      {error && <FieldError className="-mt-2 mb-4">Completa i dati e conferma con «Crea cliente»</FieldError>}
+      {error && <FieldError className="-mt-2 mb-4">{t("customer.completeFirst")}</FieldError>}
       <FieldGroup className="gap-4">
-        {azienda && field("companyName", "Ragione sociale", { autoComplete: "organization", autoFocus: true })}
-        {field("name", azienda ? "Referente" : "Nome e cognome", { autoComplete: "name", autoFocus: !azienda && !initial.name })}
+        {azienda && field("companyName", t("customer.companyName"), { autoComplete: "organization", autoFocus: true })}
+        {field("name", azienda ? t("customer.contactPerson") : t("customer.fullName"), { autoComplete: "name", autoFocus: !azienda && !initial.name })}
         <div className="grid gap-4 md:grid-cols-2">
-          {field("phone", "Telefono", { type: "tel", inputMode: "tel", autoComplete: "tel" })}
-          {field("email", "Email", { type: "email", inputMode: "email", autoComplete: "email" })}
+          {field("phone", t("customer.phone"), { type: "tel", inputMode: "tel", autoComplete: "tel" })}
+          {field("email", t("customer.email"), { type: "email", inputMode: "email", autoComplete: "email" })}
         </div>
-        <p className="-mt-2 text-xs text-muted-foreground">Serve almeno il telefono o l&apos;email.</p>
+        <p className="-mt-2 text-xs text-muted-foreground">{t("customer.phoneOrEmail")}</p>
         {showAddress ? (
           <AddressField
             idPrefix={addrPrefix}
-            label="Indirizzo"
+            label={t("customer.address")}
             value={v.addressParts}
             onChange={(addressParts) => {
               setV((p) => ({ ...p, addressParts }));
@@ -339,17 +343,17 @@ function NewCustomerForm({
             }}
           >
             <MapPin aria-hidden />
-            Aggiungi indirizzo
+            {t("customer.addAddress")}
           </Button>
         )}
         {errors.form && <FieldError>{errors.form}</FieldError>}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button type="button" variant="ghost" className="h-11 md:h-9" onClick={onCancel}>
-            Annulla
+            {tc("cancel")}
           </Button>
           <Button type="button" className="h-11 md:h-9" onClick={create} disabled={pending}>
             {pending && <Loader2 className="animate-spin" aria-hidden />}
-            Crea cliente
+            {t("customer.create")}
           </Button>
         </div>
       </FieldGroup>

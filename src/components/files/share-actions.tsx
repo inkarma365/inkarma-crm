@@ -19,6 +19,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { useT } from "@/i18n/client";
+import filesDialogs from "@/i18n/messages/files-dialogs";
+import filesShareForm from "@/i18n/messages/files-share-form";
 import { CopyLinkButton } from "./copy-link-button";
 import { DEFAULT_EXPIRY, resolveExpiry, type ExpiryChoice } from "./expiry";
 import { ExpiryPicker } from "./expiry-picker";
@@ -29,6 +32,7 @@ const BTN = "h-11 md:h-9";
 
 /** Actions of the detail page: copy link, change expiry, add recipients, revoke, delete. */
 export function ShareActions({ shareId, title, status, kind, deletesFiles }: { shareId: string; title: string; status: ShareStatus; kind: "link" | "trasferimento"; deletesFiles: boolean }) {
+  const t = useT(filesDialogs);
   const [dialog, setDialog] = useState<"expiry" | "recipients" | "revoke" | "delete" | null>(null);
   const live = status === "attivo";
   const filesGone = status === "file_eliminati";
@@ -37,19 +41,19 @@ export function ShareActions({ shareId, title, status, kind, deletesFiles }: { s
       <CopyLinkButton shareId={shareId} disabled={!live} />
       <Button type="button" variant="outline" className={BTN} disabled={filesGone} onClick={() => setDialog("expiry")}>
         <CalendarClock aria-hidden />
-        Cambia scadenza
+        {t("actions.expiry")}
       </Button>
       <Button type="button" variant="outline" className={BTN} disabled={!live} onClick={() => setDialog("recipients")}>
         <Mail aria-hidden />
-        Aggiungi destinatari
+        {t("actions.recipients")}
       </Button>
       <Button type="button" variant="outline" className={BTN} disabled={status === "revocato" || filesGone} onClick={() => setDialog("revoke")}>
         <Ban aria-hidden />
-        Revoca
+        {t("actions.revoke")}
       </Button>
       <Button type="button" variant="destructive" className={BTN} onClick={() => setDialog("delete")}>
         <Trash2 aria-hidden />
-        Elimina
+        {t("actions.remove")}
       </Button>
 
       <Dialog open={dialog === "expiry"} onOpenChange={(o) => !o && setDialog(null)}>
@@ -61,24 +65,20 @@ export function ShareActions({ shareId, title, status, kind, deletesFiles }: { s
       <ConfirmDialog
         open={dialog === "revoke"}
         onClose={() => setDialog(null)}
-        title="Revocare questo link?"
-        description="Chi ha il link non potrà più scaricare. I file restano dove sono e puoi sempre creare un nuovo link."
-        confirm="Revoca"
+        title={t("revoke.title")}
+        description={t("revoke.desc")}
+        confirm={t("revoke.confirm")}
         run={() => revokeShareAction(shareId)}
-        done="Link revocato"
+        done={t("revoke.done")}
       />
       <ConfirmDialog
         open={dialog === "delete"}
         onClose={() => setDialog(null)}
-        title={`Eliminare «${title}»?`}
-        description={
-          kind === "trasferimento" && deletesFiles
-            ? "Il link smette di funzionare, si cancella la cronologia dei download e i file del trasferimento vengono eliminati. Non si può annullare."
-            : "Il link smette di funzionare e si cancella la cronologia dei download. I file nell'archivio non vengono toccati."
-        }
-        confirm="Elimina"
+        title={t("removeShare.title", { title })}
+        description={kind === "trasferimento" && deletesFiles ? t("removeShare.descWithFiles") : t("removeShare.desc")}
+        confirm={t("removeShare.confirm")}
         run={() => deleteShareAction(shareId)}
-        done="Condivisione eliminata"
+        done={t("removeShare.done")}
         goTo="/file/condivisioni"
       />
     </div>
@@ -104,6 +104,7 @@ function ConfirmDialog({
   done: string;
   goTo?: string;
 }) {
+  const t = useT(filesDialogs);
   const router = useRouter();
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -129,7 +130,7 @@ function ConfirmDialog({
         )}
         <AlertDialogFooter>
           <AlertDialogCancel className={BTN} disabled={pending}>
-            Annulla
+            {t("cancel")}
           </AlertDialogCancel>
           <AlertDialogAction
             variant="destructive"
@@ -157,6 +158,8 @@ function ConfirmDialog({
 }
 
 function ExpiryForm({ shareId, onClose, reopens }: { shareId: string; onClose: () => void; reopens: boolean }) {
+  const t = useT(filesDialogs);
+  const tsf = useT(filesShareForm);
   const uid = useId();
   const [now] = useState(() => new Date());
   const [choice, setChoice] = useState<ExpiryChoice>({ preset: DEFAULT_EXPIRY });
@@ -171,7 +174,7 @@ function ExpiryForm({ shareId, onClose, reopens }: { shareId: string; onClose: (
     start(async () => {
       const res = await extendShareAction(shareId, choice);
       if (!res.ok) return setError(res.error);
-      toast.success("Scadenza cambiata");
+      toast.success(t("expiry.saved"));
       onClose();
     });
   }
@@ -179,19 +182,19 @@ function ExpiryForm({ shareId, onClose, reopens }: { shareId: string; onClose: (
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>Cambia scadenza</DialogTitle>
-        <DialogDescription>{reopens ? "La nuova data si conta da oggi: il link torna a funzionare." : "La nuova data si conta da oggi."}</DialogDescription>
+        <DialogTitle>{t("expiry.title")}</DialogTitle>
+        <DialogDescription>{reopens ? t("expiry.reopens") : t("expiry.extends")}</DialogDescription>
       </DialogHeader>
-      <ExpiryPicker id={`${uid}-expiry`} value={choice} onChange={setChoice} now={now} error={error ?? undefined} disabled={pending} label="Nuova scadenza" />
+      <ExpiryPicker id={`${uid}-expiry`} value={choice} onChange={setChoice} now={now} error={error ?? undefined} disabled={pending} label={tsf("expiry.newLabel")} />
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className={BTN} disabled={pending}>
-            Annulla
+            {t("cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className={BTN} disabled={pending}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          Salva
+          {t("save")}
         </Button>
       </DialogFooter>
     </form>
@@ -199,6 +202,7 @@ function ExpiryForm({ shareId, onClose, reopens }: { shareId: string; onClose: (
 }
 
 function RecipientsForm({ shareId, onClose }: { shareId: string; onClose: () => void }) {
+  const t = useT(filesDialogs);
   const uid = useId();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -207,14 +211,14 @@ function RecipientsForm({ shareId, onClose }: { shareId: string; onClose: () => 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     const { list, invalid } = addRecipients([], text);
-    if (invalid.length > 0) return setError(`«${invalid[0]}» non è un indirizzo email valido`);
-    if (list.length === 0) return setError("Scrivi almeno un indirizzo email");
-    if (!list.every(isEmail)) return setError("Controlla gli indirizzi email");
+    if (invalid.length > 0) return setError(t("recipients.invalid", { address: invalid[0] }));
+    if (list.length === 0) return setError(t("recipients.empty"));
+    if (!list.every(isEmail)) return setError(t("recipients.check"));
     setError(null);
     start(async () => {
       const r = await addRecipientsAction(shareId, list.join(","));
       if (!r.ok) return setError(r.error);
-      toast.success(list.length === 1 ? "Email in partenza" : `${list.length} email in partenza`);
+      toast.success(list.length === 1 ? t("recipients.sentOne") : t.plural("recipients.sentMany", list.length));
       onClose();
     });
   }
@@ -222,11 +226,11 @@ function RecipientsForm({ shareId, onClose }: { shareId: string; onClose: () => 
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>Aggiungi destinatari</DialogTitle>
-        <DialogDescription>Ognuno riceve subito un&apos;email con il suo link personale.</DialogDescription>
+        <DialogTitle>{t("recipients.title")}</DialogTitle>
+        <DialogDescription>{t("recipients.desc")}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-2">
-        <Label htmlFor={`${uid}-emails`}>Indirizzi email</Label>
+        <Label htmlFor={`${uid}-emails`}>{t("recipients.label")}</Label>
         <Textarea
           id={`${uid}-emails`}
           rows={3}
@@ -241,7 +245,7 @@ function RecipientsForm({ shareId, onClose }: { shareId: string; onClose: () => 
           disabled={pending}
           autoFocus
         />
-        <p className="text-xs text-muted-foreground">Separali con una virgola, uno spazio o andando a capo.</p>
+        <p className="text-xs text-muted-foreground">{t("recipients.hint")}</p>
         {error && (
           <p id={`${uid}-err`} role="alert" className="text-sm text-destructive">
             {error}
@@ -251,12 +255,12 @@ function RecipientsForm({ shareId, onClose }: { shareId: string; onClose: () => 
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className={BTN} disabled={pending}>
-            Annulla
+            {t("cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className={BTN} disabled={pending}>
           {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
-          Invia
+          {t("recipients.submit")}
         </Button>
       </DialogFooter>
     </form>
@@ -265,6 +269,7 @@ function RecipientsForm({ shareId, onClose }: { shareId: string; onClose: () => 
 
 /** "Reinvia" for one recipient. */
 export function ResendButton({ shareId, recipientId, email, disabled }: { shareId: string; recipientId: string; email: string; disabled?: boolean }) {
+  const t = useT(filesDialogs);
   const [pending, start] = useTransition();
   return (
     <Button
@@ -273,17 +278,17 @@ export function ResendButton({ shareId, recipientId, email, disabled }: { shareI
       size="sm"
       className="h-11 md:h-8"
       disabled={disabled || pending}
-      aria-label={`Reinvia l'email a ${email}`}
+      aria-label={t("resend.label", { email })}
       onClick={() =>
         start(async () => {
           const r = await resendShareEmailAction(shareId, recipientId);
-          if (r.ok) toast.success("Email reinviata");
+          if (r.ok) toast.success(t("resend.done"));
           else toast.error(r.error);
         })
       }
     >
       {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
-      Reinvia
+      {t("resend.text")}
     </Button>
   );
 }

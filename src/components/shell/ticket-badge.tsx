@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
+import { useT } from "@/i18n/client";
+import shellNav from "@/i18n/messages/shell-nav";
 import { cn } from "@/lib/utils";
 
 /*
@@ -49,6 +51,7 @@ function subscribe(listener: () => void) {
 
 /** Nothing when there is nothing to do. `initial` is the count the server rendered. */
 export function TicketBadge({ initial, className }: { initial: number; className?: string }) {
+  const t = useT(shellNav);
   useEffect(() => {
     set(initial);
   }, [initial]);
@@ -66,7 +69,7 @@ export function TicketBadge({ initial, className }: { initial: number; className
       )}
     >
       <span aria-hidden>{count > 99 ? "99+" : count}</span>
-      <span className="sr-only">, {count} da gestire</span>
+      <span className="sr-only">{t("badge.pending", { count })}</span>
     </span>
   );
 }

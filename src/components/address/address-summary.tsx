@@ -2,22 +2,32 @@ import { AlertTriangle, BadgeCheck, PenLine } from "lucide-react";
 import type { ReactNode } from "react";
 import { addressLines, isAddressEmpty, type AddressParts } from "@/domain/address";
 import { missingParts } from "@/domain/places-mapping";
+import type { Translator } from "@/i18n/translate";
+import type customersAddress from "@/i18n/messages/customers-address";
 import { cn } from "@/lib/utils";
+
+/**
+ * Translator of the `customers-address` namespace. Passed as a prop (not a hook) because the
+ * summary is also rendered from server components.
+ */
+export type AddressT = Translator<typeof customersAddress.it>;
 
 /** Pill shown next to an address: icon + text, never colour alone (UX §13). */
 export function AddressSourceBadge({
   state,
   id,
   className,
+  t,
 }: {
   state: "verificato" | "manuale" | "da_completare";
   id?: string;
   className?: string;
+  t: AddressT;
 }) {
   const conf = {
-    verificato: { icon: BadgeCheck, text: "Verificato", tone: "bg-brand/12 text-brand" },
-    manuale: { icon: PenLine, text: "Inserito a mano", tone: "bg-muted text-muted-foreground" },
-    da_completare: { icon: AlertTriangle, text: "Da completare", tone: "bg-amber-500/15 text-amber-800 dark:text-amber-300" },
+    verificato: { icon: BadgeCheck, text: t("badge.verified"), tone: "bg-brand/12 text-brand" },
+    manuale: { icon: PenLine, text: t("badge.manual"), tone: "bg-muted text-muted-foreground" },
+    da_completare: { icon: AlertTriangle, text: t("badge.toComplete"), tone: "bg-amber-500/15 text-amber-800 dark:text-amber-300" },
   }[state];
   const Icon = conf.icon;
   return (
@@ -53,6 +63,7 @@ export function AddressSummary({
   empty,
   showNotes = true,
   className,
+  t,
 }: {
   parts: AddressParts | null;
   legacyText?: string | null;
@@ -60,21 +71,22 @@ export function AddressSummary({
   empty?: ReactNode;
   showNotes?: boolean;
   className?: string;
+  t: AddressT;
 }) {
   if (parts && !isAddressEmpty(parts)) {
     const [first, second] = addressLines(parts);
-    const notes = [parts.intercom && `Citofono: ${parts.intercom}`, parts.notes].filter(Boolean).join(" · ");
+    const notes = [parts.intercom && t("summary.intercom", { value: parts.intercom }), parts.notes].filter(Boolean).join(" · ");
     return (
       <div className={cn("min-w-0", className)} data-testid="address-summary">
         <div className="flex items-start justify-between gap-3">
           <address className="min-w-0 not-italic break-words">
-            <span className="block">{first || <span className="text-muted-foreground">Via mancante</span>}</span>
+            <span className="block">{first || <span className="text-muted-foreground">{t("summary.noStreet")}</span>}</span>
             {second && <span className="block text-muted-foreground">{second}</span>}
           </address>
           {action}
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <AddressSourceBadge state={addressState(parts)} />
+          <AddressSourceBadge state={addressState(parts)} t={t} />
           {showNotes && notes && <span className="min-w-0 text-xs break-words text-muted-foreground">{notes}</span>}
         </div>
       </div>
@@ -88,7 +100,7 @@ export function AddressSummary({
           <p className="min-w-0 break-words whitespace-pre-wrap">{legacy}</p>
           {action}
         </div>
-        <AddressSourceBadge state="da_completare" className="mt-1.5" />
+        <AddressSourceBadge state="da_completare" className="mt-1.5" t={t} />
       </div>
     );
   }

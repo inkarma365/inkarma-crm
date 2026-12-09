@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { ZodError } from "zod";
 import { getDb } from "@/db/client";
 import type { ItemRef, PinKind, ReorderList } from "@/domain/priority";
+import { getLocale, getT } from "@/i18n/server";
+import shellToday from "@/i18n/messages/shell-today";
 import { requireUser } from "@/lib/session";
 import { getDeps } from "@/server/deps";
 import { userMessage } from "@/server/errors";
@@ -24,11 +26,15 @@ const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0 
 const isKind = (v: unknown): v is PinKind => v === "job" || v === "task";
 const isRef = (v: unknown): v is ItemRef => !!v && typeof v === "object" && isKind((v as ItemRef).kind) && isId((v as ItemRef).refId);
 const MAX_ITEMS = 2000;
-const BAD: Fail = { ok: false, error: "Richiesta non valida" };
+/** The "Richiesta non valida" reply, in the caller's language. */
+async function badRequest(): Promise<Fail> {
+  const t = await getT(shellToday);
+  return { ok: false, error: t("errors.badRequest") };
+}
 
-function fail(e: unknown, context: string): Fail {
+async function fail(e: unknown, context: string): Promise<Fail> {
   const field = e instanceof ZodError ? String(e.issues[0]?.path[0] ?? "") || undefined : undefined;
-  return { ok: false, error: userMessage(e, context), field };
+  return { ok: false, error: userMessage(e, context, await getLocale()), field };
 }
 
 function revalidate(jobId: string | null | undefined) {
@@ -38,7 +44,7 @@ function revalidate(jobId: string | null | undefined) {
 
 export async function addTaskAction(input: TaskInput): Promise<{ ok: true; id: string } | Fail> {
   const user = await requireUser();
-  if (!input || typeof input !== "object") return BAD;
+  if (!input || typeof input !== "object") return badRequest();
   try {
     const t = addTask(getDb(), input, user.id, getDeps());
     revalidate(t.jobId);
@@ -50,7 +56,7 @@ export async function addTaskAction(input: TaskInput): Promise<{ ok: true; id: s
 
 export async function completeTaskAction(id: string): Promise<TodoActionResult> {
   const user = await requireUser();
-  if (!isId(id)) return BAD;
+  if (!isId(id)) return badRequest();
   try {
     const t = completeTask(getDb(), id, user.id, new Date());
     revalidate(t.jobId);
@@ -62,7 +68,7 @@ export async function completeTaskAction(id: string): Promise<TodoActionResult> 
 
 export async function reopenTaskAction(id: string): Promise<TodoActionResult> {
   const user = await requireUser();
-  if (!isId(id)) return BAD;
+  if (!isId(id)) return badRequest();
   try {
     const t = reopenTask(getDb(), id, user.id, new Date());
     revalidate(t.jobId);
@@ -74,7 +80,7 @@ export async function reopenTaskAction(id: string): Promise<TodoActionResult> {
 
 export async function deleteTaskAction(id: string): Promise<TodoActionResult> {
   const user = await requireUser();
-  if (!isId(id)) return BAD;
+  if (!isId(id)) return badRequest();
   try {
     const r = deleteTask(getDb(), id, user.id);
     revalidate(r.jobId);
@@ -86,7 +92,7 @@ export async function deleteTaskAction(id: string): Promise<TodoActionResult> {
 
 export async function pinAction(kind: PinKind, refId: string, pinned: boolean): Promise<TodoActionResult> {
   const user = await requireUser();
-  if (!isKind(kind) || !isId(refId) || typeof pinned !== "boolean") return BAD;
+  if (!isKind(kind) || !isId(refId) || typeof pinned !== "boolean") return badRequest();
   try {
     if (pinned) pinItem(getDb(), user.id, kind, refId);
     else unpinItem(getDb(), user.id, kind, refId);
@@ -99,7 +105,7 @@ export async function pinAction(kind: PinKind, refId: string, pinned: boolean): 
 
 export async function reorderTodoAction(list: ReorderList, items: ItemRef[]): Promise<TodoActionResult> {
   const user = await requireUser();
-  if ((list !== "pinned" && list !== "todo") || !Array.isArray(items) || items.length > MAX_ITEMS || !items.every(isRef)) return BAD;
+  if ((list !== "pinned" && list !== "todo") || !Array.isArray(items) || items.length > MAX_ITEMS || !items.every(isRef)) return badRequest();
   try {
     reorderTodo(getDb(), user.id, list, items, new Date());
     revalidatePath("/");

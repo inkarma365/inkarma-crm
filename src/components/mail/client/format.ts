@@ -1,8 +1,12 @@
 /** Pure formatting of the mail client: names, sizes, quotes, links, snooze times, folder tree. */
 import { addDaysKey, romeDateKey, romeToUtc, startOfWeekKey, isDateKey, isTime } from "@/domain/rome-time";
 import { SPECIAL_USE_ORDER, type Address, type SpecialUse } from "@/domain/mail/types";
+import { INTL_TAG, type Locale } from "@/i18n/locales";
+import mailClient from "@/i18n/messages/mail-client";
+import { tFor } from "@/i18n/translate";
 
-export const personName = (a: Address): string => a.name.trim() || a.address || "(sconosciuto)";
+export const personName = (a: Address, locale: Locale = "it"): string =>
+  a.name.trim() || a.address || tFor(mailClient, locale)("format.unknown");
 
 export function initials(a: Address): string {
   const words = (a.name.trim() || a.address.split("@")[0]).split(/[\s._-]+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
@@ -11,21 +15,23 @@ export function initials(a: Address): string {
   return words.length === 1 ? first(words[0]) : first(words[0]) + first(words.at(-1)!);
 }
 
-export function formatBytes(bytes: number): string {
+export function formatBytes(bytes: number, locale: Locale = "it"): string {
   if (bytes < 1024) return `${Math.max(0, Math.round(bytes))} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toLocaleString("it-IT", { maximumFractionDigits: 1 })} MB`;
+  return `${(bytes / (1024 * 1024)).toLocaleString(INTL_TAG[locale], { maximumFractionDigits: 1 })} MB`;
 }
 
 /** «a me», «a me e altri 2», «a Mario Rossi e un altro»: the folded recipients of a message. */
-export function recipientsSummary(to: Address[], cc: Address[], self: string): string {
+export function recipientsSummary(to: Address[], cc: Address[], self: string, locale: Locale = "it"): string {
+  const t = tFor(mailClient, locale);
   const all = [...to, ...cc];
-  if (!all.length) return "a destinatari nascosti";
+  if (!all.length) return t("format.recipientsHidden");
   const mine = all.some((a) => a.address.toLowerCase() === self.toLowerCase());
-  const first = mine ? "me" : personName(all[0]);
+  const first = mine ? t("format.recipientsMe") : personName(all[0], locale);
   const others = all.length - 1;
-  if (!others) return `a ${first}`;
-  return `a ${first} e ${others === 1 ? "un altro" : `altri ${others}`}`;
+  if (!others) return t("format.recipientsTo", { name: first });
+  if (others === 1) return t("format.recipientsToOne", { name: first });
+  return t.plural("format.recipientsToMany", others, { name: first });
 }
 
 export type TextBlock = { quoted: boolean; text: string };
@@ -90,22 +96,25 @@ export function linkify(text: string): TextPiece[] {
 
 export type SnoozeOption = { id: string; label: string; hint: string; at: Date };
 
-const WEEKDAY = new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", weekday: "short", day: "numeric", month: "short" });
+const weekday = (locale: Locale) =>
+  new Intl.DateTimeFormat(INTL_TAG[locale], { timeZone: "Europe/Rome", weekday: "short", day: "numeric", month: "short" });
 
 /** «Oggi 18:00» (only before then), «Domani 9:00», «Lunedì 9:00». */
-export function snoozeOptions(now: Date): SnoozeOption[] {
+export function snoozeOptions(now: Date, locale: Locale = "it"): SnoozeOption[] {
+  const t = tFor(mailClient, locale);
+  const hint = weekday(locale);
   const today = romeDateKey(now);
   const make = (id: string, label: string, key: string, time: string): SnoozeOption => {
     const when = romeToUtc(key, time);
-    return { id, label, hint: `${WEEKDAY.format(when)}, ${time.replace(/^0/, "")}`, at: when };
+    return { id, label, hint: `${hint.format(when)}, ${time.replace(/^0/, "")}`, at: when };
   };
   const options: SnoozeOption[] = [];
   // an hour of margin: «oggi 18:00» at 17:55 is not a postponement
-  if (now.getTime() < romeToUtc(today, "17:00").getTime()) options.push(make("oggi", "Oggi alle 18:00", today, "18:00"));
+  if (now.getTime() < romeToUtc(today, "17:00").getTime()) options.push(make("oggi", t("format.snoozeToday"), today, "18:00"));
   const tomorrow = addDaysKey(today, 1);
-  options.push(make("domani", "Domani alle 9:00", tomorrow, "09:00"));
+  options.push(make("domani", t("format.snoozeTomorrow"), tomorrow, "09:00"));
   const monday = addDaysKey(startOfWeekKey(today), 7);
-  if (monday !== tomorrow) options.push(make("lunedi", "Lunedì alle 9:00", monday, "09:00"));
+  if (monday !== tomorrow) options.push(make("lunedi", t("format.snoozeMonday"), monday, "09:00"));
   return options;
 }
 
@@ -117,9 +126,9 @@ export function romeInputToDate(value: string): Date | null {
 }
 
 /** «lunedì 15 dicembre» for a `YYYY-MM-DD` deadline. */
-export function formatDay(key: string): string {
+export function formatDay(key: string, locale: Locale = "it"): string {
   if (!isDateKey(key)) return key;
-  return new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", weekday: "long", day: "numeric", month: "long" }).format(
+  return new Intl.DateTimeFormat(INTL_TAG[locale], { timeZone: "Europe/Rome", weekday: "long", day: "numeric", month: "long" }).format(
     romeToUtc(key, "12:00"),
   );
 }

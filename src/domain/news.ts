@@ -27,6 +27,40 @@ export type NewsRelease = {
 /** Newest first. */
 export const NEWS: readonly NewsRelease[] = [
   {
+    n: 15,
+    date: "2026-12-08",
+    title: "Agenti AI esterni: un agente può lavorare nel CRM con una chiave tutta sua",
+    items: [
+      { title: "Chiavi e account di servizio", text: "Nella nuova voce di Impostazioni dedicata agli agenti esterni crei un account di servizio (l'identità dell'agente, senza password) e generi una chiave per lui. La chiave si vede una sola volta: copiala subito. Ogni chiave ha una scadenza e puoi limitarla a certi indirizzi IP.", adminOnly: true },
+      { title: "Permessi stretti e riducibili", text: "Scegli «Sola lettura», «Operativo» o i singoli permessi: quelli più delicati (contatto con i clienti, chiusura dei progetti, posta) si scelgono solo a mano e sono evidenziati. Dopo la creazione i permessi e i limiti giornalieri si possono solo ridurre; per allargarli serve una chiave nuova.", adminOnly: true },
+      { title: "Registro, interruttore e revoca", text: "Il registro mostra ogni richiesta dell'agente, con filtri ed esportazione in CSV. Puoi revocare una chiave all'istante o spegnere tutto l'accesso esterno con un interruttore. Tutti gli amministratori ricevono un avviso quando una chiave viene creata, revocata o ridotta, e per modificarle serve aver fatto l'accesso da meno di 15 minuti.", adminOnly: true },
+    ],
+  },
+  {
+    n: 14,
+    date: "2026-12-08",
+    title: "Servizi aggiuntivi, pagamenti e solleciti",
+    items: [
+      { title: "Servizi aggiuntivi", text: "Nella scheda del cliente, dal menu di un servizio scegli «Aggiungi servizio aggiuntivo»: per esempio lo spazio in più di un hosting. Compare sotto il servizio principale, e con «Allinea alla scadenza del principale» scadono lo stesso giorno." },
+      { title: "Registra rinnovo", text: "Il pulsante «Rinnovato» ora si chiama «Registra rinnovo»: indichi importo, metodo di pagamento e se è già stato pagato. Quello che resta da pagare è nella pagina «Rinnovi», alla voce «Da incassare», con il pulsante «Segna pagato»." },
+      { title: "Stato di ogni servizio", text: "Accanto a ogni servizio vedi subito se è attivo, in scadenza, scaduto o da incassare, e come paga il cliente." },
+      { title: "Avvisi su misura e solleciti", text: "Per ogni servizio puoi scegliere quanti giorni prima avvisare il cliente. Si possono anche accendere i solleciti: se un servizio scade e non viene registrato il rinnovo, il cliente riceve da solo un promemoria di pagamento." },
+      { title: "I solleciti vanno accesi", text: "All'inizio sono spenti. Li accendi in Impostazioni, alla voce «Rinnovi e avvisi»: riguardano solo i servizi che scadono da quel giorno in poi. Nella stessa pagina scegli quando inviarli, ne scrivi il testo e inserisci le istruzioni di pagamento (per esempio l'IBAN) che compaiono nelle email.", adminOnly: true },
+      { title: "Email inviate", text: "La nuova pagina «Email inviate» elenca le email automatiche del CRM: a chi sono andate, quando e se sono partite. Quelle non riuscite, senza allegati, si possono reinviare. Il testo di ogni email resta leggibile per 90 giorni. Le trovi anche nella scheda del cliente.", adminOnly: true },
+    ],
+  },
+  {
+    n: 13,
+    date: "2026-12-08",
+    title: "Il CRM parla anche croato",
+    items: [
+      { title: "Ognuno con la sua lingua", text: "Ogni account ha la sua lingua: italiano o croato. Menu, pagine, avvisi, notifiche e riassunti dell'assistente arrivano nella lingua che hai scelto, senza cambiare niente per gli altri colleghi." },
+      { title: "Dove si cambia", text: "Apri il tuo «Profilo», sezione «Lingua»: scegli e premi «Salva lingua». Il cambio vale subito, su tutti i tuoi dispositivi." },
+      { title: "Ai clienti si scrive in italiano", text: "Email, preventivi, documenti da firmare e pagine per i clienti restano in italiano, anche se chi li invia usa il croato. Restano come sono stati scritti anche i testi inseriti da voi: titoli, note, brief e messaggi." },
+      { title: "Lingua dei nuovi account", text: "Impostazioni › Utenti: scegli la lingua quando crei un account. Puoi cambiarla in seguito dal menu accanto al nome. In Impostazioni › Categorie puoi dare anche il nome croato a categorie e servizi.", adminOnly: true },
+    ],
+  },
+  {
     n: 12,
     date: "2026-12-08",
     title: "Assistenza: i clienti aprono richieste da una pagina dedicata e tu le gestisci in un posto solo",

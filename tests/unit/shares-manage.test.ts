@@ -20,7 +20,7 @@ import {
 } from "@/server/files/shares";
 import { addCustomer, addUser, kit, resetKit, TEST_SECRETS_KEY, tokenOf } from "./shares-kit";
 import { createTestDb } from "../helpers/db";
-import { testDeps } from "../helpers/deps";
+import { SENT, testDeps } from "../helpers/deps";
 
 vi.mock("@/server/files/storage", async () => (await import("./shares-kit")).storageMock());
 vi.mock("@/server/files/zip", async () => (await import("./shares-kit")).zipMock());
@@ -220,6 +220,7 @@ describe("resendShareEmail and addRecipients", () => {
     deps.mailer.send = async (m) => {
       if (fail) throw new Error("smtp down");
       sent.push(m);
+      return SENT;
     };
     const { recipients } = await createShare(db, base({ recipients: ["a@example.it"] }), "u1", deps);
     expect(recipients[0].emailStatus).toBe("errore");

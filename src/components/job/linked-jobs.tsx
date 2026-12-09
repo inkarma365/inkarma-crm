@@ -5,14 +5,19 @@ import { categoryColorClass } from "@/domain/categories";
 import { projectHref } from "@/domain/paths";
 import { cn } from "@/lib/utils";
 import type { LinkedJob } from "@/server/job-page";
+import { getT } from "@/i18n/server";
+import jobsDetail from "@/i18n/messages/jobs-detail";
+import labels from "@/i18n/messages/labels";
 import { StatusBadge } from "./status-badge";
 
 /** Linked projects in both directions + "Crea progetto collegato" (pre-fills customer and link). */
-export function LinkedJobs({ jobId, linked }: { jobId: string; linked: LinkedJob[] }) {
+export async function LinkedJobs({ jobId, linked }: { jobId: string; linked: LinkedJob[] }) {
+  const t = await getT(jobsDetail);
+  const tl = await getT(labels);
   return (
     <div className="space-y-3">
       {linked.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nessun progetto collegato.</p>
+        <p className="text-sm text-muted-foreground">{t("linked.empty")}</p>
       ) : (
         <ul className="space-y-2">
           {linked.map((l) => (
@@ -23,7 +28,7 @@ export function LinkedJobs({ jobId, linked }: { jobId: string; linked: LinkedJob
               </Link>
               <span className="min-w-0 truncate text-sm">{l.title}</span>
               <span className="text-xs text-muted-foreground">{l.categories.map((c) => c.label).join(", ")}</span>
-              <StatusBadge status={l.status} className="h-5 px-2" />
+              <StatusBadge status={l.status} className="h-5 px-2" labelText={tl(`status.${l.status}`)} />
             </li>
           ))}
         </ul>
@@ -31,7 +36,7 @@ export function LinkedJobs({ jobId, linked }: { jobId: string; linked: LinkedJob
       <Button asChild variant="outline" size="sm" className="h-11 w-full md:h-8 md:w-auto">
         <Link href={`/progetti/nuovo?da=${jobId}`}>
           <Plus aria-hidden />
-          Crea progetto collegato
+          {t("linked.create")}
         </Link>
       </Button>
     </div>

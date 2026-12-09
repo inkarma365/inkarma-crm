@@ -6,6 +6,9 @@
 // Plain TypeScript, no React and no globals: the network, the clock and the timers are injected
 // (UploadDeps), so queueing, retries and progress are unit-tested without a browser.
 import type { StorageId } from "@/db/schema";
+import { tFor } from "@/i18n/translate";
+import type { Locale } from "@/i18n/locales";
+import filesUpload from "@/i18n/messages/files-upload";
 
 /** Pieces of 8 MB: under the limits of nginx and of the Next proxy. The server may answer another size. */
 export const CHUNK_SIZE = 8 * 1024 * 1024;
@@ -106,6 +109,8 @@ export type RequestOptions = { json?: unknown; signal?: AbortSignal };
 export type ChunkOptions = { signal: AbortSignal; onProgress: (loaded: number) => void };
 
 export type UploadDeps = {
+  /** Language of the messages kept on failed items (default Italian). */
+  locale?: Locale;
   /** Small JSON request. Never rejects for HTTP/network errors (status 0); rejects only when aborted. */
   request(method: "POST" | "DELETE", url: string, opts?: RequestOptions): Promise<HttpResult>;
   /** One binary piece (PUT) with upload progress. Same contract as `request`. */
@@ -135,25 +140,26 @@ class UploadFailure extends Error {
 
 const isAbort = (e: unknown) => e instanceof Error && e.name === "AbortError";
 
-/** Italian message for a failed request (the route's own `{error}` text wins: it is already for the user). */
-export function failureMessage(res: HttpResult): string {
+/** Message for a failed request (the route's own `{error}` text wins: it is already for the user). */
+export function failureMessage(res: HttpResult, locale: Locale = "it"): string {
   const body = res.body as { error?: unknown } | null;
   if (body && typeof body.error === "string" && body.error) return body.error;
+  const t = tFor(filesUpload, locale);
   switch (res.status) {
     case 0:
-      return "Connessione interrotta";
+      return t("failure.connection");
     case 401:
-      return "Sessione scaduta: accedi di nuovo";
+      return t("failure.session");
     case 403:
-      return "Non hai il permesso di caricare qui";
+      return t("failure.forbidden");
     case 404:
-      return "Caricamento scaduto: riprova dall'inizio";
+      return t("failure.expired");
     case 413:
-      return "Il file è troppo grande";
+      return t("failure.tooLarge");
     case 507:
-      return "Spazio esaurito";
+      return t("failure.noSpace");
     default:
-      return `Caricamento non riuscito (errore ${res.status})`;
+      return t("failure.http", { status: res.status });
   }
 }
 
@@ -195,6 +201,10 @@ export class UploadManager {
     this.maxFiles = opts.maxFiles ?? MAX_PARALLEL_FILES;
     this.maxChunks = opts.maxChunks ?? MAX_PARALLEL_CHUNKS;
     this.maxRetries = opts.maxRetries ?? MAX_RETRIES;
+  }
+
+  private get locale(): Locale {
+    return this.deps.locale ?? "it";
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -330,12 +340,13 @@ export class UploadManager {
           for (const i of body.missing) if (typeof i === "number") e.done.delete(i);
           continue;
         }
-        throw new UploadFailure(failureMessage(res), res.status);
+        throw new UploadFailure(failureMessage(res, this.locale), res.status);
       }
     } catch (err) {
       if (!e.cancelled) {
         if (err instanceof UploadFailure && err.status === 404) e.sessionLost = true;
-        const message = err instanceof UploadFailure ? err.message : isAbort(err) ? "Caricamento interrotto" : "Caricamento non riuscito";
+        const t = tFor(filesUpload, this.locale);
+        const message = err instanceof UploadFailure ? err.message : isAbort(err) ? t("failure.aborted") : t("failure.generic");
         this.patch(e, { status: "errore", error: message, speedBps: 0, etaSeconds: null, retrying: 0 });
       }
     } finally {
@@ -355,7 +366,7 @@ export class UploadManager {
         e.chunkSize = typeof data.chunkSize === "number" && data.chunkSize > 0 ? data.chunkSize : this.chunkSize;
         return;
       }
-      if (!isRetryableStatus(res.status) || attempt >= this.maxRetries) throw new UploadFailure(failureMessage(res), res.status);
+      if (!isRetryableStatus(res.status) || attempt >= this.maxRetries) throw new UploadFailure(failureMessage(res, this.locale), res.status);
       this.patch(e, { retrying: attempt + 1 });
       await this.deps.sleep(retryDelayMs(attempt + 1), signal);
     }
@@ -412,7 +423,7 @@ export class UploadManager {
       }
       this.progress(e, true);
       // the server words most piece failures as "riprova" (400): worth the same retries as a network error
-      if (!(isRetryableStatus(res.status) || res.status === 400) || attempt >= this.maxRetries) throw new UploadFailure(failureMessage(res), res.status);
+      if (!(isRetryableStatus(res.status) || res.status === 400) || attempt >= this.maxRetries) throw new UploadFailure(failureMessage(res, this.locale), res.status);
       this.patch(e, { retrying: attempt + 1 });
       await this.deps.sleep(retryDelayMs(attempt + 1), signal);
       this.patch(e, { retrying: 0 });
@@ -461,7 +472,7 @@ export class UploadManager {
 }
 
 /** Real network and timers (browser only). */
-export function browserUploadDeps(): UploadDeps {
+export function browserUploadDeps(locale: Locale = "it"): UploadDeps {
   const parse = (text: string): unknown => {
     try {
       return text ? JSON.parse(text) : null;
@@ -470,6 +481,7 @@ export function browserUploadDeps(): UploadDeps {
     }
   };
   return {
+    locale,
     now: () => Date.now(),
     sleep: (ms, signal) =>
       new Promise<void>((resolve, reject) => {

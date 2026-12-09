@@ -33,6 +33,8 @@ export type TriagePromptInput = {
   email: PromptMessage;
   /** Rome day `YYYY-MM-DD`, to resolve «entro venerdì». */
   today: string;
+  /** Someone with access to the mailbox reads Croatian: the model also writes the texts in Croatian (PIANO §3.5). */
+  withHr?: boolean;
 };
 
 const nullableString = { anyOf: [{ type: "string" }, { type: "null" }] };
@@ -78,6 +80,27 @@ function correctionLine(c: TriageCorrection): string {
   return `- da ${oneLine(c.fromAddress)}, oggetto «${oneLine(c.subject, 120)}» → ${decided.join(", ")}`;
 }
 
+/** The Croatian twins of `summary`, `keyPoints` and `reason`: the descriptions are in Croatian, the model answers in it. */
+const TRIAGE_HR_PROPERTIES: Record<string, unknown> = {
+  summaryHr: { type: "string", description: `sažetak na hrvatskom, najviše ${SUMMARY_MAX} znakova` },
+  keyPointsHr: {
+    type: "array",
+    items: { type: "string" },
+    description: "ključne točke na hrvatskom, istim redoslijedom i brojem kao keyPoints (najviše 4)",
+  },
+  reasonHr: { type: "string", description: `razlog ove važnosti na hrvatskom, najviše ${REASON_MAX} znakova` },
+};
+
+/** The schema asked of the model: `TRIAGE_SCHEMA`, plus the Croatian fields when `withHr`. */
+export function triageSchema(withHr = false): Record<string, unknown> {
+  if (!withHr) return TRIAGE_SCHEMA;
+  return {
+    ...TRIAGE_SCHEMA,
+    required: [...(TRIAGE_SCHEMA.required as string[]), ...Object.keys(TRIAGE_HR_PROPERTIES)],
+    properties: { ...(TRIAGE_SCHEMA.properties as Record<string, unknown>), ...TRIAGE_HR_PROPERTIES },
+  };
+}
+
 export function buildTriageRequest(input: TriagePromptInput): ChatRequest {
   const corrections = input.corrections.slice(0, TRIAGE_CORRECTIONS_MAX);
   const system = [
@@ -113,7 +136,7 @@ export function buildTriageRequest(input: TriagePromptInput): ChatRequest {
       { role: "system", content: system },
       { role: "user", content: user },
     ],
-    response_format: { type: "json_schema", json_schema: { name: TRIAGE_SCHEMA_NAME, strict: true, schema: TRIAGE_SCHEMA } },
+    response_format: { type: "json_schema", json_schema: { name: TRIAGE_SCHEMA_NAME, strict: true, schema: triageSchema(input.withHr) } },
     max_tokens: 2000,
     timeoutMs: TRIAGE_TIMEOUT_MS,
   };
@@ -151,6 +174,13 @@ const answer = z.object({
     .string()
     .catch("it")
     .transform((l) => (/^[a-z]{2}/i.test(l) ? l.slice(0, 2).toLowerCase() : "it")),
+  summaryHr: text(SUMMARY_MAX).optional(),
+  keyPointsHr: z
+    .array(text(200))
+    .catch([])
+    .transform((a) => a.filter(Boolean).slice(0, 4))
+    .optional(),
+  reasonHr: text(REASON_MAX).optional(),
 });
 
 /** The JSON object of a model answer, also when wrapped in a code fence or in prose. null = none. */
@@ -165,8 +195,14 @@ export function parseJsonAnswer(content: string): unknown {
   }
 }
 
-/** null = unusable answer (the queue tries again). */
-export function parseTriage(content: string): Triage | null {
+/**
+ * null = unusable answer (the queue tries again). The Croatian texts are kept in `i18n.hr` only when
+ * they were asked for (`withHr`) and the model wrote a summary; a missing one is not an error.
+ */
+export function parseTriage(content: string, { withHr = false }: { withHr?: boolean } = {}): Triage | null {
   const parsed = answer.safeParse(parseJsonAnswer(content));
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  const { summaryHr, keyPointsHr, reasonHr, ...triage } = parsed.data;
+  if (!withHr || !summaryHr) return triage;
+  return { ...triage, i18n: { hr: { summary: summaryHr, keyPoints: keyPointsHr ?? [], reason: reasonHr ?? "" } } };
 }

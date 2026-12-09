@@ -13,6 +13,8 @@ import {
   sendReplyAction,
 } from "@/app/(app)/assistenza/actions";
 import { Attachments } from "@/components/mail/compose/extras";
+import { useT } from "@/i18n/client";
+import ticketsComposer from "@/i18n/messages/tickets-composer";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -25,11 +27,7 @@ import type { ReplyDraftDto } from "@/server/tickets/staff-reply";
 export type CannedItem = { id: string; title: string; body: string };
 type After = "attesa" | "lavorazione" | "risolto";
 
-const AFTER_LABELS: Record<After, string> = {
-  attesa: "Poi: in attesa del cliente",
-  lavorazione: "Poi: resta in lavorazione",
-  risolto: "Poi: segna come risolta",
-};
+const AFTER_KEYS = { attesa: "waiting", lavorazione: "working", risolto: "resolved" } as const;
 const MAX_TEXT = 20_000;
 const AUTOSAVE_MS = 1500;
 
@@ -60,6 +58,7 @@ export function Composer({
   canReply: boolean;
   aiAvailable: boolean;
 }) {
+  const t = useT(ticketsComposer);
   const router = useRouter();
   const [tab, setTab] = useState<"risposta" | "nota">("risposta");
   const [draft, setDraft] = useState<ReplyDraftDto | null>(initial);
@@ -159,7 +158,7 @@ export function Composer({
     setDraft(r.draft);
     setText(r.draft.text);
     setAskReplace(false);
-    toast.success("Bozza pronta: controllala prima di inviare");
+    toast.success(t("ai.ready"));
   };
   const wantGenerate = () => {
     const edited = text.trim() && !(draft?.untouchedAi && draft.text === text);
@@ -168,7 +167,7 @@ export function Composer({
   };
 
   const send = async () => {
-    if (!text.trim()) return setError("Scrivi il testo della risposta");
+    if (!text.trim()) return setError(t("text.empty"));
     setBusy("send");
     setError(null);
     if (timer.current) window.clearTimeout(timer.current);
@@ -181,7 +180,7 @@ export function Composer({
       if (r.stale) setStale(true);
       return setError(r.error);
     }
-    toast.success("Risposta in invio: puoi annullare per qualche secondo");
+    toast.success(t("sent"));
     dirty.current = false;
     setDraft(null);
     setText("");
@@ -220,14 +219,14 @@ export function Composer({
         form.append("file", file);
         const res = await fetch(`/api/posta/bozze/${encodeURIComponent(d.id)}/allegati`, { method: "POST", body: form });
         const out = (await res.json().catch(() => null)) as { ok: boolean; error?: string; attachments?: ReplyDraftDto["attachments"]; version?: number } | null;
-        if (!out?.ok) setError(out?.error ?? "Caricamento non riuscito: riprova");
+        if (!out?.ok) setError(out?.error ?? t("upload.failed"));
         else {
           const next = { ...d, attachments: out.attachments ?? d.attachments, version: out.version ?? d.version };
           setDraft(next);
           latest.current = { draft: next, text: latest.current.text };
         }
       } catch {
-        setError("Caricamento non riuscito: riprova");
+        setError(t("upload.failed"));
       } finally {
         setUploading((n) => n - 1);
       }
@@ -239,12 +238,12 @@ export function Composer({
     try {
       const res = await fetch(`/api/posta/bozze/${encodeURIComponent(d.id)}/allegati/${encodeURIComponent(id)}`, { method: "DELETE" });
       const out = (await res.json().catch(() => null)) as { ok: boolean; error?: string; attachments?: ReplyDraftDto["attachments"]; version?: number } | null;
-      if (!out?.ok) return setError(out?.error ?? "Non sono riuscito a togliere l'allegato");
+      if (!out?.ok) return setError(out?.error ?? t("upload.removeFailed"));
       const next = { ...d, attachments: out.attachments ?? [], version: out.version ?? d.version };
       setDraft(next);
       latest.current = { draft: next, text: latest.current.text };
     } catch {
-      setError("Non sono riuscito a togliere l'allegato");
+      setError(t("upload.removeFailed"));
     }
   };
 
@@ -255,7 +254,7 @@ export function Composer({
     if (!r.ok) return setError(r.error);
     setNote("");
     setError(null);
-    toast.success("Nota aggiunta");
+    toast.success(t("note.added"));
     router.refresh();
   };
 
@@ -282,27 +281,27 @@ export function Composer({
   };
 
   return (
-    <section aria-label="Rispondi" className="mt-6 rounded-xl border bg-card p-3 sm:p-4">
+    <section aria-label={t("section")} className="mt-6 rounded-xl border bg-card p-3 sm:p-4">
       <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
         <TabsList>
           {/* aria-controls={undefined}: the panels are rendered below, outside <Tabs>, so Radix's default points nowhere */}
-          <TabsTrigger value="risposta" aria-controls={undefined}>Rispondi al cliente</TabsTrigger>
-          <TabsTrigger value="nota" aria-controls={undefined}>Nota interna</TabsTrigger>
+          <TabsTrigger value="risposta" aria-controls={undefined}>{t("tabs.reply")}</TabsTrigger>
+          <TabsTrigger value="nota" aria-controls={undefined}>{t("tabs.note")}</TabsTrigger>
         </TabsList>
       </Tabs>
 
       {tab === "nota" ? (
         <div className="mt-3 space-y-2">
-          <label htmlFor={noteId} className="text-xs text-muted-foreground">Visibile solo allo staff, mai al cliente.</label>
+          <label htmlFor={noteId} className="text-xs text-muted-foreground">{t("note.hint")}</label>
           <Textarea id={noteId} value={note} onChange={(e) => setNote(e.target.value)} rows={4} maxLength={5000} />
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          <Button disabled={busy === "note" || !note.trim()} onClick={addNote}>Aggiungi nota</Button>
+          <Button disabled={busy === "note" || !note.trim()} onClick={addNote}>{t("note.add")}</Button>
         </div>
       ) : !canReply ? (
-        <p className="mt-3 text-sm text-muted-foreground">Non si può rispondere a questa richiesta (spam, unita o non ancora confermata).</p>
+        <p className="mt-3 text-sm text-muted-foreground">{t("blocked.cannotReply")}</p>
       ) : locked ? (
         <p className="mt-3 text-sm text-muted-foreground" role="status">
-          C&apos;è una risposta in invio o con un errore: la trovi nella conversazione, con «Annulla» o «Riprova». Poi potrai scriverne un&apos;altra.
+          {t("blocked.locked")}
         </p>
       ) : (
         <div className="mt-3 space-y-2">
@@ -312,13 +311,13 @@ export function Composer({
                 <Input
                   value={instructions}
                   onChange={(e) => setInstructions(e.target.value)}
-                  placeholder="Indicazioni per la bozza (facoltative)"
-                  aria-label="Indicazioni per la bozza AI"
+                  placeholder={t("ai.instructions")}
+                  aria-label={t("ai.instructionsAria")}
                   maxLength={500}
                   className="h-11 min-w-0 flex-1 basis-48 md:h-8"
                 />
                 <Button variant="outline" size="sm" className="h-11 md:h-8" disabled={busy !== null} onClick={wantGenerate}>
-                  {busy === "ai" ? <Loader2 aria-hidden className="animate-spin" /> : <Sparkles aria-hidden />} Bozza AI
+                  {busy === "ai" ? <Loader2 aria-hidden className="animate-spin" /> : <Sparkles aria-hidden />} {t("ai.draft")}
                 </Button>
               </>
             )}
@@ -326,11 +325,11 @@ export function Composer({
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" size="sm" className="h-11 md:h-8">
-                    <BookText aria-hidden /> Risposte pronte
+                    <BookText aria-hidden /> {t("canned.button")}
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="max-h-80 w-64 overflow-y-auto">
-                  <DropdownMenuLabel>Inserisci nel testo</DropdownMenuLabel>
+                  <DropdownMenuLabel>{t("canned.label")}</DropdownMenuLabel>
                   {canned.map((c) => (
                     <DropdownMenuItem key={c.id} onSelect={() => insertCanned(c)}>{c.title}</DropdownMenuItem>
                   ))}
@@ -340,9 +339,9 @@ export function Composer({
           </div>
           {askReplace && (
             <p role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-mail-important/40 bg-mail-important/10 px-3 py-2 text-sm">
-              Il testo che hai scritto verrà sostituito dalla bozza.
-              <Button size="sm" onClick={() => void generate()}>Sostituisci</Button>
-              <Button size="sm" variant="ghost" onClick={() => setAskReplace(false)}>Tieni il mio testo</Button>
+              {t("ai.replace")}
+              <Button size="sm" onClick={() => void generate()}>{t("ai.replaceAction")}</Button>
+              <Button size="sm" variant="ghost" onClick={() => setAskReplace(false)}>{t("ai.keepMine")}</Button>
             </p>
           )}
           {draft && draft.notes.length > 0 && draft.untouchedAi && (
@@ -352,8 +351,8 @@ export function Composer({
               ))}
             </ul>
           )}
-          <label htmlFor={textId} className="sr-only">Testo della risposta</label>
-          <Textarea id={textId} value={text} onChange={(e) => edit(e.target.value)} rows={8} placeholder="Scrivi la risposta al cliente" disabled={busy === "ai"} />
+          <label htmlFor={textId} className="sr-only">{t("text.label")}</label>
+          <Textarea id={textId} value={text} onChange={(e) => edit(e.target.value)} rows={8} placeholder={t("text.placeholder")} disabled={busy === "ai"} />
           <p className="rounded-lg bg-muted/40 px-3 py-2 text-xs break-words whitespace-pre-wrap text-muted-foreground">{footer}</p>
           <Attachments attachments={draft?.attachments ?? []} uploading={uploading} disabled={busy !== null} onAdd={(f) => void upload(f)} onRemove={(id) => void removeFile(id)} />
           {error && (
@@ -361,26 +360,26 @@ export function Composer({
               {error}{" "}
               {stale && (
                 <Button variant="link" size="sm" className="h-auto p-0" onClick={() => void reload()}>
-                  Ricarica la bozza
+                  {t("reload")}
                 </Button>
               )}
             </p>
           )}
           <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 -mx-3 flex flex-wrap items-center gap-2 bg-card/95 px-3 py-2 backdrop-blur sm:static sm:mx-0 sm:p-0 md:bottom-0">
             <Select value={after} onValueChange={(v) => setAfter(v as After)}>
-              <SelectTrigger className="h-11 w-auto min-w-52 md:h-9" aria-label="Cosa succede dopo l'invio"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="h-11 w-auto min-w-52 md:h-9" aria-label={t("after.aria")}><SelectValue /></SelectTrigger>
               <SelectContent>
-                {(Object.keys(AFTER_LABELS) as After[]).map((k) => (
-                  <SelectItem key={k} value={k}>{AFTER_LABELS[k]}</SelectItem>
+                {(Object.keys(AFTER_KEYS) as After[]).map((k) => (
+                  <SelectItem key={k} value={k}>{t(`after.${AFTER_KEYS[k]}`)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <Button className="h-11 md:h-9" disabled={busy !== null || uploading > 0 || !text.trim()} onClick={send}>
-              {busy === "send" ? <Loader2 aria-hidden className="animate-spin" /> : <Send aria-hidden />} Invia
+              {busy === "send" ? <Loader2 aria-hidden className="animate-spin" /> : <Send aria-hidden />} {t("send")}
             </Button>
-            <Button variant="ghost" className="h-11 md:h-9" disabled={busy !== null || (!draft && !text)} onClick={() => void discard()}>Scarta</Button>
+            <Button variant="ghost" className="h-11 md:h-9" disabled={busy !== null || (!draft && !text)} onClick={() => void discard()}>{t("discard")}</Button>
             <span className="ml-auto text-xs text-muted-foreground" aria-live="polite">
-              {saveState === "saving" ? "Salvo…" : saveState === "error" ? "Non salvata" : draft ? "Bozza salvata" : ""}
+              {saveState === "saving" ? t("status.saving") : saveState === "error" ? t("status.error") : draft ? t("status.saved") : ""}
             </span>
           </div>
         </div>

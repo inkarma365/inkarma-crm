@@ -8,13 +8,13 @@ import type { Db } from "@/db/client";
 import { aiSkill, mailAccount, mailAccountSkill } from "@/db/schema";
 import { SKILL_MODES, type SkillMode, type SkillSource } from "@/domain/mail/types";
 import { skillSchema, type SkillInput } from "@/domain/mail/validation";
-import { UserError } from "@/server/errors";
+import ai from "@/i18n/messages/mailsrv-ai";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { userError } from "@/server/errors";
 import { assertMailAdmin, type MailUser } from "@/server/mail/access";
 
 export type Skill = typeof aiSkill.$inferSelect;
 export type SkillWithAccounts = Skill & { accounts: { accountId: string; mode: SkillMode }[] };
-
-const NOT_FOUND = "Skill non trovata";
 
 export function listSkills(db: Db, admin: MailUser): SkillWithAccounts[] {
   assertMailAdmin(admin);
@@ -32,13 +32,13 @@ export function listSkills(db: Db, admin: MailUser): SkillWithAccounts[] {
 
 export function getSkill(db: Db, admin: MailUser, id: string): SkillWithAccounts {
   const skill = listSkills(db, admin).find((s) => s.id === id);
-  if (!skill) throw new UserError(NOT_FOUND);
+  if (!skill) throw userError(ai, "skill.notFound");
   return skill;
 }
 
 function assertNameFree(db: Db, name: string, id: string | null): void {
   const other = db.select({ id: aiSkill.id }).from(aiSkill).where(eq(aiSkill.name, name)).get();
-  if (other && other.id !== id) throw new UserError(`Esiste già una skill «${name}»`);
+  if (other && other.id !== id) throw userError(ai, "skill.duplicate", { name });
 }
 
 export function createSkill(
@@ -66,7 +66,7 @@ export function updateSkill(
   assertMailAdmin(admin);
   const data = skillSchema.parse(input);
   const current = db.select().from(aiSkill).where(eq(aiSkill.id, id)).get();
-  if (!current) throw new UserError(NOT_FOUND);
+  if (!current) throw userError(ai, "skill.notFound");
   assertNameFree(db, data.name, id);
   db.update(aiSkill)
     .set({ ...data, source: source ?? current.source, version: current.version + 1, updatedAt: now })
@@ -78,16 +78,16 @@ export function updateSkill(
 export function setSkillEnabled(db: Db, admin: MailUser, id: string, enabled: boolean, now: Date = new Date()): void {
   assertMailAdmin(admin);
   const res = db.update(aiSkill).set({ enabled, updatedAt: now }).where(eq(aiSkill.id, id)).run();
-  if (!Number(res.changes)) throw new UserError(NOT_FOUND);
+  if (!Number(res.changes)) throw userError(ai, "skill.notFound");
 }
 
 export function deleteSkill(db: Db, admin: MailUser, id: string): void {
   assertMailAdmin(admin);
-  if (!Number(db.delete(aiSkill).where(eq(aiSkill.id, id)).run().changes)) throw new UserError(NOT_FOUND);
+  if (!Number(db.delete(aiSkill).where(eq(aiSkill.id, id)).run().changes)) throw userError(ai, "skill.notFound");
 }
 
 function checkMode(mode: SkillMode): void {
-  if (!SKILL_MODES.includes(mode)) throw new UserError("Scegli quando usare la skill");
+  if (!SKILL_MODES.includes(mode)) throw userError(ai, "skill.pickMode");
 }
 
 /** The skills of one mailbox, replacing the previous choice. */
@@ -96,12 +96,12 @@ export function setAccountSkills(db: Db, admin: MailUser, accountId: string, ski
   db.transaction((tx) => {
     const t = tx as unknown as Db;
     if (!t.select({ id: mailAccount.id }).from(mailAccount).where(eq(mailAccount.id, accountId)).get()) {
-      throw new UserError("Casella non trovata");
+      throw userError(mailErrors, "access.accountNotFound");
     }
     const wanted = new Map(skills.map((s) => [s.skillId, s.mode]));
     wanted.forEach(checkMode);
     const found = wanted.size ? t.select({ id: aiSkill.id }).from(aiSkill).where(inArray(aiSkill.id, [...wanted.keys()])).all() : [];
-    if (found.length !== wanted.size) throw new UserError(NOT_FOUND);
+    if (found.length !== wanted.size) throw userError(ai, "skill.notFound");
     t.delete(mailAccountSkill).where(eq(mailAccountSkill.accountId, accountId)).run();
     for (const [skillId, mode] of wanted) t.insert(mailAccountSkill).values({ accountId, skillId, mode }).run();
   });
@@ -112,13 +112,13 @@ export function setSkillAccounts(db: Db, admin: MailUser, skillId: string, accou
   assertMailAdmin(admin);
   db.transaction((tx) => {
     const t = tx as unknown as Db;
-    if (!t.select({ id: aiSkill.id }).from(aiSkill).where(eq(aiSkill.id, skillId)).get()) throw new UserError(NOT_FOUND);
+    if (!t.select({ id: aiSkill.id }).from(aiSkill).where(eq(aiSkill.id, skillId)).get()) throw userError(ai, "skill.notFound");
     const wanted = new Map(accounts.map((a) => [a.accountId, a.mode]));
     wanted.forEach(checkMode);
     const found = wanted.size
       ? t.select({ id: mailAccount.id }).from(mailAccount).where(inArray(mailAccount.id, [...wanted.keys()])).all()
       : [];
-    if (found.length !== wanted.size) throw new UserError("Casella non trovata");
+    if (found.length !== wanted.size) throw userError(mailErrors, "access.accountNotFound");
     t.delete(mailAccountSkill).where(eq(mailAccountSkill.skillId, skillId)).run();
     for (const [accountId, mode] of wanted) t.insert(mailAccountSkill).values({ accountId, skillId, mode }).run();
   });

@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { KbEditor } from "@/components/mail/settings/kb-editor";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db/client";
+import { getT } from "@/i18n/server";
+import messages from "@/i18n/messages/mailset-navigation";
 import { requireAdmin } from "@/lib/session";
 import { listKbDocs } from "@/server/ai/kb";
 import { listAccounts } from "@/server/mail/accounts";
@@ -11,6 +13,7 @@ import { listAccounts } from "@/server/mail/accounts";
 /** `nuovo` opens an empty editor. */
 export default async function DocumentoPage({ params }: { params: Promise<{ id: string }> }) {
   const admin = await requireAdmin();
+  const t = await getT(messages);
   const { id } = await params;
   const db = getDb();
   const doc = id === "nuovo" ? null : listKbDocs(db, admin).find((d) => d.id === id);
@@ -22,7 +25,7 @@ export default async function DocumentoPage({ params }: { params: Promise<{ id: 
       <Button asChild variant="ghost" className="h-11 -ml-2 md:h-8">
         <Link href="/posta/impostazioni/conoscenza">
           <ChevronLeft aria-hidden />
-          Tutti i documenti
+          {t("allDocuments")}
         </Link>
       </Button>
       <KbEditor

@@ -38,6 +38,7 @@ describe("words and times", () => {
       detail: null,
       byAssistant: false,
     });
+    expect(draftHeading({ ...draft, origin: "api" })).toEqual({ title: "Proposta dall'agente", detail: null, byAssistant: true });
   });
 
   it("counts what is still to verify on the button", () => {

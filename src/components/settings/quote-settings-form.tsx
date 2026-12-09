@@ -8,6 +8,10 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import type { QuoteSettings } from "@/domain/defaults";
 import { QUOTE_NOTE_MAX, QUOTE_VALIDITY_MAX, quoteSettingsSchema, VAT_RATE_MAX } from "@/domain/settings-validation";
+import { useLocale, useT } from "@/i18n/client";
+import messages from "@/i18n/messages/settings-company";
+import shared from "@/i18n/messages/settings-shared";
+import { localizeZodIssue } from "@/i18n/zod";
 import { SaveBar } from "./save-bar";
 import { SettingsCard } from "./section";
 
@@ -15,6 +19,9 @@ type Errors = Partial<Record<keyof QuoteSettings, string>>;
 
 /** Impostazioni › Preventivi: amount note, printed validity and the default way of sending. */
 export function QuoteSettingsForm({ initial }: { initial: QuoteSettings }) {
+  const t = useT(messages);
+  const ts = useT(shared);
+  const locale = useLocale();
   const [saved, setSaved] = useState(initial);
   const [amountNote, setAmountNote] = useState(initial.amountNote);
   const [vat, setVat] = useState(String(initial.vatRate));
@@ -32,10 +39,10 @@ export function QuoteSettingsForm({ initial }: { initial: QuoteSettings }) {
       const found: Errors = {};
       for (const i of parsed.error.issues) {
         const k = i.path[0] as keyof QuoteSettings;
-        if (!found[k]) found[k] = i.message;
+        if (!found[k]) found[k] = localizeZodIssue(i, locale);
       }
       setErrors(found);
-      toast.error("Controlla i campi evidenziati");
+      toast.error(ts("form.checkFields"));
       return;
     }
     setErrors({});
@@ -49,7 +56,7 @@ export function QuoteSettingsForm({ initial }: { initial: QuoteSettings }) {
       setAmountNote(parsed.data.amountNote);
       setVat(String(parsed.data.vatRate));
       setValidity(String(parsed.data.validityDays));
-      toast.success("Impostazioni salvate");
+      toast.success(t("quote.saved"));
     });
   }
 
@@ -57,12 +64,12 @@ export function QuoteSettingsForm({ initial }: { initial: QuoteSettings }) {
     <div className="space-y-6">
       <SettingsCard
         id="quote-settings"
-        title="Preventivi"
-        description="Cosa stampano la pagina e il PDF del preventivo e come viene inviato di solito. Il testo dell'email resta in Messaggi."
+        title={t("quote.title")}
+        description={t("quote.description")}
       >
         <fieldset className="grid min-w-0 gap-5" disabled={saving}>
           <Field data-invalid={errors.amountNote ? true : undefined}>
-            <FieldLabel htmlFor="quote-note">Nota sull&apos;importo</FieldLabel>
+            <FieldLabel htmlFor="quote-note">{t("quote.amountNote")}</FieldLabel>
             <Input
               id="quote-note"
               className="h-11 md:h-9"
@@ -74,11 +81,11 @@ export function QuoteSettingsForm({ initial }: { initial: QuoteSettings }) {
             {errors.amountNote ? (
               <FieldError>{errors.amountNote}</FieldError>
             ) : (
-              <FieldDescription>Testo facoltativo sotto il totale. Lo scorporo dell&apos;IVA è già stampato: lascia vuoto per non aggiungere nulla.</FieldDescription>
+              <FieldDescription>{t("quote.amountNoteHint")}</FieldDescription>
             )}
           </Field>
           <Field data-invalid={errors.vatRate ? true : undefined}>
-            <FieldLabel htmlFor="quote-vat">Aliquota IVA %</FieldLabel>
+            <FieldLabel htmlFor="quote-vat">{t("quote.vatRate")}</FieldLabel>
             <Input
               id="quote-vat"
               type="number"
@@ -93,13 +100,11 @@ export function QuoteSettingsForm({ initial }: { initial: QuoteSettings }) {
             {errors.vatRate ? (
               <FieldError>{errors.vatRate}</FieldError>
             ) : (
-              <FieldDescription>
-                Aliquota IVA %, 0 se non applichi l&apos;IVA. Gli importi dei preventivi restano imponibili: sul documento il cliente vede imponibile, IVA e totale.
-              </FieldDescription>
+              <FieldDescription>{t("quote.vatRateHint")}</FieldDescription>
             )}
           </Field>
           <Field data-invalid={errors.validityDays ? true : undefined}>
-            <FieldLabel htmlFor="quote-validity">Validità (giorni)</FieldLabel>
+            <FieldLabel htmlFor="quote-validity">{t("quote.validity")}</FieldLabel>
             <Input
               id="quote-validity"
               type="number"
@@ -114,15 +119,12 @@ export function QuoteSettingsForm({ initial }: { initial: QuoteSettings }) {
             {errors.validityDays ? (
               <FieldError>{errors.validityDays}</FieldError>
             ) : (
-              <FieldDescription>
-                «Offerta valida fino al…» stampato sul preventivo, contato dalla data di invio. 0 = nessuna scadenza stampata. È solo informativo:
-                il link non scade e il cliente può approvare anche dopo (lo staff ne è avvisato).
-              </FieldDescription>
+              <FieldDescription>{t("quote.validityHint")}</FieldDescription>
             )}
           </Field>
           <FieldLabel htmlFor="quote-attach" className="min-h-11 font-normal">
             <Checkbox id="quote-attach" checked={attach} onCheckedChange={(v) => setAttach(v === true)} />
-            Allega il PDF all&apos;email per impostazione predefinita
+            {t("quote.attachPdf")}
           </FieldLabel>
         </fieldset>
       </SettingsCard>

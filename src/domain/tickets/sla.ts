@@ -12,6 +12,9 @@ import {
   splitKey,
   weekdayIndex,
 } from "../rome-time";
+import type { Locale } from "../../i18n/locales.ts";
+import format from "../../i18n/messages/tickets-format.ts";
+import { tFor } from "../../i18n/translate.ts";
 import type { TicketBusinessHours, TicketPriority, TicketSettings } from "./types";
 
 const HOUR_MS = 3_600_000;
@@ -257,6 +260,7 @@ export function slaState(t: SlaTicket, now: Date, settings: Pick<TicketSettings,
 const WEEKDAYS_IT = ["lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato", "domenica"];
 const MONTHS_IT = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
 
+// i18n: customer-facing
 /**
  * «entro oggi alle 17:00», «entro domani alle 12:00», «entro lunedì alle 10:00» (up to 6 days
  * ahead), «entro il 12 gennaio» (further); «al più presto» when `dueAt` is not in the future.
@@ -275,14 +279,15 @@ export function promiseText(dueAt: Date, now: Date): string {
   return `entro il ${d === 1 ? "1°" : d} ${MONTHS_IT[m - 1]}`;
 }
 
-/** Short Italian duration for the desk («2 h», «1 g 3 h», «35 min»); `ms` is taken as an absolute value. */
-export function formatSlaDuration(ms: number): string {
+/** Short duration for the desk («2 h», «1 g 3 h», «35 min»); `ms` is taken as an absolute value. */
+export function formatSlaDuration(ms: number, locale: Locale = "it"): string {
+  const t = tFor(format, locale);
   const abs = Math.abs(ms);
   const minutes = Math.round(abs / 60_000);
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return `${minutes} min`; // unit symbols are the same in both languages
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours} h`;
   const days = Math.floor(hours / 24);
   const rest = hours % 24;
-  return rest ? `${days} g ${rest} h` : `${days} g`;
+  return rest ? t("duration.daysHours", { days, hours: rest }) : t("duration.days", { count: days });
 }

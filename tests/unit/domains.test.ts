@@ -64,6 +64,7 @@ describe("domainInput / createDomain", () => {
     expect(() => createDomain(db, input(mario.id, "a.it", { renewalPriceCents: -1 }), "u1", NOW)).toThrow();
     expect(() => createDomain(db, input(mario.id, "a.it", { expiresAtManual: "2026-02-30" }), "u1", NOW)).toThrow("Data di scadenza non valida");
     expect(() => createDomain(db, input(mario.id, "a.it", { monitorUrl: "ftp://a.it/" }), "u1", NOW)).toThrow();
+    expect(() => createDomain(db, input(mario.id, "a.it", { monitorUrl: "https://u:p@a.it/" }), "u1", NOW)).toThrow(/nome utente o password/);
     expect(() => createDomain(db, input(mario.id, "a.it", { monitorUrl: "https://a.it/" + "x".repeat(500) }), "u1", NOW)).toThrow();
     expect(() => createDomain(db, input(mario.id, "a.it", { notes: "x".repeat(2001) }), "u1", NOW)).toThrow();
     const ok = createDomain(

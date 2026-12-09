@@ -8,11 +8,14 @@ import { normalizeSubject } from "@/domain/mail/thread";
 import type { MailUser } from "./access";
 import { openAccountImap, type MailDeps } from "./imap/pool";
 import type { ImapPort } from "./imap/types";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { ref } from "@/i18n/ref";
+import { tFor } from "@/i18n/translate";
 import { MailNotFoundError, requireMessageOnServer } from "./message-access";
 
 export const EML_MAX_BYTES = 50 * 1024 * 1024;
 export const HEADERS_MAX_BYTES = 64 * 1024;
-export const ATTACHMENT_NOT_FOUND = "Allegato non trovato";
+export const ATTACHMENT_NOT_FOUND = tFor(mailErrors, "it")("attachment.notFound");
 
 export type MailDownload = { stream: Readable; filename: string; mime: string; size: number | null };
 
@@ -69,7 +72,7 @@ export async function openAttachment(
   const { message, folder } = requireMessageOnServer(db, user, messageId);
   // only the parts listed as attachments: the route cannot be used to fetch anything else
   const meta = message.attachments.find((a) => a.partId === partId);
-  if (!meta) throw new MailNotFoundError(ATTACHMENT_NOT_FOUND);
+  if (!meta) throw new MailNotFoundError(ATTACHMENT_NOT_FOUND, ref(mailErrors, "attachment.notFound"));
   const download = await streaming(db, message.accountId, deps, (port) => port.downloadPart(folder.path, message.uid, partId));
   return {
     stream: download.stream,

@@ -1,3 +1,4 @@
+import { recoveryMessage } from "@/i18n/notify-duration";
 import { randomUUID } from "node:crypto";
 import { Resolver } from "node:dns/promises";
 import { request as httpsRequest } from "node:https";
@@ -10,7 +11,6 @@ import type { HealthCheckConfig, HealthSettings, HealthTarget } from "@/domain/d
 import {
   CERT_WARN_DAYS,
   certDaysLeft,
-  formatMinutes,
   HEALTH_RETENTION_DAYS,
   incidentMinutes,
   incidents,
@@ -24,6 +24,9 @@ import {
 } from "@/domain/health";
 import { isHealthHost, isIpLiteral } from "@/domain/settings-validation";
 import type { Deps, NotifyPayload } from "@/server/deps";
+import type { Locale } from "@/i18n/locales";
+import notifyText from "@/i18n/messages/notify-text";
+import { tFor } from "@/i18n/translate";
 import { fireNotify } from "@/server/jobs";
 import { getSettings } from "@/server/settings";
 
@@ -188,6 +191,7 @@ function describeError(e: unknown): string {
   const error = e as NodeJS.ErrnoException | undefined;
   const code = error?.code ?? (e instanceof AggregateError ? (e.errors[0] as NodeJS.ErrnoException | undefined)?.code : undefined);
   if (code && Object.hasOwn(NETWORK_ERRORS, code)) return NETWORK_ERRORS[code];
+  // i18n: data (stored in health_check.detail, Italian)
   return code ? `Errore di rete (${code})` : "Errore di rete";
 }
 
@@ -238,7 +242,9 @@ async function probeHttps(host: string, check: Extract<HealthCheckConfig, { kind
 }
 
 const GREETING: { test: (port: number) => boolean; pattern: RegExp; name: string }[] = [
+  // i18n: data (protocol names stored in the check detail)
   { test: (port) => SMTP_PORTS.has(port), pattern: /^220[ -]/, name: "SMTP (220)" },
+  // i18n: data (protocol names stored in the check detail)
   { test: (port) => IMAP_PORTS.has(port), pattern: /^\* OK\b/i, name: "IMAP (* OK)" },
 ];
 
@@ -269,6 +275,7 @@ async function probeDns(host: string, env: Required<Pick<HealthEnv, "net">> & He
 
 /** Label shown for a check on the public page. */
 export function checkLabel(check: HealthCheckConfig): string {
+  // i18n: data (technical check names)
   return check.kind === "https" ? "Web" : check.kind === "dns" ? "DNS" : check.label;
 }
 
@@ -514,10 +521,11 @@ function recipients(db: Db, settings: HealthSettings): string[] {
     )).all().map(({ id }) => id);
 }
 
-function failureSummary(target: HealthTarget, results: CheckResult[]): string {
+/** `r.detail` is stored text (Italian, see runCheck): it is data and goes out as it is. */
+function failureSummary(target: HealthTarget, results: CheckResult[], locale: Locale = "it"): string {
   const failed = results.filter((r) => !r.ok).map((r) => {
     const check = target.checks.find((c) => c.id === r.checkKey);
-    return `${check ? checkLabel(check) : r.checkKey}: ${r.detail ?? "non riuscito"}`;
+    return `${check ? checkLabel(check) : r.checkKey}: ${locale === "hr" && r.detail ? `${tFor(notifyText, locale)("health.checkFailed")}: ${r.detail}` : (r.detail ?? tFor(notifyText, locale)("health.checkFailed"))}`;
   });
   return failed.slice(0, 3).join(" · ");
 }
@@ -538,11 +546,32 @@ function alertsFor(db: Db, deps: Deps, settings: HealthSettings, target: HealthT
   const base = { userIds: to, url: HEALTH_ALERT_URL, tag: `health-${target.id}` };
 
   if (now === "down" && before !== "down") {
-    out.push({ ...base, title: `Server non raggiungibile: ${target.label}`, body: failureSummary(target, results) || "Tutti i controlli falliscono" });
+    out.push({
+      ...base,
+      text: (locale) => {
+        const t = tFor(notifyText, locale);
+        return {
+          title: t("health.downTitle", { label: target.label }),
+          body: failureSummary(target, results, locale) || t("health.downFallback"),
+        };
+      },
+    });
   } else if (before === "down" && now !== "down" && settings.alertOnRecovery) {
     const start = outageStart(db, target.id, at);
     const minutes = start === undefined ? 0 : Math.round((at.getTime() - start) / 60_000);
-    out.push({ ...base, title: `Server tornato raggiungibile: ${target.label}`, body: start === undefined ? "Il server risponde di nuovo" : `Disservizio durato ${formatMinutes(minutes)}` });
+    out.push({
+      ...base,
+      text: (locale) => {
+        const t = tFor(notifyText, locale);
+        return {
+          title: t("health.recoveredTitle", { label: target.label }),
+          body:
+            start === undefined
+              ? t("health.recoveredBody")
+              : recoveryMessage(minutes, locale, "health"),
+        };
+      },
+    });
   }
 
   const cert = results.reduce<number | null>((m, r) => (r.certDaysLeft === null ? m : m === null ? r.certDaysLeft : Math.min(m, r.certDaysLeft)), null);
@@ -554,8 +583,18 @@ function alertsFor(db: Db, deps: Deps, settings: HealthSettings, target: HealthT
       sent.set(target.id, day);
       out.push({
         ...base, tag: `health-cert-${target.id}`,
-        title: `Certificato in scadenza: ${target.label}`,
-        body: cert < 0 ? "Il certificato è scaduto" : cert === 0 ? "Il certificato scade oggi" : `Il certificato scade tra ${cert} giorni`,
+        text: (locale) => {
+          const t = tFor(notifyText, locale);
+          return {
+            title: t("health.certTitle", { label: target.label }),
+            body:
+              cert < 0
+                ? t("health.certExpired")
+                : cert === 0
+                  ? t("health.certToday")
+                  : t.plural("health.certDays", cert),
+          };
+        },
       });
     }
   }

@@ -1,5 +1,8 @@
 import { projectHref } from "./paths";
-import { EVENT_KIND_LABELS, type EventKind } from "./calendar";
+import { type EventKind } from "./calendar";
+import type { Locale } from "@/i18n/locales";
+import notifyCalendar from "@/i18n/messages/notify-calendar";
+import { tFor } from "@/i18n/translate";
 import { addDaysKey, romeDateKey } from "./rome-time";
 
 /**
@@ -14,7 +17,7 @@ export type IcsEvent = {
   endsAt: Date | null;
   allDay: boolean;
   /** Categories of the linked project (labels only; empty without a project). */
-  categories?: { label: string }[];
+  categories?: { label: string; labelHr?: string | null }[];
   job: { id: string; code: string } | null;
   /** Last edit, when known: emitted as LAST-MODIFIED and a growing SEQUENCE (Outlook/Thunderbird). */
   updatedAt?: Date | null;
@@ -77,7 +80,15 @@ export function icsSummary(e: Pick<IcsEvent, "title" | "job">): string {
   return `${e.title}${code}`;
 }
 
-export function buildIcs(events: IcsEvent[], calName: string, opts: { baseUrl?: string; now?: Date } = {}): string {
+export function buildIcs(
+  events: IcsEvent[],
+  calName: string,
+  opts: { baseUrl?: string; now?: Date; /** Language of the feed's owner (kind names, "Progetto"); default Italian. */ locale?: Locale } = {},
+): string {
+  const locale = opts.locale ?? "it";
+  const t = tFor(notifyCalendar, locale);
+  const kindLabel = (k: EventKind) => tFor(notifyCalendar, locale)(`kind.${k}`);
+  const categoryLabel = (c: { label: string; labelHr?: string | null }) => (locale === "hr" ? (c.labelHr ?? c.label) : c.label);
   const base = (opts.baseUrl ?? "").replace(/\/+$/, "");
   const stamp = utcStamp(opts.now ?? new Date());
   const lines = [
@@ -109,16 +120,16 @@ export function buildIcs(events: IcsEvent[], calName: string, opts: { baseUrl?: 
     }
     lines.push(`SUMMARY:${escapeIcsText(icsSummary(e))}`);
     const desc = [
-      EVENT_KIND_LABELS[e.kind],
-      e.job ? `Progetto ${e.job.code}` : null,
-      e.categories?.length ? e.categories.map((c) => c.label).join(", ") : null,
+      kindLabel(e.kind),
+      e.job ? t("ics.project", { code: e.job.code }) : null,
+      e.categories?.length ? e.categories.map(categoryLabel).join(", ") : null,
     ].filter(Boolean);
     lines.push(`DESCRIPTION:${escapeIcsText(desc.join(" · "))}`);
     if (base) {
       const url = e.job ? `${base}${projectHref(e.job.id)}` : `${base}/calendario?d=${startKey}`;
       lines.push(`URL:${url}`);
     }
-    lines.push(`CATEGORIES:${[EVENT_KIND_LABELS[e.kind], ...(e.categories ?? []).map((c) => c.label)].map(escapeIcsText).join(",")}`, "TRANSP:OPAQUE", "END:VEVENT");
+    lines.push(`CATEGORIES:${[kindLabel(e.kind), ...(e.categories ?? []).map(categoryLabel)].map(escapeIcsText).join(",")}`, "TRANSP:OPAQUE", "END:VEVENT");
   }
   lines.push("END:VCALENDAR");
   return lines.map(foldIcsLine).join(CRLF) + CRLF;

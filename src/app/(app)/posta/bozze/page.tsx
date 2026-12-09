@@ -4,6 +4,8 @@ import Link from "next/link";
 import { PageHeader } from "@/components/shell/page-header";
 import { Button } from "@/components/ui/button";
 import { getDb } from "@/db/client";
+import mailDesk from "@/i18n/messages/mail-desk";
+import { getT } from "@/i18n/server";
 import { requireUser } from "@/lib/session";
 import { listDrafts, type DraftView } from "@/server/mail/drafts";
 import { OWN_DRAFTS } from "@/server/mail/queries";
@@ -20,7 +22,9 @@ const isEmptyNewDraft = (d: DraftView) =>
   !d.bcc.length &&
   !d.attachments.length;
 
-export const metadata: Metadata = { title: "Bozze e programmate · Posta · inKarma CRM" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getT(mailDesk))("meta.drafts") };
+}
 
 /**
  * Drafts a person left open, sends scheduled for later and failed sends, in every mailbox the user
@@ -28,6 +32,7 @@ export const metadata: Metadata = { title: "Bozze e programmate · Posta · inKa
  * approval live in «Da approvare»).
  */
 export default async function BozzePage() {
+  const t = await getT(mailDesk);
   const user = await requireUser();
   const drafts = listDrafts(getDb(), user, { status: [...OWN_DRAFTS] }).filter((d) => !isEmptyNewDraft(d));
   const rows: DraftRowData[] = drafts.map((d) => ({
@@ -44,13 +49,13 @@ export default async function BozzePage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Bozze e programmate"
-        description="Email non ancora inviate: bozze lasciate a metà, invii programmati e invii non riusciti."
+        title={t("drafts.title")}
+        description={t("drafts.description")}
         actions={
           <Button asChild variant="outline" className="h-11 md:h-8">
             <Link href="/posta">
               <ChevronLeft aria-hidden />
-              Torna alla posta
+              {t("drafts.back")}
             </Link>
           </Button>
         }

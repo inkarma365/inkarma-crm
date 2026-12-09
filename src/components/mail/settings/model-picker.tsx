@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useLocale, useT } from "@/i18n/client";
+import messages from "@/i18n/messages/mailset-ai-assistant";
 import type { ModelInfo } from "@/server/ai/models";
 import { CONTROL, FormField } from "./fields";
 import { formatContext, formatModelPrice } from "./logic";
@@ -16,10 +18,10 @@ export function modelName(models: ModelInfo[], id: string): string {
   return models.find((m) => m.id === id)?.name ?? id;
 }
 
-function recommendedFor(m: ModelInfo, purpose: "bozze" | "smistamento"): string | null {
+function recommendedFor(m: ModelInfo, purpose: "bozze" | "smistamento"): "picker.recommendedDraft" | "picker.recommendedTriage" | null {
   if (!m.recommended) return null;
-  if (purpose === "bozze") return m.id.includes("lite") ? null : "consigliato per le bozze";
-  return m.id.includes("flash") ? "consigliato per lo smistamento" : null;
+  if (purpose === "bozze") return m.id.includes("lite") ? null : "picker.recommendedDraft";
+  return m.id.includes("flash") ? "picker.recommendedTriage" : null;
 }
 
 /**
@@ -45,8 +47,10 @@ export function ModelPicker({
   defaultModel?: string;
   hint?: string;
 }) {
+  const t = useT(messages);
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
-  const fallback = defaultModel ? `Predefinito (${modelName(models, defaultModel)})` : "Scegli un modello";
+  const fallback = defaultModel ? t("picker.default", { name: modelName(models, defaultModel) }) : t("picker.choose");
   const current = value ? modelName(models, value) : fallback;
   const choose = (id: string | null) => {
     onChange(id);
@@ -55,14 +59,14 @@ export function ModelPicker({
 
   if (!models.length) {
     return (
-      <FormField label={label} hint={hint ?? "Scrivi il nome come «produttore/modello»."}>
+      <FormField label={label} hint={hint ?? t("picker.slugHint")}>
         {(id, describedBy) => (
           <Input
             id={id}
             aria-describedby={describedBy}
             className={`${CONTROL} font-mono`}
             value={value ?? ""}
-            placeholder={defaultModel ?? "produttore/modello"}
+            placeholder={defaultModel ?? t("picker.slugPlaceholder")}
             onChange={(e) => onChange(e.target.value.trim() || null)}
           />
         )}
@@ -91,12 +95,12 @@ export function ModelPicker({
           </PopoverTrigger>
           <PopoverContent align="start" className="w-[min(28rem,calc(100vw-2rem))] p-0">
             <Command>
-              <CommandInput placeholder="Cerca un modello…" aria-label={`Cerca: ${label}`} />
+              <CommandInput placeholder={t("picker.search")} aria-label={t("picker.searchLabel", { label })} />
               <CommandList>
-                <CommandEmpty>Nessun modello trovato</CommandEmpty>
+                <CommandEmpty>{t("picker.empty")}</CommandEmpty>
                 <CommandGroup>
                   {defaultModel && (
-                    <CommandItem value={`${DEFAULT_VALUE} predefinito`} data-checked={value === null} onSelect={() => choose(null)}>
+                    <CommandItem value={`${DEFAULT_VALUE} ${t("picker.defaultKeyword")}`} data-checked={value === null} onSelect={() => choose(null)}>
                       <span className="min-w-0">{fallback}</span>
                     </CommandItem>
                   )}
@@ -107,10 +111,10 @@ export function ModelPicker({
                         <span className="min-w-0">
                           <span className="block truncate">
                             {m.name}
-                            {advice && <span className="ml-2 text-xs font-medium text-foreground">{advice}</span>}
+                            {advice && <span className="ml-2 text-xs font-medium text-foreground">{t(advice)}</span>}
                           </span>
                           <span className="block text-xs text-muted-foreground">
-                            {formatModelPrice(m.promptUsdPerM, m.completionUsdPerM)} · {formatContext(m.contextLength)}
+                            {formatModelPrice(m.promptUsdPerM, m.completionUsdPerM, locale)} · {formatContext(m.contextLength, locale)}
                           </span>
                         </span>
                       </CommandItem>

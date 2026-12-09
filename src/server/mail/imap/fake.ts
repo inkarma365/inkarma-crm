@@ -12,6 +12,8 @@ import { normalizeAddressList, parseAddress, parseAddressList } from "@/domain/m
 import type { MailHeaders } from "@/domain/mail/heuristics";
 import { normalizeMessageId } from "@/domain/mail/thread";
 import type { AttachmentMeta } from "@/domain/mail/types";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { ref } from "@/i18n/ref";
 import type { AccountCredentials } from "@/server/mail/accounts";
 import { assignSpecialUses } from "./common";
 import { FETCHED_HEADERS, ImapError, IMAP_FLAGS, type ImapEvents, type ImapHeaderMessage, type ImapPort } from "./types";
@@ -288,7 +290,7 @@ export class FakeImapServer {
 
   private folder(folderPath: string): Folder {
     const found = this.folders.get(folderPath);
-    if (!found || !found.selectable) throw new ImapError("altro", "Cartella non trovata sul server");
+    if (!found || !found.selectable) throw new ImapError("altro", "Cartella non trovata sul server", ref(mailErrors, "imap.folderMissing"));
     return found;
   }
 
@@ -380,7 +382,7 @@ export class FakeImapServer {
     };
     const message = (folderPath: string, uid: number): Stored => {
       const found = this.folder(folderPath).messages.get(uid);
-      if (!found) throw new ImapError("altro", "Il messaggio non è più sul server");
+      if (!found) throw new ImapError("altro", "Il messaggio non è più sul server", ref(mailErrors, "imap.messageGone"));
       return found;
     };
 
@@ -452,7 +454,7 @@ export class FakeImapServer {
       downloadPart: (p, uid, partId) =>
         run(`downloadPart ${p}`, () => {
           const part = message(p, uid).parts.find((x) => x.partId === partId);
-          if (!part) throw new ImapError("altro", "Il messaggio non è più sul server");
+          if (!part) throw new ImapError("altro", "Il messaggio non è più sul server", ref(mailErrors, "imap.messageGone"));
           return {
             stream: Readable.from([part.content], { objectMode: false }),
             mime: part.mime,

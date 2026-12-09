@@ -23,32 +23,28 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { centsToInput, parseEuro } from "@/domain/money";
 import { quoteTotals } from "@/domain/quote-totals";
-import { isTerminal, STATUS_LABELS, type Status } from "@/domain/status";
+import { isTerminal, type Status } from "@/domain/status";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { daysSince, formatDate, formatDateTime, formatEuro, formatWhen } from "@/lib/format";
+import { daysSince } from "@/lib/format";
 import { HIT_44 } from "@/lib/utils";
 import type { JobQuote } from "@/server/job-page";
 import type { JobQuoteLink } from "@/server/quote-link";
+import { useFormat, useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import jobsQuote from "@/i18n/messages/jobs-quote";
+import jobsStatus from "@/i18n/messages/jobs-status";
+import labels from "@/i18n/messages/labels";
+import type { Translator } from "@/i18n/translate";
 import { StatusBadge } from "./status-badge";
 import { showStatusToast } from "./status-toast";
 
 type Decision = "approve" | "reject";
 type Channel = "telefono" | "email" | "di_persona";
+type QuoteT = Translator<typeof jobsQuote.it>;
 
 // client copies (the server module imports the DB); the server validates again
-const AMOUNT_INVALID = "Inserisci un importo valido, ad esempio 250,00";
 const DESCRIPTION_MAX = 2000;
-const CHANNELS: { key: Channel; label: string }[] = [
-  { key: "telefono", label: "Telefono" },
-  { key: "email", label: "Email" },
-  { key: "di_persona", label: "Di persona" },
-];
-const CHANNEL_TEXT: Record<NonNullable<JobQuote["response"]>["channel"], string> = {
-  link: "link",
-  telefono: "telefono",
-  email: "email",
-  di_persona: "di persona",
-};
+const CHANNELS: Channel[] = ["telefono", "email", "di_persona"];
 
 /** Gross cents for the live preview, or null without a valid positive amount or without VAT. */
 function vatVisible(net: number | null, vatRate: number): number | null {
@@ -128,6 +124,11 @@ function QuoteForm({
   onDone: () => void;
 }) {
   const router = useRouter();
+  const t = useT(jobsQuote);
+  const tl = useT(labels);
+  const tc = useT(common);
+  const tj = useT(jobsStatus);
+  const format = useFormat();
   const ids = { amount: useId(), description: useId(), error: useId(), how: useId() };
   const [how, setHow] = useState<"pdf" | "link">(attachPdfByDefault ? "pdf" : "link");
   const [amount, setAmount] = useState(current ? centsToInput(current.amountCents) : "");
@@ -141,9 +142,13 @@ function QuoteForm({
   const warning =
     revision && (pastQuote || answer)
       ? [
-          pastQuote && `Il progetto tornerà da «${STATUS_LABELS[status]}» a «Proposta inviata».`,
+          pastQuote && t("dialog.warnPastQuote", { from: tl(`status.${status}`) }),
           answer &&
-            `La risposta del cliente alla versione ${current!.version} (${answer.decision} il ${formatWhen(answer.at)}) verrà archiviata nella cronologia e il cliente dovrà rispondere di nuovo.`,
+            t("dialog.warnAnswer", {
+              version: current!.version,
+              decision: tl(`status.${answer.decision}`).toLowerCase(),
+              when: format.when(answer.at),
+            }),
         ]
           .filter(Boolean)
           .join(" ")
@@ -152,9 +157,9 @@ function QuoteForm({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     const cents = parseEuro(amount);
-    if (cents === null) return setError({ field: "amount", message: AMOUNT_INVALID });
-    if (cents <= 0) return setError({ field: "amount", message: "L'importo deve essere maggiore di zero" });
-    if (!description.trim()) return setError({ field: "description", message: "Scrivi la descrizione della proposta" });
+    if (cents === null) return setError({ field: "amount", message: t("error.amountInvalid") });
+    if (cents <= 0) return setError({ field: "amount", message: t("error.amountPositive") });
+    if (!description.trim()) return setError({ field: "description", message: t("error.descriptionRequired") });
     setError(null);
     start(async () => {
       const r = await sendQuoteAction(jobId, amount, description, status, current?.version ?? 0, how === "pdf");
@@ -164,7 +169,7 @@ function QuoteForm({
         return;
       }
       onDone();
-      showStatusToast(r, r.version > 1 ? `Proposta aggiornata (versione ${r.version})` : "Proposta inviata");
+      showStatusToast(tj, r, r.version > 1 ? tj("toast.quoteUpdated", { version: r.version }) : tj("toast.quoteSent"));
     });
   }
 
@@ -174,12 +179,10 @@ function QuoteForm({
   return (
     <form onSubmit={submit} className="grid gap-4" noValidate>
       <DialogHeader>
-        <DialogTitle>{revision ? "Aggiorna proposta" : "Invia proposta"}</DialogTitle>
+        <DialogTitle>{revision ? t("title.update") : t("title.send")}</DialogTitle>
         <DialogDescription>
-          {customerEmail
-            ? `Il cliente riceve un'email a ${customerEmail} con importo, descrizione e il link per approvare o rifiutare.`
-            : "Il cliente non ha un'email: dopo l'invio puoi mandargli il link su WhatsApp."}
-          {revision && ` La proposta attuale (versione ${current!.version}) non potrà più essere approvato.`}
+          {customerEmail ? t("dialog.descCustomer", { email: customerEmail }) : t("dialog.descNoEmail")}
+          {revision && t("dialog.descRevision", { version: current!.version })}
         </DialogDescription>
       </DialogHeader>
       {warning && (
@@ -192,7 +195,7 @@ function QuoteForm({
         </p>
       )}
       <div className="grid gap-2">
-        <Label htmlFor={ids.amount}>Importo (IVA esclusa)</Label>
+        <Label htmlFor={ids.amount}>{t("field.amount")}</Label>
         <InputGroup className="h-11 md:h-9">
           <InputGroupInput
             id={ids.amount}
@@ -210,17 +213,17 @@ function QuoteForm({
         </InputGroup>
         {grossPreview && (
           <p className="text-xs text-muted-foreground tabular-nums" data-testid="quote-gross-preview">
-            Totale IVA inclusa: {formatEuro(grossPreview)}
+            {t("field.grossPreview", { amount: format.euro(grossPreview) })}
           </p>
         )}
       </div>
       <div className="grid gap-2">
-        <Label htmlFor={ids.description}>Descrizione</Label>
+        <Label htmlFor={ids.description}>{t("field.description")}</Label>
         <Textarea
           id={ids.description}
           rows={5}
           maxLength={DESCRIPTION_MAX}
-          placeholder="Cosa comprende: intervento, ricambi, supporto di destinazione, tempi indicativi…"
+          placeholder={t("field.placeholder")}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           aria-invalid={invalid("description")}
@@ -228,11 +231,11 @@ function QuoteForm({
           className="min-h-28"
           disabled={pending}
         />
-        <p className="text-xs text-muted-foreground">Il cliente la legge così com&apos;è nell&apos;email e sulla pagina pubblica.</p>
+        <p className="text-xs text-muted-foreground">{t("field.readHint")}</p>
       </div>
       <div className="grid gap-2">
         <p id={ids.how} className="text-sm font-medium">
-          Come lo invii
+          {t("how.label")}
         </p>
         <ToggleGroup
           type="single"
@@ -244,13 +247,13 @@ function QuoteForm({
           disabled={pending}
         >
           <ToggleGroupItem value="pdf" className="h-11 md:h-9" data-testid="quote-how-pdf">
-            Link + PDF allegato
+            {t("how.pdf")}
           </ToggleGroupItem>
           <ToggleGroupItem value="link" className="h-11 md:h-9" data-testid="quote-how-link">
-            Solo link
+            {t("how.link")}
           </ToggleGroupItem>
         </ToggleGroup>
-        <p className="text-xs text-muted-foreground">L&apos;apertura del link viene registrata; quella del PDF allegato no.</p>
+        <p className="text-xs text-muted-foreground">{t("how.hint")}</p>
       </div>
       {error && (
         <p id={ids.error} role="alert" className="text-sm text-destructive">
@@ -260,12 +263,12 @@ function QuoteForm({
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className="h-11 md:h-9" disabled={pending}>
-            Annulla
+            {tc("cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className="h-11 md:h-9" disabled={pending}>
           {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
-          Invia proposta
+          {t("title.send")}
         </Button>
       </DialogFooter>
     </form>
@@ -324,16 +327,21 @@ function RecordForm({
   onDone: () => void;
 }) {
   const router = useRouter();
+  const t = useT(jobsQuote);
+  const tl = useT(labels);
+  const tc = useT(common);
+  const tj = useT(jobsStatus);
+  const format = useFormat();
   const ids = { decision: useId(), channel: useId(), email: useId() };
   const [decision, setDecision] = useState<Decision | "">(initialDecision ?? "");
   const [channel, setChannel] = useState<Channel | "">("");
   const target: Status = decision === "reject" ? "rifiutato" : "approvato";
   const emailReason = !customerEmail
-    ? "Il cliente non ha un'email"
+    ? t("record.noEmail")
     : !decision
-      ? "Scegli prima la risposta"
+      ? t("record.chooseFirst")
       : !emailEnabled[target]
-      ? "Email disattivata per questo stato nelle impostazioni"
+      ? tj("menu.emailOffForStatus")
       : null;
   const [sendEmail, setSendEmail] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -341,7 +349,7 @@ function RecordForm({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!decision || !channel) return setError("Scegli la risposta e il canale");
+    if (!decision || !channel) return setError(t("record.chooseBoth"));
     setError(null);
     start(async () => {
       const r = await recordQuoteResponseAction(jobId, decision, channel, quote.version, sendEmail && !emailReason);
@@ -351,22 +359,23 @@ function RecordForm({
         return;
       }
       onDone();
-      showStatusToast(r, `Risposta registrata · ${r.label}`);
+      showStatusToast(tj, r, tj("toast.answerRecorded", { label: r.label }));
     });
   }
 
   return (
     <form onSubmit={submit} className="grid gap-4" noValidate>
       <DialogHeader>
-        <DialogTitle>Registra risposta</DialogTitle>
+        <DialogTitle>{t("record.title")}</DialogTitle>
         <DialogDescription>
-          Proposta{quote.version > 1 ? ` versione ${quote.version}` : ""} di {formatEuro(quote.amountCents)}: usa questa
-          funzione quando il cliente risponde per telefono, email o di persona.
+          {quote.version > 1
+            ? t("record.proposalVersionOf", { version: quote.version, amount: format.euro(quote.amountCents) })
+            : t("record.proposalOf", { amount: format.euro(quote.amountCents) })}
         </DialogDescription>
       </DialogHeader>
       <div className="grid gap-2">
         <p id={ids.decision} className="text-sm font-medium">
-          Risposta del cliente
+          {t("record.answer")}
         </p>
         <ToggleGroup
           type="single"
@@ -378,16 +387,16 @@ function RecordForm({
           disabled={pending}
         >
           <ToggleGroupItem value="approve" className="h-11 md:h-9 data-[state=on]:border-emerald-600/40 data-[state=on]:bg-emerald-500/10">
-            Approvato
+            {tl("status.approvato")}
           </ToggleGroupItem>
           <ToggleGroupItem value="reject" className="h-11 md:h-9 data-[state=on]:border-rose-600/40 data-[state=on]:bg-rose-500/10">
-            Rifiutato
+            {tl("status.rifiutato")}
           </ToggleGroupItem>
         </ToggleGroup>
       </div>
       <div className="grid gap-2">
         <p id={ids.channel} className="text-sm font-medium">
-          Canale
+          {t("record.channel")}
         </p>
         <ToggleGroup
           type="single"
@@ -399,15 +408,15 @@ function RecordForm({
           disabled={pending}
         >
           {CHANNELS.map((c) => (
-            <ToggleGroupItem key={c.key} value={c.key} className="h-11 md:h-9">
-              {c.label}
+            <ToggleGroupItem key={c} value={c} className="h-11 md:h-9">
+              {t(`record.channels.${c}`)}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
       </div>
       <div className="flex items-start justify-between gap-4 rounded-lg border p-3">
         <div className="min-w-0 space-y-0.5">
-          <Label htmlFor={ids.email}>Invia email al cliente</Label>
+          <Label htmlFor={ids.email}>{tj("dialog.sendEmail")}</Label>
           <p className="truncate text-xs text-muted-foreground">{emailReason ?? customerEmail}</p>
         </div>
         <Switch
@@ -426,12 +435,12 @@ function RecordForm({
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className="h-11 md:h-9" disabled={pending}>
-            Annulla
+            {tc("cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className="h-11 md:h-9" disabled={pending}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          Registra
+          {t("record.submit")}
         </Button>
       </DialogFooter>
     </form>
@@ -457,6 +466,9 @@ export function QuoteCard({
   vatRate: number;
 }) {
   const hydrated = useHydrated();
+  const t = useT(jobsQuote);
+  const tl = useT(labels);
+  const format = useFormat();
   const titleId = useId();
   const [sendOpen, setSendOpen] = useState(false);
   const [recordOpen, setRecordOpen] = useState(false);
@@ -468,10 +480,10 @@ export function QuoteCard({
     <Card role="region" aria-labelledby={titleId} data-hydrated={hydrated}>
       <CardHeader className="flex flex-row items-center justify-between gap-2">
         <CardTitle className="flex items-center gap-2 font-semibold">
-          <h2 id={titleId}>Proposta</h2>
+          <h2 id={titleId}>{t("card.title")}</h2>
           {quote && quote.version > 1 && (
             <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-              versione {quote.version}
+              {t("card.version", { version: quote.version })}
             </span>
           )}
         </CardTitle>
@@ -485,7 +497,7 @@ export function QuoteCard({
             onClick={() => setSendOpen(true)}
           >
             {quote ? <Pencil aria-hidden /> : <Send aria-hidden />}
-            {quote ? "Aggiorna proposta" : "Invia proposta"}
+            {quote ? t("title.update") : t("title.send")}
           </Button>
         )}
       </CardHeader>
@@ -493,28 +505,26 @@ export function QuoteCard({
         {!quote ? (
           <p className="flex gap-2 text-muted-foreground">
             <ReceiptText className="mt-0.5 size-4 shrink-0" aria-hidden />
-            {closed
-              ? "Nessuna proposta inviata."
-              : "Nessuna proposta inviata. Indica importo e descrizione: il cliente li riceve con il link per approvare o rifiutare."}
+            {closed ? t("card.noneClosed") : t("card.noneOpen")}
           </p>
         ) : (
           <>
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <div>
-                <p className="text-2xl font-semibold tracking-tight tabular-nums">{formatEuro(quote.amountCents)}</p>
+                <p className="text-2xl font-semibold tracking-tight tabular-nums">{format.euro(quote.amountCents)}</p>
                 {vatRate > 0 && (
                   <p className="text-xs text-muted-foreground tabular-nums">
-                    + IVA ({formatEuro(quoteTotals(quote.amountCents, vatRate).gross)} IVA inclusa)
+                    {t("card.vat", { amount: format.euro(quoteTotals(quote.amountCents, vatRate).gross) })}
                   </p>
                 )}
               </div>
-              {quote.sentAt && <p className="text-xs text-muted-foreground">Inviato il {formatDateTime(quote.sentAt)}</p>}
+              {quote.sentAt && <p className="text-xs text-muted-foreground">{t("card.sent", { when: format.dateTime(quote.sentAt) })}</p>}
             </div>
             <p className="break-words whitespace-pre-wrap">{quote.description}</p>
             {quote.pending && quote.validUntil && now > quote.validUntil.getTime() && (
               <p className="flex items-center gap-2 text-xs font-medium text-amber-800 dark:text-amber-300" data-testid="quote-expired-badge">
                 <Clock className="size-3.5 shrink-0" aria-hidden />
-                Scaduto il {formatDate(quote.validUntil)}
+                {t("card.expired", { date: format.date(quote.validUntil) })}
               </p>
             )}
             {quote.response?.afterExpiry && quote.validUntil && (
@@ -524,30 +534,30 @@ export function QuoteCard({
                 className="flex gap-2 rounded-lg border border-amber-600/30 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200"
               >
                 <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-                Approvato dopo la scadenza del {formatDate(quote.validUntil)}: verifica prezzi e tempi prima di partire
+                {t("card.afterExpiry", { date: format.date(quote.validUntil) })}
               </p>
             )}
             {quote.link && <QuoteTracking jobId={jobId} quote={quote} link={quote.link} hydrated={hydrated} />}
             <div className="flex flex-col gap-3 rounded-lg border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
               {r ? (
                 <div className="min-w-0 space-y-1">
-                  <StatusBadge status={r.decision} />
+                  <StatusBadge status={r.decision} labelText={tl(`status.${r.decision}`)} />
                   <p className="text-xs text-muted-foreground">
                     {r.channel === "link" ? (
                       <>
-                        <span className="font-medium text-foreground">{r.name}</span> · via link · {formatDateTime(r.at)}
-                        {r.ip && <> · IP {r.ip}</>}
+                        <span className="font-medium text-foreground">{r.name}</span> · {t("card.viaLink")} · {format.dateTime(r.at)}
+                        {r.ip && <> · {t("card.ip", { ip: r.ip })}</>}
                       </>
                     ) : (
                       <>
-                        Via {CHANNEL_TEXT[r.channel]}
+                        {t(`card.via.${r.channel}`)}
                         {r.recordedBy && (
                           <>
                             {" "}
-                            · registrata da <span className="font-medium text-foreground">{r.recordedBy}</span>
+                            · {t("card.recordedBy")} <span className="font-medium text-foreground">{r.recordedBy}</span>
                           </>
                         )}{" "}
-                        · {formatDateTime(r.at)}
+                        · {format.dateTime(r.at)}
                       </>
                     )}
                   </p>
@@ -555,10 +565,10 @@ export function QuoteCard({
               ) : quote.pending ? (
                 <p className="flex items-center gap-2 font-medium text-amber-800 dark:text-amber-300">
                   <Clock className="size-4 shrink-0" aria-hidden />
-                  In attesa di risposta del cliente
+                  {t("card.waiting")}
                 </p>
               ) : (
-                <p className="text-muted-foreground">Nessuna risposta registrata per questa proposta.</p>
+                <p className="text-muted-foreground">{t("card.noAnswer")}</p>
               )}
               {quote.pending && (
                 <Button
@@ -569,7 +579,7 @@ export function QuoteCard({
                   disabled={!hydrated}
                   onClick={() => setRecordOpen(true)}
                 >
-                  Registra risposta
+                  {t("card.recordButton")}
                 </Button>
               )}
             </div>
@@ -601,17 +611,24 @@ export function QuoteCard({
   );
 }
 
-const KIND_LABEL = { fetch: "Visita automatica", open: "Pagina preventivo", pdf: "PDF scaricato" } as const;
-
-/** "Aperto 3 volte, l'ultima il …" style summary of one link (also used compactly for older versions). */
-function openSummary(l: JobQuoteLink): string {
-  const parts = [l.openCount === 1 ? "Aperto 1 volta" : `Aperto ${l.openCount} volte`];
-  if (l.pdfDownloadCount > 0) parts.push(l.pdfDownloadCount === 1 ? "PDF scaricato 1 volta" : `PDF scaricato ${l.pdfDownloadCount} volte`);
+/** "Aperto 3 volte · PDF scaricato 1 volta" style summary of one link (also used compactly for older versions). */
+function openSummary(l: JobQuoteLink, t: QuoteT): string {
+  const parts = [t.plural("tracking.summaryOpen", l.openCount)];
+  if (l.pdfDownloadCount > 0) parts.push(t.plural("tracking.summaryPdf", l.pdfDownloadCount));
   return parts.join(" · ");
+}
+
+/** "Inviato oggi / ieri / N giorni fa", with or without the PDF attached. */
+function sentText(days: number, withPdf: boolean, t: QuoteT): string {
+  if (days === 0) return withPdf ? t("tracking.sentTodayPdf") : t("tracking.sentTodayLink");
+  if (days === 1) return withPdf ? t("tracking.sentYesterdayPdf") : t("tracking.sentYesterdayLink");
+  return withPdf ? t("tracking.sentDaysPdf", { days }) : t("tracking.sentDaysLink", { days });
 }
 
 /** Whether and when the customer opened the quote link, copy/PDF tools and the visit list. */
 function QuoteTracking({ jobId, quote, link, hydrated }: { jobId: string; quote: JobQuote; link: JobQuoteLink; hydrated: boolean }) {
+  const t = useT(jobsQuote);
+  const format = useFormat();
   const [details, setDetails] = useState(false);
   const [auto, setAuto] = useState(false);
   const autoId = useId();
@@ -622,9 +639,9 @@ function QuoteTracking({ jobId, quote, link, hydrated }: { jobId: string; quote:
   async function copy() {
     try {
       await navigator.clipboard.writeText(link.url);
-      toast.success("Link copiato");
+      toast.success(t("tracking.copied"));
     } catch {
-      toast.error("Copia non riuscita: copia il link a mano", { description: link.url });
+      toast.error(t("tracking.copyFailed"), { description: link.url });
     }
   }
 
@@ -634,31 +651,35 @@ function QuoteTracking({ jobId, quote, link, hydrated }: { jobId: string; quote:
         <div className="min-w-0 space-y-0.5">
           <p className="flex items-center gap-2 font-medium" data-testid="quote-open-state">
             <span className={opened ? "size-2 rounded-full bg-emerald-500" : "size-2 rounded-full bg-muted-foreground/60"} aria-hidden />
-            {opened ? <>Aperto il {formatDateTime(link.firstOpenedAt!)}{link.firstDevice ? ` · ${link.firstDevice}` : ""}</> : "Non ancora aperto"}
+            {opened
+              ? link.firstDevice
+                ? t("tracking.openedAtDevice", { when: format.dateTime(link.firstOpenedAt!), device: link.firstDevice })
+                : t("tracking.openedAt", { when: format.dateTime(link.firstOpenedAt!) })
+              : t("tracking.notOpened")}
           </p>
           <p className="text-xs text-muted-foreground">
             {opened
               ? total > 1
-                ? `${openSummary(link)}, l'ultima il ${formatDateTime(link.lastOpenedAt!)}`
+                ? t("tracking.summaryLast", { summary: openSummary(link, t), when: format.dateTime(link.lastOpenedAt!) })
                 : link.pdfDownloadCount > 0 && link.openCount === 0
-                  ? "Ha scaricato il PDF"
+                  ? t("tracking.pdfOnly")
                   : null
               : link.sentAt
-                ? `Inviato ${daysSince(link.sentAt) === 0 ? "oggi" : daysSince(link.sentAt) === 1 ? "ieri" : `${daysSince(link.sentAt)} giorni fa`}${link.pdfAttached ? " con il PDF allegato" : " solo come link"}`
+                ? sentText(daysSince(link.sentAt), link.pdfAttached, t)
                 : null}
           </p>
         </div>
         <div className="flex flex-wrap gap-1">
           <Button type="button" variant="ghost" size="sm" className="h-11 md:h-8" disabled={!hydrated} onClick={copy}>
-            <Copy aria-hidden /> Copia link
+            <Copy aria-hidden /> {t("tracking.copy")}
           </Button>
           <Button asChild variant="ghost" size="sm" className="h-11 md:h-8">
             <a href={`/api/jobs/${jobId}/quote/pdf?version=${link.version}`} target="_blank" rel="noreferrer">
-              <Download aria-hidden /> Scarica PDF
+              <Download aria-hidden /> {t("tracking.pdf")}
             </a>
           </Button>
           <Button type="button" variant="ghost" size="sm" className="h-11 md:h-8" disabled={!hydrated} aria-expanded={details} onClick={() => setDetails((d) => !d)}>
-            {opened ? <Eye aria-hidden /> : <EyeOff aria-hidden />} Dettagli
+            {opened ? <Eye aria-hidden /> : <EyeOff aria-hidden />} {t("tracking.details")}
           </Button>
         </div>
       </div>
@@ -667,37 +688,37 @@ function QuoteTracking({ jobId, quote, link, hydrated }: { jobId: string; quote:
           <div className="flex items-center gap-2">
             <Switch id={autoId} checked={auto} onCheckedChange={setAuto} className={HIT_44} />
             <Label htmlFor={autoId} className="text-xs font-normal">
-              Mostra anche anteprime automatiche
+              {t("tracking.autoToggle")}
             </Label>
           </div>
           {auto && (
             <p className="text-xs text-muted-foreground">
-              Scanner antispam e anteprime di WhatsApp/Telegram: non sono il cliente.
+              {t("tracking.autoHint")}
             </p>
           )}
           {views.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Nessuna visita registrata.</p>
+            <p className="text-xs text-muted-foreground">{t("tracking.noVisits")}</p>
           ) : (
             <ul className="space-y-1 text-xs">
               {views.map((v, i) => (
                 <li key={i} className="flex flex-wrap justify-between gap-x-3 text-muted-foreground">
                   <span>
-                    {v.kind === "open" && v.source === "progetto" ? "Pagina progetto" : KIND_LABEL[v.kind]}
-                    {v.bot ? " (bot)" : ""} · {v.device}
+                    {v.kind === "open" && v.source === "progetto" ? t("tracking.kind.projectPage") : t(`tracking.kind.${v.kind}`)}
+                    {v.bot ? t("tracking.bot") : ""} · {v.device}
                   </span>
-                  <time>{formatDateTime(v.at)}</time>
+                  <time>{format.dateTime(v.at)}</time>
                 </li>
               ))}
             </ul>
           )}
         </div>
       )}
-      <p className="text-xs text-muted-foreground">Anteprima: le tue visite non vengono contate. L&apos;apertura del PDF allegato non è tracciabile.</p>
+      <p className="text-xs text-muted-foreground">{t("tracking.note")}</p>
       {quote.olderLinks.length > 0 && (
         <ul className="border-t pt-2 text-xs text-muted-foreground">
           {quote.olderLinks.map((o) => (
             <li key={o.version}>
-              v{o.version}: {o.firstOpenedAt ? openSummary(o).toLowerCase() : "mai aperto"}
+              {t("tracking.older", { version: o.version, state: o.firstOpenedAt ? openSummary(o, t).toLowerCase() : t("tracking.neverOpened") })}
             </li>
           ))}
         </ul>

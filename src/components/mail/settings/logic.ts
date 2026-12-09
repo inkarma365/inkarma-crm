@@ -2,6 +2,10 @@
  * Pure helpers of the mail settings screens (client- and server-safe): presets of the new mailbox
  * wizard, texts of the sync state, costs and sizes, and the rows of the access lists.
  */
+import accounts from "@/i18n/messages/mailset-accounts";
+import rules from "@/i18n/messages/mailset-rules-logic";
+import { tFor } from "@/i18n/translate";
+import { INTL_TAG, type Locale } from "@/i18n/locales";
 import type { MailSecurity, SyncState } from "@/domain/mail/types";
 import { romeDateKey } from "@/domain/rome-time";
 import { formatTime, formatWhen } from "@/lib/format";
@@ -54,46 +58,59 @@ export function portFor(protocol: "imap" | "smtp", security: MailSecurity, curre
 export type SyncSummary = { tone: "ok" | "errore" | "attesa" | "spenta"; label: string };
 
 /** One sentence for the list of mailboxes. `error` is already an Italian sentence without secrets. */
-export function syncSummary(state: SyncState, enabled: boolean, now: Date): SyncSummary {
-  if (!enabled) return { tone: "spenta", label: "Disattivata" };
-  const when = (ms: number) => {
-    const d = new Date(ms);
-    return romeDateKey(d) === romeDateKey(now) ? `alle ${formatTime(d)}` : `il ${formatWhen(d)}`;
-  };
+export function syncSummary(state: SyncState, enabled: boolean, now: Date, locale: Locale = "it"): SyncSummary {
+  const t = tFor(accounts, locale);
+  if (!enabled) return { tone: "spenta", label: t("sync.disabled") };
+  const today = (ms: number) => romeDateKey(new Date(ms)) === romeDateKey(now);
   if (state.status === "errore") {
-    return { tone: "errore", label: `${state.error ?? "Sincronizzazione non riuscita"}${state.errorAt ? ` (${when(state.errorAt)})` : ""}` };
+    const error = state.error ?? t("sync.failed");
+    if (!state.errorAt) return { tone: "errore", label: error };
+    const date = new Date(state.errorAt);
+    return { tone: "errore", label: today(state.errorAt)
+      ? t("sync.failedToday", { error, time: formatTime(date, locale) })
+      : t("sync.failedDay", { error, date: formatWhen(date, locale) }) };
   }
-  if (state.status === "in_corso") return { tone: "attesa", label: "Sincronizzazione in corso" };
-  if (state.status === "mai" || !state.lastSyncAt) return { tone: "attesa", label: "In attesa di sincronizzazione" };
-  return { tone: "ok", label: `Sincronizzata ${when(state.lastSyncAt)}` };
+  if (state.status === "in_corso") return { tone: "attesa", label: t("sync.running") };
+  if (state.status === "mai" || !state.lastSyncAt) return { tone: "attesa", label: t("sync.waiting") };
+  const date = new Date(state.lastSyncAt);
+  return { tone: "ok", label: today(state.lastSyncAt)
+    ? t("sync.syncedToday", { time: formatTime(date, locale) })
+    : t("sync.syncedDay", { date: formatWhen(date, locale) }) };
 }
 
 // ── Numbers ──────────────────────────────────────────────────────────────────────────────────
 
-const it = (v: number, max = 2, min = 0) =>
-  new Intl.NumberFormat("it-IT", { maximumFractionDigits: max, minimumFractionDigits: min, useGrouping: "always" }).format(v);
+const decimal = (locale: Locale, v: number, max = 2, min = 0) =>
+  new Intl.NumberFormat(INTL_TAG[locale], { maximumFractionDigits: max, minimumFractionDigits: min, useGrouping: "always" }).format(v);
 
-export const formatInt = (v: number) => it(Math.round(v), 0);
+export const formatInt = (v: number, locale: Locale = "it") => decimal(locale, Math.round(v), 0);
+
+/** A `t.plural` sentence whose count groups the thousands like every other number here. */
+export function groupedCount(text: string, count: number, locale: Locale): string {
+  return text.replace(new Intl.NumberFormat(INTL_TAG[locale]).format(count), formatInt(count, locale));
+}
 
 /** OpenRouter bills in dollars: «0,4 cent» for the tiny ones, «1,25 $» otherwise. */
-export function formatUsd(usd: number): string {
+export function formatUsd(usd: number, locale: Locale = "it"): string {
   if (!usd) return "0 $";
-  if (usd < 0.01) return `${it(usd * 100, usd < 0.001 ? 3 : 1)} cent`;
-  return `${it(usd, 2, 2)} $`;
+  if (usd < 0.01) return tFor(rules, locale)("number.cents", { value: decimal(locale, usd * 100, usd < 0.001 ? 3 : 1) });
+  return `${decimal(locale, usd, 2, 2)} $`;
 }
 
 /** Characters / 4, the same estimate the assistant's side uses. */
 export const estimateTokens = (chars: number) => Math.ceil(chars / 4);
 
-export function formatContext(tokens: number): string {
-  if (!tokens) return "contesto non indicato";
-  if (tokens >= 1_000_000) return `${it(tokens / 1_000_000, 1)} M token`;
-  return `${it(tokens / 1000, 0)} mila token`;
+export function formatContext(tokens: number, locale: Locale = "it"): string {
+  const t = tFor(rules, locale);
+  if (!tokens) return t("number.contextUnknown");
+  if (tokens >= 1_000_000) return t("number.contextMillions", { value: decimal(locale, tokens / 1_000_000, 1) });
+  return t("number.contextThousands", { value: decimal(locale, tokens / 1000, 0) });
 }
 
-export function formatModelPrice(promptUsdPerM: number, completionUsdPerM: number): string {
-  if (!promptUsdPerM && !completionUsdPerM) return "prezzo non indicato";
-  return `${it(promptUsdPerM, 3)} $ in · ${it(completionUsdPerM, 3)} $ out, per milione di token`;
+export function formatModelPrice(promptUsdPerM: number, completionUsdPerM: number, locale: Locale = "it"): string {
+  const t = tFor(rules, locale);
+  if (!promptUsdPerM && !completionUsdPerM) return t("number.priceUnknown");
+  return t("number.price", { input: decimal(locale, promptUsdPerM, 3), output: decimal(locale, completionUsdPerM, 3) });
 }
 
 /** Share of the monthly budget, 0–100 (a budget of 0 is spent at once). */

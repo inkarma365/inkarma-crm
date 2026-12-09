@@ -1,4 +1,9 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
+import { LocaleProvider } from "@/i18n/client";
+import { getUiLocale } from "@/i18n/server";
+import { isCustomerPath } from "@/i18n/locales";
+import { NEXT_PATH_HEADER } from "@/lib/safe-next";
 import { PwaProvider } from "@/components/pwa/pwa-provider";
 import { ThemeProvider } from "@/components/shell/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
@@ -35,19 +40,25 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const locale = await getUiLocale();
+  const path = (await headers()).get(NEXT_PATH_HEADER);
+  // customer pages are Italian whatever the device says: they must not write the language cookie
+  const customer = path !== null && isCustomerPath(path);
   return (
     <html
-      lang="it"
+      lang={locale}
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          <PwaProvider>
-            {children}
-            <Toaster position="top-center" />
-          </PwaProvider>
+          <LocaleProvider locale={locale} persist={!customer}>
+            <PwaProvider>
+              {children}
+              <Toaster position="top-center" />
+            </PwaProvider>
+          </LocaleProvider>
         </ThemeProvider>
       </body>
     </html>

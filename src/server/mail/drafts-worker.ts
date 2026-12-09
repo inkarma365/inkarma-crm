@@ -9,7 +9,8 @@ import type { Readable } from "node:stream";
 import { and, asc, eq, inArray, isNotNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { mailAccount, mailDraft, mailFolder, mailMessage, setting, user as userTable } from "@/db/schema";
-import { UserError } from "@/server/errors";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { UserError, userError } from "@/server/errors";
 import { canAccessAccount } from "./access";
 import { getAccountCredentials, type AccountCredentials } from "./accounts";
 import { attachmentsLimitBytes, draftMetaKey, draftSourceAccountIds, type DraftRow } from "./drafts";
@@ -25,9 +26,13 @@ const STALE_SENDING_MS = 10 * 60_000;
 const KEEP_FINISHED_MS = 7 * 86_400_000;
 const BATCH = 10;
 
+// i18n: data (stored in `mail_draft.error`, PIANO §7.3)
 export const INTERRUPTED = "Invio interrotto: controlla in Inviata prima di riprovare";
+// i18n: data (stored in `mail_draft.error`, PIANO §7.3)
 export const NO_SENT_FOLDER = "Inviata, ma non salvata nella posta inviata: la casella non ha una cartella Inviata";
+// i18n: data (stored in `mail_draft.error`, PIANO §7.3)
 export const APPEND_FAILED = "Inviata, ma non è stato possibile salvarla nella cartella Inviata";
+// i18n: data (stored in `mail_draft.error`, PIANO §7.3)
 const REVOKED = "Chi aveva approvato non ha più accesso alla casella: rileggi e approva di nuovo";
 
 export type SendDeps = {
@@ -147,6 +152,7 @@ type ImapRunner = ReturnType<typeof imapRunner>;
 
 async function loadAttachments(db: Db, row: DraftRow, imap: ImapRunner): Promise<ComposeAttachment[]> {
   const limit = attachmentsLimitBytes(db);
+  // i18n: data (stored in `mail_draft.error`, PIANO §7.3)
   const tooBig = "Gli allegati superano il limite consentito: toglierne qualcuno";
   const out: ComposeAttachment[] = [];
   let total = 0;
@@ -158,6 +164,7 @@ async function loadAttachments(db: Db, row: DraftRow, imap: ImapRunner): Promise
       try {
         size = (await stat(/*turbopackIgnore: true*/ file)).size;
       } catch {
+        // i18n: data (stored in `mail_draft.error`, PIANO §7.3)
         throw new UserError(`L'allegato «${a.filename}» non c'è più: caricalo di nuovo`);
       }
       if (total + size > limit) throw new UserError(tooBig);
@@ -165,6 +172,7 @@ async function loadAttachments(db: Db, row: DraftRow, imap: ImapRunner): Promise
     } else {
       const message = a.messageId ? db.select().from(mailMessage).where(eq(mailMessage.id, a.messageId)).get() : undefined;
       const at = message && locate(db, message);
+      // i18n: data (stored in `mail_draft.error`, PIANO §7.3)
       const gone = `L'allegato «${a.filename}» dell'email originale non è più disponibile: toglilo`;
       if (!message || !at || !a.partId) throw new UserError(gone);
       const partId = a.partId;
@@ -176,6 +184,7 @@ async function loadAttachments(db: Db, row: DraftRow, imap: ImapRunner): Promise
       } catch (e) {
         if (e instanceof UserError) throw e;
         console.error(`[mail:send] draft ${row.id}: attachment download failed (${describe(e)})`);
+        // i18n: data (stored in `mail_draft.error`, PIANO §7.3)
         throw new UserError(`Non riesco a scaricare l'allegato «${a.filename}» dal server di posta: riprova`);
       }
     }
@@ -230,6 +239,7 @@ async function sendClaimed(db: Db, row: DraftRow, deps: SendDeps): Promise<void>
   let rejected: string[];
   try {
     const account = db.select().from(mailAccount).where(eq(mailAccount.id, row.accountId)).get()!;
+    // i18n: data (stored in `mail_draft.error`, PIANO §7.3)
     if (!account.enabled) throw new UserError("La casella è disattivata: riattivala e riprova");
     const approver = db
       .select({ id: userTable.id, role: userTable.role, banned: userTable.banned })
@@ -248,7 +258,7 @@ async function sendClaimed(db: Db, row: DraftRow, deps: SendDeps): Promise<void>
     original = originalOf(db, row);
     // a forward without the forwarded email would send only the note: the person approved both
     if (row.kind === "inoltro" && !original) {
-      throw new UserError("L'email da inoltrare non è più nella casella: riaprila e inoltrala di nuovo");
+      throw userError(mailErrors, "drafts.forwardGone");
     }
     mail = await composeDraft({
       account: { email: account.email, displayName: account.displayName, signature: account.signature },
@@ -262,6 +272,7 @@ async function sendClaimed(db: Db, row: DraftRow, deps: SendDeps): Promise<void>
     rejected = result.rejected;
   } catch (e) {
     if (!(e instanceof UserError)) console.error(`[mail:send] draft ${row.id}: ${describe(e)}`);
+    // i18n: data (stored in `mail_draft.error`, PIANO §7.3)
     fail(db, row, e instanceof UserError ? e.message : "Invio non riuscito. Riprova tra poco.", now());
     return;
   }

@@ -7,30 +7,38 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { formatDateTime } from "@/lib/format";
 import { photoThumbnail, resizePhoto } from "@/lib/image-resize";
 import { uploadPhotoAction } from "@/app/(app)/progetti/[id]/actions";
+import { useFormat, useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import jobsDetail from "@/i18n/messages/jobs-detail";
+import type { Translator } from "@/i18n/translate";
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const DIRECT_MIMES = ["image/webp", "image/jpeg", "image/png"];
 
 type Photo = { id: string; createdAt: Date | string };
 
-/** Turns a picked file into an uploadable blob, or an Italian error message. */
-async function prepare(file: File): Promise<Blob | string> {
-  if (!file.type.startsWith("image/") && file.type !== "") return `«${file.name}»: formato non supportato (serve un'immagine)`;
+type PhotoT = Translator<typeof jobsDetail.it>;
+
+/** Turns a picked file into an uploadable blob, or an error message for the operator. */
+async function prepare(file: File, t: PhotoT): Promise<Blob | string> {
+  if (!file.type.startsWith("image/") && file.type !== "") return t("photos.notImage", { name: file.name });
   try {
     const out = await resizePhoto(file);
-    return out.size > MAX_BYTES ? `«${file.name}»: file troppo grande (massimo 8 MB)` : out;
+    return out.size > MAX_BYTES ? t("photos.tooLarge", { name: file.name }) : out;
   } catch {
     // not decodable here (e.g. HEIC on desktop Chrome): send it as-is only if the server accepts it
-    if (!DIRECT_MIMES.includes(file.type)) return `«${file.name}»: formato non supportato, usa JPG, PNG o WebP`;
-    return file.size > MAX_BYTES ? `«${file.name}»: file troppo grande (massimo 8 MB)` : file;
+    if (!DIRECT_MIMES.includes(file.type)) return t("photos.badFormat", { name: file.name });
+    return file.size > MAX_BYTES ? t("photos.tooLarge", { name: file.name }) : file;
   }
 }
 
 export function PhotosCard({ jobId, code, photos }: { jobId: string; code: string; photos: Photo[] }) {
   const hydrated = useHydrated();
+  const t = useT(jobsDetail);
+  const tc = useT(common);
+  const format = useFormat();
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(0);
@@ -42,7 +50,7 @@ export function PhotosCard({ jobId, code, photos }: { jobId: string; code: strin
     if (!files.length) return;
     setPending(files.length);
     for (const f of files) {
-      const blob = await prepare(f);
+      const blob = await prepare(f, t);
       if (typeof blob === "string") {
         toast.error(blob);
       } else {
@@ -53,9 +61,9 @@ export function PhotosCard({ jobId, code, photos }: { jobId: string; code: strin
         if (thumb && thumb.type === blob.type) fd.append("thumb", thumb, `thumb-${f.name}`);
         try {
           const r = await uploadPhotoAction(jobId, fd);
-          if (!r.ok) toast.error(`«${f.name}»: ${r.error}`);
+          if (!r.ok) toast.error(t("photos.failed", { name: f.name, error: r.error }));
         } catch {
-          toast.error(`«${f.name}»: caricamento non riuscito`);
+          toast.error(t("photos.uploadFailed", { name: f.name }));
         }
       }
       setPending((n) => n - 1);
@@ -71,9 +79,9 @@ export function PhotosCard({ jobId, code, photos }: { jobId: string; code: strin
   };
 
   return (
-    <section aria-label="Allegati" className="space-y-3" data-hydrated={hydrated}>
+    <section aria-label={t("photos.aria")} className="space-y-3" data-hydrated={hydrated}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-semibold">Allegati</h2>
+        <h2 className="font-semibold">{t("photos.title")}</h2>
         <div className="flex gap-2">
           <Button
             type="button"
@@ -83,7 +91,7 @@ export function PhotosCard({ jobId, code, photos }: { jobId: string; code: strin
             onClick={() => galleryRef.current?.click()}
           >
             <ImagePlus aria-hidden />
-            Galleria
+            {t("photos.gallery")}
           </Button>
           <Button
             type="button"
@@ -93,7 +101,7 @@ export function PhotosCard({ jobId, code, photos }: { jobId: string; code: strin
             onClick={() => cameraRef.current?.click()}
           >
             {pending > 0 ? <Loader2 className="animate-spin" aria-hidden /> : <Camera aria-hidden />}
-            {pending > 0 ? "Caricamento…" : "Aggiungi immagine"}
+            {pending > 0 ? tc("loading") : t("photos.add")}
           </Button>
         </div>
         <input
@@ -119,7 +127,7 @@ export function PhotosCard({ jobId, code, photos }: { jobId: string; code: strin
         />
       </div>
       {photos.length === 0 && pending === 0 ? (
-        <p className="text-sm text-muted-foreground">Nessun allegato. Aggiungi screenshot, bozze o immagini di riferimento.</p>
+        <p className="text-sm text-muted-foreground">{t("photos.empty")}</p>
       ) : (
         <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-5">
           {photos.map((p, i) => (
@@ -128,12 +136,12 @@ export function PhotosCard({ jobId, code, photos }: { jobId: string; code: strin
                 type="button"
                 className="block aspect-square w-full overflow-hidden rounded-md border bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                 onClick={() => setOpen(i)}
-                aria-label={`Apri allegato ${i + 1}`}
+                aria-label={t("photos.open", { n: i + 1 })}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element -- authenticated stream, no optimizer */}
                 <img
                   src={`/api/files/${p.id}?v=thumb`}
-                  alt={`Allegato ${i + 1} del ${formatDateTime(p.createdAt)}`}
+                  alt={t("photos.alt", { n: i + 1, when: format.dateTime(p.createdAt) })}
                   width={360}
                   height={360}
                   loading="lazy"
@@ -153,13 +161,13 @@ export function PhotosCard({ jobId, code, photos }: { jobId: string; code: strin
       <Dialog open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
         {/* pt-12: room for the 44 px close button on phones */}
         <DialogContent className="max-w-[calc(100vw-1rem)] p-2 pt-12 sm:max-w-3xl md:pt-2">
-          <DialogTitle className="sr-only">{open === null ? "Allegato" : `Allegato ${open + 1} del progetto ${code}`}</DialogTitle>
-          <DialogDescription className="sr-only">{current ? formatDateTime(current.createdAt) : ""}</DialogDescription>
+          <DialogTitle className="sr-only">{open === null ? t("photos.dialogTitle") : t("photos.dialogTitleOf", { n: open + 1, code })}</DialogTitle>
+          <DialogDescription className="sr-only">{current ? format.dateTime(current.createdAt) : ""}</DialogDescription>
           {current && open !== null && (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={`/api/files/${current.id}`}
-              alt={`Allegato ${open + 1} del progetto ${code}`}
+              alt={t("photos.dialogTitleOf", { n: open + 1, code })}
               className="max-h-[80dvh] w-full rounded-md object-contain"
             />
           )}

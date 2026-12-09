@@ -7,6 +7,8 @@ import { alwaysShowImagesAction } from "@/app/(app)/posta/actions";
 import { MailTime, Stamp } from "@/components/mail/primitives";
 import { Button } from "@/components/ui/button";
 import type { Address } from "@/domain/mail/types";
+import { useLocale, useT } from "@/i18n/client";
+import mailClient from "@/i18n/messages/mail-client";
 import { cn } from "@/lib/utils";
 import type { MailThread, ThreadMessage } from "@/server/mail/queries";
 import { Attachments } from "./attachments";
@@ -39,10 +41,12 @@ export function MessageView({
   onNotSpam: () => void;
   onImagesAllowed: () => void;
 }) {
+  const t = useT(mailClient);
+  const locale = useLocale();
   const [details, setDetails] = useState(false);
   const [blocked, setBlocked] = useState(0);
   const [showImages, setShowImages] = useState(false);
-  const name = personName(message.from);
+  const name = personName(message.from, locale);
   const date = message.receivedAt || message.date;
 
   if (!expanded) {
@@ -56,7 +60,7 @@ export function MessageView({
         {!message.seen && (
           <>
             <span aria-hidden className="size-2 shrink-0 rounded-full bg-mail-unread" />
-            <span className="sr-only">Non letta.</span>
+            <span className="sr-only">{t("row.unread")}</span>
           </>
         )}
         <span className={cn("max-w-[35%] shrink-0 truncate", !message.seen && "font-semibold")}>{name}</span>
@@ -76,15 +80,15 @@ export function MessageView({
   const always = async () => {
     setShowImages(true);
     const result = await alwaysShowImagesAction(message.id).catch(() => null);
-    if (!result?.ok) toast.error(result?.error ?? "Preferenza non salvata: riprova.");
+    if (!result?.ok) toast.error(result?.error ?? t("message.prefNotSaved"));
     else {
-      toast.success("Le immagini di questo mittente si vedranno sempre");
+      toast.success(t("message.alwaysDone"));
       onImagesAllowed();
     }
   };
 
   return (
-    <article aria-label={`Messaggio di ${name}`} className="space-y-4 border-b py-4 last:border-b-0">
+    <article aria-label={t("message.article", { name })} className="space-y-4 border-b py-4 last:border-b-0">
       <header className="flex items-start gap-3">
         <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold">
           {initials(message.from)}
@@ -96,7 +100,7 @@ export function MessageView({
             {incoming && (
               <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                 <ArrowRight aria-hidden className="size-3" />
-                <span className="sr-only">ricevuta da</span>
+                <span className="sr-only">{t("message.receivedBy")}</span>
                 <Stamp color={account.color} monogram={account.monogram} name={account.name} size="sm" decorative />
                 {account.name}
               </span>
@@ -108,16 +112,16 @@ export function MessageView({
             onClick={() => setDetails((d) => !d)}
             className="max-w-full truncate rounded py-0.5 text-xs text-muted-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {recipientsSummary(message.to, message.cc, account.email)}
+            {recipientsSummary(message.to, message.cc, account.email, locale)}
           </button>
           {details && (
             <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
               {(
                 [
-                  ["Da", [message.from]],
-                  ["A", message.to],
+                  [t("message.from"), [message.from]],
+                  [t("message.to"), message.to],
                   ["Cc", message.cc],
-                  ["Rispondi a", message.replyTo],
+                  [t("message.replyTo"), message.replyTo],
                 ] as const
               ).map(([label, list]) =>
                 list.length ? (
@@ -132,7 +136,7 @@ export function MessageView({
         </div>
         <MailTime date={date} now={new Date(now)} className="mt-0.5 shrink-0" />
         {foldable && (
-          <Button variant="ghost" size="icon-sm" onClick={onToggle} aria-expanded aria-label={`Riduci il messaggio di ${name}`}>
+          <Button variant="ghost" size="icon-sm" onClick={onToggle} aria-expanded aria-label={t("message.collapse", { name })}>
             <ChevronUp aria-hidden />
           </Button>
         )}
@@ -142,7 +146,7 @@ export function MessageView({
         <div role="alert" className={cn(ALERT, "border-destructive/50 bg-destructive/10")}>
           <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
           <p className="min-w-0 flex-1 font-medium">
-            Questo messaggio potrebbe essere una truffa: il mittente non è verificato. Non aprire link né allegati.
+            {t("message.phishing")}
           </p>
         </div>
       )}
@@ -150,36 +154,36 @@ export function MessageView({
         <div className={ALERT}>
           <ShieldAlert aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           <p className="min-w-0 flex-1">
-            {message.triage?.isSpam && message.triageSource === "ai" ? "Spostato in Spam dall'assistente" : "Questo messaggio è in Spam"}
+            {message.triage?.isSpam && message.triageSource === "ai" ? t("message.spamByAssistant") : t("message.inSpam")}
           </p>
           <Button variant="outline" size="sm" onClick={onNotSpam}>
-            Non è spam
+            {t("act.notSpam")}
           </Button>
         </div>
       )}
       {alert === "images" && (
         <div className={ALERT}>
           <ImageOff aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <p className="min-w-0 flex-1">Immagini esterne nascoste per privacy</p>
+          <p className="min-w-0 flex-1">{t("message.imagesHidden")}</p>
           <span className="flex flex-wrap gap-1">
             <Button variant="outline" size="sm" onClick={() => setShowImages(true)}>
-              Mostra immagini
+              {t("message.showImages")}
             </Button>
             <Button variant="ghost" size="sm" onClick={() => void always()}>
-              Sempre da questo mittente
+              {t("message.always")}
             </Button>
           </span>
         </div>
       )}
 
       {message.hasHtml ? (
-        <MessageFrame messageId={message.id} images={images} title={`Contenuto del messaggio di ${name}`} onBlocked={setBlocked} />
+        <MessageFrame messageId={message.id} images={images} title={t("message.frameTitle", { name })} onBlocked={setBlocked} />
       ) : (
         <PlainText text={message.bodyText ?? ""} />
       )}
       {message.truncated && !message.hasHtml && (
         <p className="text-xs text-muted-foreground">
-          Il messaggio è molto lungo: vedi solo l&apos;inizio. Da «Altro» puoi scaricare il file completo (.eml).
+          {t("message.truncated")}
         </p>
       )}
       <Attachments messageId={message.id} items={listedAttachments(message.attachments, message.hasHtml)} />

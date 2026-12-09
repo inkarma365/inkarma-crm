@@ -19,6 +19,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { DraftKind } from "@/domain/mail/types";
+import { useLocale, useT } from "@/i18n/client";
+import mailClient from "@/i18n/messages/mail-client";
 import { cn } from "@/lib/utils";
 import type { MailCounts, MessagePage } from "@/server/mail/queries";
 import { focusAssistant } from "./focus-assistant";
@@ -85,6 +87,8 @@ function useNow(initial: number): number {
 }
 
 export function MailClient({ scope, initial, counts: serverCounts, showSummaries, aiConfigured, isAdmin, now: serverNow }: Props) {
+  const t = useT(mailClient);
+  const locale = useLocale();
   const router = useRouter();
   const url = readUrlState(useSearchParams());
   const now = useNow(serverNow);
@@ -330,7 +334,7 @@ export function MailClient({ scope, initial, counts: serverCounts, showSummaries
   };
   useMailShortcuts(command);
 
-  const title = scopeTitle(scope, counts.accounts);
+  const title = scopeTitle(scope, counts.accounts, locale);
   const rail = useMemo(() => ({ counts, scope, isAdmin }), [counts, scope, isAdmin]);
   const confirmCount = new Set(confirm?.targets.flatMap((t) => t.ids)).size;
 
@@ -406,14 +410,14 @@ export function MailClient({ scope, initial, counts: serverCounts, showSummaries
         />
       </div>
       <p role="status" className="sr-only">
-        {opened ? `Aperta l'email: ${opened.subject || "senza oggetto"}` : ""}
+        {opened ? t("shell.opened", { subject: opened.subject || t("shell.noSubject") }) : ""}
       </p>
 
       <Sheet open={railOpen} onOpenChange={setRailOpen}>
         <SheetContent side="left" className="w-72 gap-0 p-0 pt-10">
           <SheetHeader className="sr-only">
-            <SheetTitle>Caselle e viste</SheetTitle>
-            <SheetDescription>Scegli quale posta vedere.</SheetDescription>
+            <SheetTitle>{t("shell.railTitle")}</SheetTitle>
+            <SheetDescription>{t("shell.railDescription")}</SheetDescription>
           </SheetHeader>
           <MailRail
             {...rail}
@@ -432,21 +436,20 @@ export function MailClient({ scope, initial, counts: serverCounts, showSummaries
       <AlertDialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Eliminare per sempre?</AlertDialogTitle>
+            <AlertDialogTitle>{t("shell.confirmTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {confirmCount > 1 ? `${confirmCount} messaggi verranno cancellati` : "Il messaggio verrà cancellato"} anche dal
-              server di posta. Non si può annullare.
+              {confirmCount > 1 ? t.plural("shell.confirmMany", confirmCount) : t("shell.confirmOne")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Annulla</AlertDialogCancel>
+            <AlertDialogCancel>{t("cancel")}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
                 if (confirm) void run(confirm.operation, confirm.targets);
               }}
             >
-              Elimina per sempre
+              {t("shell.deleteForever")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -39,6 +39,8 @@ export type DraftPromptInput = {
   current: { subject: string; body: string } | null;
   /** Rome day `YYYY-MM-DD`. */
   today: string;
+  /** Someone with access to the mailbox reads Croatian: the model also writes the notes in Croatian (PIANO §3.5). */
+  withHr?: boolean;
 };
 
 const TONES: Record<Exclude<DraftTone, "casella">, string> = {
@@ -57,6 +59,23 @@ export const DRAFT_SCHEMA: Record<string, unknown> = {
     notes: { type: "array", items: { type: "string" }, description: "cose da verificare prima dell'invio" },
   },
 };
+
+/** `DRAFT_SCHEMA`, plus `notesHr` (described in Croatian) when `withHr`. */
+export function draftSchema(withHr = false): Record<string, unknown> {
+  if (!withHr) return DRAFT_SCHEMA;
+  return {
+    ...DRAFT_SCHEMA,
+    required: [...(DRAFT_SCHEMA.required as string[]), "notesHr"],
+    properties: {
+      ...(DRAFT_SCHEMA.properties as Record<string, unknown>),
+      notesHr: {
+        type: "array",
+        items: { type: "string" },
+        description: "iste bilješke na hrvatskom, istim redoslijedom i brojem kao notes",
+      },
+    },
+  };
+}
 
 export const SKILL_TOOLS = { load: "load_skill", read: "read_skill_file" } as const;
 
@@ -200,7 +219,7 @@ export function buildDraftRequest(input: DraftPromptInput): ChatRequest {
       { role: "system", content: system },
       { role: "user", content: userMessage(input) },
     ],
-    response_format: { type: "json_schema", json_schema: { name: DRAFT_SCHEMA_NAME, strict: true, schema: DRAFT_SCHEMA } },
+    response_format: { type: "json_schema", json_schema: { name: DRAFT_SCHEMA_NAME, strict: true, schema: draftSchema(input.withHr) } },
     ...(input.skills.onDemand.length ? { tools: skillTools(input.skills.onDemand), tool_choice: "auto" as const } : {}),
     max_tokens: 8000,
     timeoutMs: DRAFT_TIMEOUT_MS,
@@ -224,10 +243,21 @@ const draftAnswer = z.object({
         .filter(Boolean)
         .slice(0, NOTES_MAX),
     ),
+  notesHr: z
+    .array(z.string().catch(""))
+    .catch([])
+    .optional(),
 });
 
-/** null = unusable answer. */
-export function parseDraft(content: string): DraftOut | null {
+/**
+ * null = unusable answer. `notesHr` is kept only when asked for (`withHr`) and when it lines up with `notes`
+ * (same length, nothing empty): otherwise the Italian notes are shown to everybody.
+ */
+export function parseDraft(content: string, { withHr = false }: { withHr?: boolean } = {}): DraftOut | null {
   const parsed = draftAnswer.safeParse(parseJsonAnswer(content));
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  const { notesHr, ...draft } = parsed.data;
+  if (!withHr || !notesHr) return draft;
+  const clean = notesHr.map((n) => n.replace(/\s+/g, " ").trim().slice(0, 500));
+  return clean.length === draft.notes.length && clean.every(Boolean) ? { ...draft, notesHr: clean } : draft;
 }

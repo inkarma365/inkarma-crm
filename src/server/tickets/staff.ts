@@ -47,7 +47,12 @@ import {
   type StaffTicketPatch,
 } from "@/domain/tickets/validation";
 import type { Deps } from "@/server/deps";
-import { UserError } from "@/server/errors";
+import type { Locale } from "@/i18n/locales";
+import ticketErrors from "@/i18n/messages/mailsrv-tickets";
+import errors from "@/i18n/messages/ticketsrv-errors";
+import { renderRef } from "@/i18n/ref";
+import { tFor } from "@/i18n/translate";
+import { userError, UserError } from "@/server/errors";
 import { assertMailAdmin, type MailUser } from "@/server/mail/access";
 import { discardDraft } from "@/server/mail/drafts";
 import { getSettings } from "@/server/settings";
@@ -61,7 +66,7 @@ import {
   setCategory,
   setPriority,
   setStatus,
-  TICKET_NOT_FOUND,
+  viewerLocale,
   type TicketEventRow,
   type TicketMessageRow,
   type TicketNotice,
@@ -82,12 +87,28 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 function load(db: Db, idOrCode: string): TicketRow {
   const t = findTicket(db, idOrCode);
-  if (!t) throw new UserError(TICKET_NOT_FOUND);
+  if (!t) throw userError(errors, "notFound");
   return t;
 }
 
-function nameOf(db: Db, userId: string): string {
-  return db.select({ name: userTable.name }).from(userTable).where(eq(userTable.id, userId)).get()?.name ?? "Operatore";
+function nameOf(db: Db, userId: string, locale: Locale = "it"): string {
+  return db.select({ name: userTable.name }).from(userTable).where(eq(userTable.id, userId)).get()?.name ?? tFor(errors, locale)("operator");
+}
+
+/** The assistant's summary in the viewer's language; Italian when there is no translation. */
+function summaryFor(t: TicketRow, locale: Locale): string | null {
+  return (locale === "hr" && t.aiSummary && t.aiTriage?.i18n?.hr.summary) || t.aiSummary;
+}
+
+/**
+ * The row with the assistant's summary and reason in the viewer's language. `missingInfo` stays
+ * Italian: the desk copies it into the reply to the customer.
+ */
+function analysisFor(t: TicketRow, locale: Locale): TicketRow {
+  const hr = locale === "hr" ? t.aiTriage?.i18n?.hr : undefined;
+  if (!hr || !t.aiTriage) return t;
+  const summary = summaryFor(t, locale);
+  return { ...t, aiSummary: summary, aiTriage: { ...t.aiTriage, summary: summary ?? t.aiTriage.summary, reason: hr.reason || t.aiTriage.reason } };
 }
 
 // ── Views and filters ────────────────────────────────────────────────────────────────────────
@@ -249,7 +270,7 @@ function selectRows(db: Db, where: SQL | undefined, order: SQL[], limit?: number
   return (limit === undefined ? q : q.limit(limit).offset(offset ?? 0)).all() as RawListRow[];
 }
 
-function toListRow(r: RawListRow, now: Date, settings: ReturnType<typeof getSettings>["tickets"]): TicketListRow {
+function toListRow(r: RawListRow, now: Date, settings: ReturnType<typeof getSettings>["tickets"], locale: Locale): TicketListRow {
   const t = r.t;
   const info = slaInfo(t, now, settings);
   const active = (ACTIVE_STATUSES as readonly string[]).includes(t.status);
@@ -258,15 +279,15 @@ function toListRow(r: RawListRow, now: Date, settings: ReturnType<typeof getSett
     number: t.number,
     code: ticketCode(t.number),
     subject: t.subject,
-    aiSummary: t.aiSummary,
+    aiSummary: summaryFor(t, locale),
     status: t.status,
     category: t.category,
     priority: t.priority as TicketPriority,
     blocking: t.blocking,
     requesterName: t.requesterName,
     requesterEmail: t.requesterEmail,
-    customer: t.customerId ? { id: t.customerId, name: r.customerKind === "azienda" && r.customerCompany ? r.customerCompany : (r.customerName ?? "Cliente") } : null,
-    assignee: t.assigneeId ? { id: t.assigneeId, name: r.assigneeName ?? "Operatore" } : null,
+    customer: t.customerId ? { id: t.customerId, name: r.customerKind === "azienda" && r.customerCompany ? r.customerCompany : (r.customerName ?? tFor(errors, locale)("customer")) } : null,
+    assignee: t.assigneeId ? { id: t.assigneeId, name: r.assigneeName ?? tFor(errors, locale)("operator") } : null,
     needsReply: active && !!t.lastCustomerAt && (!t.lastStaffAt || t.lastCustomerAt.getTime() > t.lastStaffAt.getTime()),
     sla: { state: info.state, kind: info.kind, remainingMs: info.remainingMs, dueAt: info.dueAt },
     mergedIntoId: t.mergedIntoId,
@@ -297,23 +318,24 @@ export type TicketList = { rows: TicketListRow[]; total: number; page: number; p
  */
 export function listTickets(db: Db, user: MailUser, filter: TicketFilter, page = 1, opts: Opts = {}): TicketList {
   assertTicketStaff(db, user);
-  if (filter.view === "da_confermare" && user.role !== "admin") throw new UserError("Vista riservata agli amministratori");
+  if (filter.view === "da_confermare" && user.role !== "admin") throw userError(ticketErrors, "adminView");
   const now = opts.now ?? new Date();
   const settings = getSettings(db).tickets;
   const where = and(...filterConditions(filter, user.id, user.role === "admin"));
   const order = orderFor(filter.view);
   const counts = viewCounts(db, user);
+  const locale = viewerLocale(db, user.id);
   const wanted = Math.max(1, Math.floor(page) || 1);
 
   if (filter.sla) {
     const all = selectRows(db, where, order, SLA_SCAN_MAX)
-      .map((r) => toListRow(r, now, settings))
+      .map((r) => toListRow(r, now, settings, locale))
       .filter((r) => (filter.sla === "ritardo" ? r.sla.state === "scaduto" : r.sla.state === "a_rischio"));
     const start = (wanted - 1) * PAGE_SIZE;
     return { rows: all.slice(start, start + PAGE_SIZE), total: all.length, page: wanted, pageSize: PAGE_SIZE, counts };
   }
   const total = Number(db.select({ n: sql<number>`count(*)` }).from(ticket).where(where).get()?.n ?? 0);
-  const rows = selectRows(db, where, order, PAGE_SIZE, (wanted - 1) * PAGE_SIZE).map((r) => toListRow(r, now, settings));
+  const rows = selectRows(db, where, order, PAGE_SIZE, (wanted - 1) * PAGE_SIZE).map((r) => toListRow(r, now, settings, locale));
   return { rows, total, page: wanted, pageSize: PAGE_SIZE, counts };
 }
 
@@ -383,11 +405,11 @@ function assigneeList(db: Db): { id: string; name: string }[] {
     accountId ? db.select({ id: mailAccountAccess.userId }).from(mailAccountAccess).where(eq(mailAccountAccess.accountId, accountId)).all().map((r) => r.id) : [],
   );
   return db
-    .select({ id: userTable.id, name: userTable.name, role: userTable.role, banned: userTable.banned })
+    .select({ id: userTable.id, name: userTable.name, role: userTable.role, banned: userTable.banned, isService: userTable.isService })
     .from(userTable)
     .orderBy(asc(userTable.name))
     .all()
-    .filter((u) => !u.banned && (u.role === "admin" || withAccess.has(u.id)))
+    .filter((u) => !u.banned && !u.isService && (u.role === "admin" || withAccess.has(u.id)))
     .map(({ id, name }) => ({ id, name }));
 }
 
@@ -403,11 +425,11 @@ export function getTicketDetail(db: Db, user: MailUser, idOrCode: string, opts: 
   const now = opts.now ?? new Date();
   const t = load(db, idOrCode);
   // double opt-in: the content of an unconfirmed request is not shown to anybody (it looks like a missing one)
-  if (t.status === "da_confermare") throw new UserError(TICKET_NOT_FOUND);
+  if (t.status === "da_confermare") throw userError(errors, "notFound");
   // the same for a never-confirmed web request marked as spam: operators do not see it; administrators
   // see it without the portal link and with only the spam / not-spam actions (`restricted`)
   const restricted = isNeverConfirmed(t);
-  if (restricted && user.role !== "admin") throw new UserError(TICKET_NOT_FOUND);
+  if (restricted && user.role !== "admin") throw userError(errors, "notFound");
   const settings = getSettings(db).tickets;
 
   const rows = db
@@ -456,8 +478,10 @@ export function getTicketDetail(db: Db, user: MailUser, idOrCode: string, opts: 
   const prev = byId(t.previousTicketId);
   const lastMail = [...rows].reverse().find((r) => r.m.kind === "cliente" && r.m.mailMessageId)?.m.mailMessageId ?? null;
 
+  const locale = viewerLocale(db, user.id);
+
   return {
-    ticket: restricted ? { ...t, publicToken: "" } : t,
+    ticket: analysisFor(restricted ? { ...t, publicToken: "" } : t, locale),
     restricted,
     code: ticketCode(t.number),
     messages,
@@ -465,7 +489,7 @@ export function getTicketDetail(db: Db, user: MailUser, idOrCode: string, opts: 
     customer: c ? { id: c.id, name: c.kind === "azienda" && c.companyName ? c.companyName : c.name, email: c.email ?? null } : null,
     job: j ?? null,
     customerJobs,
-    assignee: t.assigneeId ? { id: t.assigneeId, name: nameOf(db, t.assigneeId) } : null,
+    assignee: t.assigneeId ? { id: t.assigneeId, name: nameOf(db, t.assigneeId, locale) } : null,
     others: others.map(lite),
     duplicateOf: dup && !dup.mergedIntoId && dup.status !== "chiuso" ? lite(dup) : null,
     mergedInto: merged ? lite(resolveMerged(db, t)) : null,
@@ -483,13 +507,13 @@ export type FieldsPatch = StaffTicketPatch & { status?: TicketStatus };
 export type ChangeResult = { ticket: TicketRow; notices: TicketNotice[] };
 
 function assertWorkable(t: TicketRow, user: MailUser): void {
-  if (t.mergedIntoId) throw new UserError("Questa richiesta è stata unita a un'altra: lavora su quella");
+  if (t.mergedIntoId) throw userError(ticketErrors, "merged");
   assertConfirmed(t, user);
 }
 
 /** Operators must not learn that an unconfirmed request exists; administrators are told why they cannot work on it. */
 function unconfirmedError(user: MailUser): UserError {
-  return new UserError(user.role === "admin" ? "In attesa di conferma del cliente: la richiesta non è ancora disponibile" : TICKET_NOT_FOUND);
+  return user.role === "admin" ? userError(ticketErrors, "awaitingConfirmation") : userError(errors, "notFound");
 }
 
 /** A web request the customer has not confirmed yet is not for staff: no opening, no changes. */
@@ -522,7 +546,7 @@ export function updateTicketFields(db: Db, user: MailUser, idOrCode: string, pat
     let customerId = t0.customerId;
     if (fields.customerId !== undefined && fields.customerId !== t0.customerId) {
       if (fields.customerId !== null && !tx.select({ id: customer.id }).from(customer).where(eq(customer.id, fields.customerId)).get()) {
-        throw new UserError("Cliente non trovato");
+        throw userError(ticketErrors, "customerMissing");
       }
       customerId = fields.customerId;
       direct.customerId = customerId;
@@ -534,8 +558,8 @@ export function updateTicketFields(db: Db, user: MailUser, idOrCode: string, pat
       const jobId = fields.jobId === undefined ? null : fields.jobId;
       if (jobId !== null) {
         const row = tx.select({ customerId: job.customerId }).from(job).where(eq(job.id, jobId)).get();
-        if (!row) throw new UserError("Progetto non trovato");
-        if (!customerId || row.customerId !== customerId) throw new UserError("Il progetto non è di questo cliente");
+        if (!row) throw userError(ticketErrors, "projectMissing");
+        if (!customerId || row.customerId !== customerId) throw userError(ticketErrors, "wrongCustomer");
       }
       if (jobId !== t0.jobId) {
         direct.jobId = jobId;
@@ -609,7 +633,6 @@ const OPEN_DRAFTS = ["bozza", "da_approvare", "errore", "generazione"] as const;
 const SENT_DRAFTS = ["programmata", "in_invio", "inviata"] as const;
 
 const normEmail = (e: string) => e.trim().toLowerCase();
-const MERGE_OTHER_REQUESTER = "Si possono unire solo richieste dello stesso cliente (stesso indirizzo email)";
 
 export type MergePreview = {
   code: string;
@@ -628,7 +651,7 @@ export function mergePreview(db: Db, user: MailUser, sourceId: string, targetIdO
   const source = load(db, sourceId);
   const target = load(db, targetIdOrCode);
   // the source gets the same checks as in `mergeTickets`: what the staff cannot open does not exist for them
-  if (source.mergedIntoId) throw new UserError(TICKET_NOT_FOUND);
+  if (source.mergedIntoId) throw userError(errors, "notFound");
   assertConfirmed(source, user);
   assertConfirmed(target, user);
   const n = db.select({ n: sql<number>`count(*)` }).from(ticketMessage).where(eq(ticketMessage.ticketId, target.id)).get();
@@ -643,35 +666,33 @@ export function mergePreview(db: Db, user: MailUser, sourceId: string, targetIdO
   };
 }
 
-const MERGE_BUSY = "Unione già in corso su questa richiesta, riprova tra poco";
 /** Ids of the tickets being merged right now (the production runs one process). */
 const MERGING = new Set<string>();
 
-const MERGE_WAIT_SEND = "Attendi l'invio della risposta in corso prima di unire";
 
 /**
  * Every check a merge needs, run before the files move and again inside the transaction (two merges
  * or a status change may have happened in between).
  */
 function assertMergeable(db: Db, user: MailUser, source: TicketRow, target: TicketRow): void {
-  if (source.id === target.id) throw new UserError("Non puoi unire una richiesta a se stessa");
-  if (source.mergedIntoId) throw new UserError("Questa richiesta è già stata unita a un'altra");
-  if (target.mergedIntoId) throw new UserError("La richiesta di destinazione è stata unita a un'altra: scegli quella");
+  if (source.id === target.id) throw userError(ticketErrors, "mergeSelf");
+  if (source.mergedIntoId) throw userError(ticketErrors, "alreadyMerged");
+  if (target.mergedIntoId) throw userError(ticketErrors, "targetMerged");
   for (const t of [source, target]) {
     if (t.status === "da_confermare" || isNeverConfirmed(t)) throw unconfirmedError(user);
     if (t.status === "spam") {
-      throw new UserError("Non si possono unire richieste spam");
+      throw userError(ticketErrors, "mergeOnlySpam");
     }
   }
-  if (normEmail(source.requesterEmail) !== normEmail(target.requesterEmail)) throw new UserError(MERGE_OTHER_REQUESTER);
-  if (target.status === "chiuso") throw new UserError("Scegli una richiesta ancora aperta o risolta");
+  if (normEmail(source.requesterEmail) !== normEmail(target.requesterEmail)) throw userError(ticketErrors, "mergeOtherRequester");
+  if (target.status === "chiuso") throw userError(ticketErrors, "targetClosed");
   // a reply being sent (or scheduled) would count as an «open» draft of the target for `mail_draft_ticket_open_uq`
   const pending = db
     .select({ id: mailDraft.id })
     .from(mailDraft)
     .where(and(eq(mailDraft.ticketId, source.id), inArray(mailDraft.status, ["programmata", "in_invio"])))
     .get();
-  if (pending) throw new UserError(MERGE_WAIT_SEND);
+  if (pending) throw userError(ticketErrors, "mergeWaitSend");
 }
 
 /** The unique index on open drafts per ticket is the last guard: its violation reads as a plain message. */
@@ -697,7 +718,7 @@ export async function mergeTickets(db: Db, user: MailUser, sourceId: string, tar
   const target = load(db, targetId);
   assertMergeable(db, user, source, target);
   // two merges touching the same ticket would interleave their file moves (one process: a set is enough)
-  if (MERGING.has(source.id) || MERGING.has(target.id)) throw new UserError(MERGE_BUSY);
+  if (MERGING.has(source.id) || MERGING.has(target.id)) throw userError(ticketErrors, "mergeBusy");
   MERGING.add(source.id);
   MERGING.add(target.id);
   try {
@@ -723,7 +744,7 @@ async function mergeLocked(db: Db, user: MailUser, source: TicketRow, target: Ti
     moved = await moveTicketUploads(source.id, target.id, uploadIds);
   } catch (e) {
     console.error("[assistenza:unisci] spostamento allegati non riuscito", e instanceof Error ? e.message : e);
-    throw new UserError("Non riesco a spostare gli allegati: l'unione non è stata fatta");
+    throw userError(ticketErrors, "attachmentsNotMoved");
   }
   try {
     run(db, (tx) => {
@@ -755,7 +776,7 @@ async function mergeLocked(db: Db, user: MailUser, source: TicketRow, target: Ti
   } catch (e) {
     // the database is the truth: put the files back where it still expects them
     if (moved.length) await moveTicketUploads(target.id, source.id, moved).catch((err) => console.error("[assistenza:unisci] ripristino allegati non riuscito", err));
-    if (isOpenDraftConflict(e)) throw new UserError(MERGE_WAIT_SEND);
+    if (isOpenDraftConflict(e)) throw userError(ticketErrors, "mergeWaitSend");
     throw e;
   }
 
@@ -792,7 +813,7 @@ function emailDomain(email: string): string {
 function assertMergedFree(db: Db, t: Pick<TicketRow, "mergedIntoId">): void {
   if (!t.mergedIntoId) return;
   const target = db.select({ number: ticket.number }).from(ticket).where(eq(ticket.id, t.mergedIntoId)).get();
-  throw new UserError(target ? `Richiesta unita a ${ticketCode(target.number)}: lavora su quella` : "Richiesta unita a un'altra: lavora su quella");
+  throw target ? userError(ticketErrors, "mergedInto", { code: ticketCode(target.number) }) : userError(ticketErrors, "mergedElsewhere");
 }
 
 export type SpamOptions = { block?: TicketBlockKind };
@@ -807,20 +828,20 @@ export function markSpam(db: Db, user: MailUser, idOrCode: string, options: Spam
   assertTicketStaff(db, user);
   const now = opts.now ?? new Date();
   const block = options.block;
-  if (block !== undefined && !TICKET_BLOCK_KINDS.includes(block)) throw new UserError("Tipo di blocco non valido");
+  if (block !== undefined && !TICKET_BLOCK_KINDS.includes(block)) throw userError(ticketErrors, "invalidBlock");
   return run(db, (tx) => {
     const t = load(tx, idOrCode);
     assertMergedFree(tx, t);
-    if ((t.status === "da_confermare" || isNeverConfirmed(t)) && user.role !== "admin") throw new UserError(TICKET_NOT_FOUND);
+    if ((t.status === "da_confermare" || isNeverConfirmed(t)) && user.role !== "admin") throw userError(errors, "notFound");
     if (block === "dominio") {
-      if (user.role !== "admin") throw new UserError("Solo un amministratore può bloccare un dominio");
+      if (user.role !== "admin") throw userError(ticketErrors, "adminBlock");
       const domain = emailDomain(t.requesterEmail);
       const own = tx.select({ email: mailAccount.email }).from(mailAccount).all().some((a) => emailDomain(a.email) === domain);
-      if (PUBLIC_MAIL_DOMAINS.has(domain) || own) throw new UserError("Questo dominio non si può bloccare: blocca solo l'indirizzo");
+      if (PUBLIC_MAIL_DOMAINS.has(domain) || own) throw userError(ticketErrors, "domainBlock");
     }
     if (block === "email") {
       const own = tx.select({ id: mailAccount.id }).from(mailAccount).where(sql`lower(${mailAccount.email}) = ${t.requesterEmail}`).get();
-      if (own) throw new UserError("Questo indirizzo è una casella del CRM: non si può bloccare");
+      if (own) throw userError(ticketErrors, "ownAddress");
     }
     const done = t.status === "spam" ? t : setStatus(tx, t.id, "spam", staffActor(user), { now });
     if (block) {
@@ -829,6 +850,7 @@ export function markSpam(db: Db, user: MailUser, idOrCode: string, options: Spam
           id: randomUUID(),
           kind: block,
           value: block === "email" ? t.requesterEmail : emailDomain(t.requesterEmail),
+          // i18n: data (stored note of the block)
           note: `Da ${ticketCode(t.number)}`,
           createdById: user.id,
           createdAt: now,
@@ -845,12 +867,12 @@ export function notSpam(db: Db, user: MailUser, idOrCode: string, opts: Opts = {
   assertTicketStaff(db, user);
   const t = load(db, idOrCode);
   assertMergedFree(db, t);
-  if (t.status !== "spam") throw new UserError("Questa richiesta non è spam");
+  if (t.status !== "spam") throw userError(ticketErrors, "notSpam");
   if (isNeverConfirmed(t)) {
     // a request the customer never confirmed is not for operators; and it would be deleted by the cleanup
-    if (user.role !== "admin") throw new UserError(TICKET_NOT_FOUND);
+    if (user.role !== "admin") throw userError(errors, "notFound");
     if (isUnconfirmedExpired(t, opts.now ?? new Date())) {
-      throw new UserError("Richiesta mai confermata dal cliente e scaduta: non si può ripristinare");
+      throw userError(ticketErrors, "neverConfirmedExpired");
     }
   }
   return setStatus(db, t.id, "nuovo", staffActor(user), opts);
@@ -869,9 +891,10 @@ export type BulkResult = { done: string[]; failed: { id: string; error: string }
 export function bulkUpdate(db: Db, user: MailUser, ids: string[], action: BulkAction, opts: Opts = {}): BulkResult {
   assertTicketStaff(db, user);
   const unique = [...new Set(ids)];
-  if (unique.length === 0) throw new UserError("Scegli almeno una richiesta");
-  if (unique.length > BULK_MAX) throw new UserError(`Al massimo ${BULK_MAX} richieste alla volta`);
+  if (unique.length === 0) throw userError(ticketErrors, "selectTicket");
+  if (unique.length > BULK_MAX) throw userError(errors, "bulkMax", { max: BULK_MAX });
   const out: BulkResult = { done: [], failed: [], notices: [] };
+  const locale = viewerLocale(db, user.id);
   for (const id of unique) {
     try {
       if (action.kind === "spam") markSpam(db, user, id, {}, opts);
@@ -882,7 +905,8 @@ export function bulkUpdate(db: Db, user: MailUser, ids: string[], action: BulkAc
       } else out.notices.push(...updateTicketFields(db, user, id, { assigneeId: action.userId }, opts).notices);
       out.done.push(id);
     } catch (e) {
-      out.failed.push({ id, error: e instanceof UserError ? e.message : "Operazione non riuscita" });
+      const error = e instanceof UserError ? (e.ref ? renderRef(e.ref, locale) : e.message) : tFor(errors, locale)("failed");
+      out.failed.push({ id, error });
       if (!(e instanceof UserError) && !(e instanceof Error && e.name === "ZodError")) console.error("[assistenza:bulk]", e);
     }
   }
@@ -927,7 +951,8 @@ export function todayTickets(db: Db, user: MailUser, opts: Opts = {}): TodayTick
   assertTicketStaff(db, user);
   const now = opts.now ?? new Date();
   const settings = getSettings(db).tickets;
-  const rows = (where: SQL, limit: number) => selectRows(db, and(NOT_MERGED, where), orderFor("da_gestire"), limit).map((r) => toListRow(r, now, settings));
+  const locale = viewerLocale(db, user.id);
+  const rows = (where: SQL, limit: number) => selectRows(db, and(NOT_MERGED, where), orderFor("da_gestire"), limit).map((r) => toListRow(r, now, settings, locale));
 
   const mine = rows(and(ACTIVE, eq(ticket.assigneeId, user.id), NEEDS_REPLY)!, 100);
   const unassigned = rows(and(eq(ticket.status, "nuovo"), sql`${ticket.assigneeId} IS NULL`)!, 100);
@@ -1029,7 +1054,7 @@ export function updateCanned(db: Db, user: MailUser, id: string, input: unknown,
   assertMailAdmin(user);
   const data = cannedResponseSchema.parse(input);
   const row = db.update(ticketCanned).set({ ...data, updatedAt: opts.now ?? new Date() }).where(eq(ticketCanned.id, id)).returning().get();
-  if (!row) throw new UserError("Risposta pronta non trovata");
+  if (!row) throw userError(ticketErrors, "replyMissing");
   return row;
 }
 
@@ -1042,7 +1067,7 @@ export function deleteCanned(db: Db, user: MailUser, id: string): void {
 export function reorderCanned(db: Db, user: MailUser, ids: string[]): void {
   assertMailAdmin(user);
   const known = new Set(db.select({ id: ticketCanned.id }).from(ticketCanned).all().map((r) => r.id));
-  if (new Set(ids).size !== ids.length || ids.some((i) => !known.has(i))) throw new UserError("Elenco non valido: ricarica la pagina");
+  if (new Set(ids).size !== ids.length || ids.some((i) => !known.has(i))) throw userError(ticketErrors, "invalidList");
   run(db, (tx) => {
     ids.forEach((id, i) => tx.update(ticketCanned).set({ sortOrder: i }).where(eq(ticketCanned.id, id)).run());
     const rest = [...known].filter((id) => !ids.includes(id));
@@ -1062,14 +1087,14 @@ export function listBlocks(db: Db, user: MailUser): BlockRow[] {
 export function addBlock(db: Db, user: MailUser, input: unknown, opts: Opts = {}): BlockRow {
   assertMailAdmin(user);
   const data = blockSchema.parse(input);
-  if (data.kind === "dominio" && PUBLIC_MAIL_DOMAINS.has(data.value)) throw new UserError("Questo dominio non si può bloccare: blocca i singoli indirizzi");
+  if (data.kind === "dominio" && PUBLIC_MAIL_DOMAINS.has(data.value)) throw userError(ticketErrors, "domainAddresses");
   const row = db
     .insert(ticketBlock)
     .values({ id: randomUUID(), ...data, createdById: user.id, createdAt: opts.now ?? new Date() })
     .onConflictDoNothing()
     .returning()
     .get();
-  if (!row) throw new UserError("Già bloccato");
+  if (!row) throw userError(ticketErrors, "alreadyBlocked");
   return row;
 }
 

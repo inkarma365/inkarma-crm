@@ -1,6 +1,8 @@
 "use client";
 
 import { Input } from "@/components/ui/input";
+import { useLocale, useT } from "@/i18n/client";
+import filesShareForm from "@/i18n/messages/files-share-form";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { addDaysKey, romeDateKey, romeToUtc } from "@/domain/rome-time";
@@ -15,7 +17,7 @@ export function ExpiryPicker({
   now,
   error,
   disabled,
-  label = "Scadenza",
+  label,
 }: {
   id: string;
   value: ExpiryChoice;
@@ -25,11 +27,13 @@ export function ExpiryPicker({
   disabled?: boolean;
   label?: string;
 }) {
+  const t = useT(filesShareForm);
+  const locale = useLocale();
   const key = expiryKey(value, now);
   const tomorrow = addDaysKey(romeDateKey(now), 1);
   return (
     <div className="grid content-start gap-2">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={id}>{label ?? t("expiry.label")}</Label>
       <Select
         value={value.preset}
         onValueChange={(v) => isExpiryPreset(v) && onChange({ preset: v, date: v === "data" ? (value.date ?? tomorrow) : undefined })}
@@ -41,7 +45,7 @@ export function ExpiryPicker({
         <SelectContent>
           {EXPIRY_PRESETS.map((p) => (
             <SelectItem key={p.id} value={p.id} className="min-h-11 md:min-h-0">
-              {p.label}
+              {t(`expiry.presets.${p.id}`)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -49,7 +53,7 @@ export function ExpiryPicker({
       {value.preset === "data" && (
         <Input
           type="date"
-          aria-label="Data di scadenza"
+          aria-label={t("expiry.dateLabel")}
           value={value.date ?? ""}
           min={tomorrow}
           onChange={(e) => onChange({ preset: "data", date: e.target.value })}
@@ -62,7 +66,7 @@ export function ExpiryPicker({
           {error}
         </p>
       ) : (
-        <p className="text-xs text-muted-foreground">{key ? `Disponibile fino al ${formatDate(romeToUtc(key, "12:00"))}` : "Il link non scade mai: puoi revocarlo quando vuoi."}</p>
+        <p className="text-xs text-muted-foreground">{key ? t("expiry.until", { date: formatDate(romeToUtc(key, "12:00"), locale) }) : t("expiry.never")}</p>
       )}
     </div>
   );

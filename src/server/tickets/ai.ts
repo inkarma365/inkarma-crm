@@ -16,15 +16,18 @@ import { romeDateKey, romeTime } from "@/domain/rome-time";
 import { ftsQuery } from "@/domain/tickets/match";
 import { ticketCode } from "@/domain/tickets/code";
 import { ACTIVE_STATUSES, type TicketCategory, type TicketPriority, type TicketStatus, type TicketTriage } from "@/domain/tickets/types";
-import { UserError } from "@/server/errors";
-import { assertAccountAccess, type MailUser } from "@/server/mail/access";
+import errors from "@/i18n/messages/ticketsrv-errors";
+import { tFor } from "@/i18n/translate";
+import { ref } from "@/i18n/ref";
+import { userError, UserError } from "@/server/errors";
+import { assertAccountAccess, mailboxNeedsHr, type MailUser } from "@/server/mail/access";
 import { getDraft, type DraftView } from "@/server/mail/drafts";
 import { publishMailEvent } from "@/server/mail/events";
 import { getSettings } from "@/server/settings";
 import { SYSTEM_USER } from "@/server/ai/auto-draft";
 import { customerSummary } from "@/server/ai/context";
 import { llmOf, type AiDeps } from "@/server/ai/deps";
-import { AI_OFF, AI_OFF_FOR_ACCOUNT, newMeter, runDraftModel } from "@/server/ai/draft-generate";
+import { newMeter, runDraftModel } from "@/server/ai/draft-generate";
 import { kbForAccount } from "@/server/ai/kb";
 import { LlmError, ZERO_USAGE, type LlmPort } from "@/server/ai/openrouter";
 import { buildTicketDraftRequest, type TicketDraftConversationMessage } from "@/server/ai/prompts/ticket-draft";
@@ -39,7 +42,6 @@ import {
   setCategory,
   setPriority,
   setStatus,
-  TICKET_NOT_FOUND,
   type TicketRow,
 } from "./core";
 import { findOpenReplyDraft, openReplyDraft, ticketReplyFooter } from "./replies";
@@ -55,7 +57,7 @@ const SPAM_CONFIDENCE = 0.9;
 const DRAFT_TIMEOUT_MS = 60_000;
 const TAGS_MAX = 8;
 const TAG_MAX = 30;
-export const BUDGET_SPENT = "Budget AI del mese esaurito";
+export const BUDGET_SPENT = tFor(errors, "it")("budgetSpent");
 
 export type TicketAiOutcome = "fatto" | "saltato" | "riprova" | "errore" | "occupato";
 
@@ -123,6 +125,7 @@ function applyTriage(db: Db, ticketId: string, triage: TicketTriage, now: Date):
     if (spam) setStatus(d, ticketId, "spam", ai, { now });
 
     const after = d.select().from(ticket).where(eq(ticket.id, ticketId)).get()!;
+    // i18n: data (event log)
     recordEvent(
       d,
       ticketId,
@@ -168,8 +171,10 @@ async function runTriageModel(db: Db, llm: LlmPort, account: Account, t: TicketR
       .from(ticket)
       .where(and(eq(ticket.requesterEmail, t.requesterEmail), ne(ticket.id, t.id)))
       .all().length;
+    const withHr = mailboxNeedsHr(db, account.id);
     const request = buildTicketTriageRequest({
       model,
+      withHr,
       companyName: getSettings(db).company.name,
       mailbox: account,
       customerCategory: t.channel === "web" ? t.category : null,
@@ -182,8 +187,8 @@ async function runTriageModel(db: Db, llm: LlmPort, account: Account, t: TicketR
     });
     const response = await llm.chat(request);
     answered = response;
-    const triage = parseTicketTriage(response.content);
-    if (!triage) throw new UserError("Il modello non ha dato una risposta leggibile");
+    const triage = parseTicketTriage(response.content, withHr);
+    if (!triage) throw userError(errors, "unreadable");
     recordRun(db, { ...base, model: response.model, status: "ok", usage: response.usage, durationMs: deps.now().getTime() - started, now: deps.now() });
     return triage;
   } catch (e) {
@@ -193,6 +198,7 @@ async function runTriageModel(db: Db, llm: LlmPort, account: Account, t: TicketR
       status: "errore",
       usage: answered.usage,
       durationMs: deps.now().getTime() - started,
+      // i18n: data (stored in `ai_run.error`)
       error: e instanceof UserError ? e.message : "Errore imprevisto",
       now: deps.now(),
     });
@@ -305,9 +311,9 @@ export async function runTicketAiTick(db: Db, deps: AiDeps): Promise<number> {
 export function retriageTicket(db: Db, user: MailUser, ticketId: string): void {
   assertTicketStaff(db, user);
   const t = findTicket(db, ticketId);
-  if (!t) throw new UserError(TICKET_NOT_FOUND);
+  if (!t) throw userError(errors, "notFound");
   const account = supportAccount(db);
-  if (!account?.aiEnabled) throw new UserError(AI_OFF_FOR_ACCOUNT);
+  if (!account?.aiEnabled) throw userError(errors, "aiOffForAccount");
   db.update(ticket)
     .set({ aiStatus: "da_fare", aiAttempts: 0, aiRetryAt: null })
     .where(and(eq(ticket.id, t.id), ne(ticket.aiStatus, "in_corso")))
@@ -349,14 +355,14 @@ type WriteOpts = { instructions: string; tone: DraftTone; automatic: boolean };
  */
 async function writeTicketDraft(db: Db, user: MailUser, t: TicketRow, o: WriteOpts, deps: AiDeps): Promise<DraftView> {
   const account = supportAccount(db);
-  if (!account) throw new UserError("L'assistenza non è ancora configurata");
-  if (!account.aiEnabled) throw new UserError(AI_OFF_FOR_ACCOUNT);
+  if (!account) throw userError(errors, "notConfigured");
+  if (!account.aiEnabled) throw userError(errors, "aiOffForAccount");
   const llm = llmOf(deps);
-  if (!llm) throw new UserError(AI_OFF);
+  if (!llm) throw userError(errors, "aiOff");
   assertAccountAccess(db, user, account.id);
 
   const settings = getSettings(db);
-  if (budgetState(db, settings, deps.now()).exceeded) throw new UserError(BUDGET_SPENT);
+  if (budgetState(db, settings, deps.now()).exceeded) throw userError(errors, "budgetSpent");
   const model = account.draftModel ?? settings.ai.defaultDraftModel;
   const existed = !!findOpenReplyDraft(db, t.id);
   const opened = openReplyDraft(db, user, t.id, { now: deps.now(), blank: o.automatic });
@@ -369,9 +375,7 @@ async function writeTicketDraft(db: Db, user: MailUser, t: TicketRow, o: WriteOp
     .where(and(eq(mailDraft.id, id), eq(mailDraft.version, opened.version), inArray(mailDraft.status, [...WRITABLE])))
     .run().changes;
   if (!Number(claimed)) {
-    throw new UserError(
-      opened.status === "generazione" ? "L'assistente sta già scrivendo questa bozza" : "Questa bozza non si può più riscrivere: annulla l'invio o salvala di nuovo come bozza",
-    );
+    throw userError(errors, opened.status === "generazione" ? "draftBusy" : "draftLocked");
   }
   publishMailEvent({ type: "draft:update", accountId: account.id, ids: [id] });
   const stillMine = and(eq(mailDraft.id, id), eq(mailDraft.version, opened.version), eq(mailDraft.status, "generazione"));
@@ -444,12 +448,14 @@ async function writeTicketDraft(db: Db, user: MailUser, t: TicketRow, o: WriteOp
       })
       .where(stillMine)
       .run().changes;
-    if (!Number(saved)) throw new UserError("La bozza è stata modificata o scartata mentre la scrivevo: ricarica");
+    if (!Number(saved)) throw userError(errors, "draftChanged");
     publishMailEvent({ type: "draft:update", accountId: account.id, ids: [id] });
+    // i18n: data (event log)
     recordEvent(db, t.id, "ai", o.automatic ? { kind: "ai" } : { kind: "staff", userId: user.id }, { note: "Bozza di risposta" }, { now: deps.now() });
     return getDraft(db, user, id);
   } catch (e) {
-    const failure = timeout.aborted ? new LlmError("timeout", "Il modello ci sta mettendo troppo: riprova") : e;
+    const failure = timeout.aborted ? Object.assign(new LlmError("timeout", errors.it.aiTimeout), { ref: ref(errors, "aiTimeout") }) : e;
+    // i18n: data (stored in `ai_run.error`)
     if (!recorded) record("errore", failure instanceof UserError ? failure.message : "Errore imprevisto");
     if (existed) db.update(mailDraft).set({ status: opened.status }).where(stillMine).run();
     else db.delete(mailDraft).where(stillMine).run();
@@ -472,8 +478,8 @@ export async function generateTicketDraft(
 ): Promise<DraftView> {
   assertTicketStaff(db, user);
   const t = findTicket(db, ticketId);
-  if (!t) throw new UserError(TICKET_NOT_FOUND);
-  if (t.status === "da_confermare" || t.status === "spam" || t.mergedIntoId) throw new UserError("Non si può rispondere a questa richiesta");
+  if (!t) throw userError(errors, "notFound");
+  if (t.status === "da_confermare" || t.status === "spam" || t.mergedIntoId) throw userError(errors, "cannotReply");
   return writeTicketDraft(db, user, t, { instructions: (input.instructions ?? "").trim().slice(0, 2000), tone: input.tone ?? "casella", automatic: false }, deps);
 }
 

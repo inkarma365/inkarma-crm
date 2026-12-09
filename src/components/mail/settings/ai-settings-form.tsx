@@ -8,9 +8,10 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { DEFAULT_BASE_INSTRUCTIONS, type AiSettings } from "@/domain/defaults";
 import { BASE_INSTRUCTIONS_MAX } from "@/domain/settings-validation";
+import { useFormat, useT } from "@/i18n/client";
+import messages from "@/i18n/messages/mailset-ai-settings";
 import type { ModelInfo } from "@/server/ai/models";
 import { CONTROL, FormError, FormField } from "./fields";
-import { formatInt } from "./logic";
 import { ModelPicker } from "./model-picker";
 import { useAction } from "./use-action";
 import { useDraft } from "./use-draft";
@@ -18,6 +19,8 @@ import { useDraft } from "./use-draft";
 const num = (v: string) => (v.trim() === "" ? Number.NaN : Number(v.replace(",", ".")));
 
 export function AiSettingsForm({ initial, models }: { initial: AiSettings; models: ModelInfo[] }) {
+  const t = useT(messages);
+  const format = useFormat();
   const { draft, dirty, patch, reset, commit } = useDraft({
     ...initial,
     monthlyBudgetUsd: String(initial.monthlyBudgetUsd),
@@ -27,23 +30,23 @@ export function AiSettingsForm({ initial, models }: { initial: AiSettings; model
 
   return (
     <div>
-      <SettingsCard id="modelli" title="Modelli, budget e istruzioni" description="Valgono per tutte le caselle; ogni casella può scegliere i suoi modelli.">
+      <SettingsCard id="modelli" title={t("title")} description={t("description")}>
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <ModelPicker label="Modello predefinito per le bozze" purpose="bozze" models={models} value={draft.defaultDraftModel} onChange={(v) => patch({ defaultDraftModel: v ?? "" })} />
-            <ModelPicker label="Modello predefinito per lo smistamento" purpose="smistamento" models={models} value={draft.defaultTriageModel} onChange={(v) => patch({ defaultTriageModel: v ?? "" })} />
-            <FormField label="Budget mensile in dollari" hint="Raggiunto il budget si fermano smistamento e bozze automatiche; a mano puoi continuare.">
+            <ModelPicker label={t("draftModel")} purpose="bozze" models={models} value={draft.defaultDraftModel} onChange={(v) => patch({ defaultDraftModel: v ?? "" })} />
+            <ModelPicker label={t("triageModel")} purpose="smistamento" models={models} value={draft.defaultTriageModel} onChange={(v) => patch({ defaultTriageModel: v ?? "" })} />
+            <FormField label={t("budget")} hint={t("budgetHint")}>
               {(id, d) => (
                 <Input id={id} aria-describedby={d} className={CONTROL} inputMode="decimal" value={draft.monthlyBudgetUsd} onChange={(e) => patch({ monthlyBudgetUsd: e.target.value })} />
               )}
             </FormField>
-            <FormField label="Giorni da smistare alla prima sincronizzazione" hint="Da 0 a 30.">
+            <FormField label={t("backfill")} hint={t("backfillHint")}>
               {(id, d) => (
                 <Input id={id} aria-describedby={d} className={CONTROL} type="number" min={0} max={30} value={draft.triageBackfillDays} onChange={(e) => patch({ triageBackfillDays: e.target.value })} />
               )}
             </FormField>
           </div>
-          <FormField label="Istruzioni di base" hint={`Le regole di scrittura messe all'inizio di ogni bozza. ${formatInt(draft.baseInstructions.length)} di ${formatInt(BASE_INSTRUCTIONS_MAX)} caratteri.`}>
+          <FormField label={t("instructions")} hint={t("instructionsHint", { current: format.number(draft.baseInstructions.length), max: format.number(BASE_INSTRUCTIONS_MAX) })}>
             {(id, d) => (
               <Textarea id={id} aria-describedby={d} rows={12} maxLength={BASE_INSTRUCTIONS_MAX} value={draft.baseInstructions} onChange={(e) => patch({ baseInstructions: e.target.value })} />
             )}
@@ -55,7 +58,7 @@ export function AiSettingsForm({ initial, models }: { initial: AiSettings; model
             disabled={draft.baseInstructions === DEFAULT_BASE_INSTRUCTIONS}
             onClick={() => patch({ baseInstructions: DEFAULT_BASE_INSTRUCTIONS })}
           >
-            Ripristina testo predefinito
+            {t("reset")}
           </Button>
           <FormError error={error} />
         </div>
@@ -72,7 +75,7 @@ export function AiSettingsForm({ initial, models }: { initial: AiSettings; model
                 monthlyBudgetUsd: num(draft.monthlyBudgetUsd),
                 triageBackfillDays: num(draft.triageBackfillDays),
               }),
-            { success: "Assistente salvato", then: commit },
+            { success: t("saved"), then: commit },
           )
         }
       />

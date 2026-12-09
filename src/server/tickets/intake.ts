@@ -41,6 +41,7 @@ type Message = typeof mailMessage.$inferSelect;
 
 // ── Deciding ─────────────────────────────────────────────────────────────────────────────────
 
+// i18n: data (stored in `ticket_mail_link.reason`)
 /** Senders that must never be answered or turned into a ticket, whatever the subject says. */
 function senderReason(db: Db, m: Message, own: Set<string>): string | null {
   const from = normalizeEmail(m.fromAddress);
@@ -54,6 +55,7 @@ function senderReason(db: Db, m: Message, own: Set<string>): string | null {
   return null;
 }
 
+// i18n: data (stored in `ticket_mail_link.reason`)
 /** Extra reasons that only stop a NEW ticket (a reply to an existing one is still welcome). */
 function newTicketReason(m: Message): string | null {
   if (m.category && IGNORED_CATEGORIES.has(m.category)) return `categoria della Posta: ${m.category}`;

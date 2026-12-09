@@ -1,4 +1,7 @@
 import { formatMailDateFull } from "@/components/mail/primitives";
+import type { Locale } from "@/i18n/locales";
+import mailClient from "@/i18n/messages/mail-client";
+import { tFor } from "@/i18n/translate";
 import { bodyUrl } from "./message-frame";
 
 export type PrintHeader = { subject: string; from: string; to: string; date: number };
@@ -7,7 +10,8 @@ export type PrintHeader = { subject: string; from: string; to: string; date: num
  * Prints one email: its sanitized document in a hidden frame (no scripts), with the header lines
  * added as text. `onError` runs when the document cannot be loaded.
  */
-export function printMessage(messageId: string, header: PrintHeader, onError: () => void): void {
+export function printMessage(messageId: string, header: PrintHeader, onError: () => void, locale: Locale = "it"): void {
+  const t = tFor(mailClient, locale);
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-same-origin allow-modals");
   frame.setAttribute("aria-hidden", "true");
@@ -21,7 +25,7 @@ export function printMessage(messageId: string, header: PrintHeader, onError: ()
     }
     const head = doc.createElement("div");
     head.style.cssText = "border-bottom:1px solid #999;margin-bottom:16px;padding-bottom:8px;font:13px/1.5 sans-serif";
-    const lines = [header.subject, `Da: ${header.from}`, `A: ${header.to}`, formatMailDateFull(new Date(header.date))];
+    const lines = [header.subject, t("print.from", { value: header.from }), t("print.to", { value: header.to }), formatMailDateFull(new Date(header.date), locale)];
     lines.forEach((text, i) => {
       const line = doc.createElement("div");
       line.textContent = text;

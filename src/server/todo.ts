@@ -22,13 +22,18 @@ import { quoteFollowUp, type QuoteHint } from "@/domain/quote-follow-up";
 import { addDaysKey, romeDateKey, romeToUtc } from "@/domain/rome-time";
 import { isTerminal, suggestedNext } from "@/domain/status";
 import { loadJobCatalogs } from "@/server/categories";
-import { UserError } from "@/server/errors";
+import { userError } from "@/server/errors";
 import { jobDueByJob, listEvents, type CalendarEvent } from "@/server/events";
 import { listJobs } from "@/server/job-list";
 import { getSettings } from "@/server/settings";
 import { currentStatusWhatsAppUrls } from "@/server/status";
+import msg from "@/i18n/messages/server-core";
+import { ref, renderRef } from "@/i18n/ref";
+import storedMessages from "@/i18n/messages/server-stored";
+import type { Locale } from "@/i18n/locales";
+import { tFor } from "@/i18n/translate";
 
-export const PIN_INVALID = "Questa voce non è più nella tua lista";
+export const PIN_INVALID = renderRef(ref(msg, "todo.pinInvalid"), "it");
 
 export type TodoData = {
   /** My calendar events of today (Rome). */
@@ -56,7 +61,7 @@ function shortCustomer(c: { kind: string; name: string; companyName: string | nu
 }
 
 /** Reminders for my jobs whose current quote version awaits an answer (proposta_inviata, no response yet). */
-function quoteHints(db: Db, jobIds: string[], now: Date): Map<string, QuoteHint> {
+function quoteHints(db: Db, jobIds: string[], now: Date, locale: Locale): Map<string, QuoteHint> {
   const out = new Map<string, QuoteHint>();
   if (jobIds.length === 0) return out;
   const validityDays = getSettings(db).quote.validityDays;
@@ -68,23 +73,23 @@ function quoteHints(db: Db, jobIds: string[], now: Date): Map<string, QuoteHint>
     .all();
   for (const r of rows) {
     if (r.response) continue;
-    const hint = quoteFollowUp(r, now, validityDays);
+    const hint = quoteFollowUp(r, now, validityDays, locale);
     if (hint) out.set(r.id, hint);
   }
   return out;
 }
 
 /** My list: open jobs assigned to me, my open tasks (tasks of closed jobs are frozen: left out). */
-function myItems(db: Db, userId: string, now: Date, baseUrl?: string): { items: TodoItem[]; jobs: TodoJob[] } {
+function myItems(db: Db, userId: string, now: Date, baseUrl?: string, locale: Locale = "it"): { items: TodoItem[]; jobs: TodoJob[] } {
   // every open job of mine (no list cap: a dropped job would vanish from the home and the badge)
-  const rows = listJobs(db, { assigneeId: userId, status: "aperte" }, null);
+  const rows = listJobs(db, { assigneeId: userId, status: "aperte", locale }, null);
   const jobIds = rows.map((r) => r.id);
   // a past consegna / appuntamento is history: only a missed "scadenza" makes a job overdue
   const due = jobDueByJob(db, jobIds, now, { overdueKinds: ["scadenza"] });
   const waitingUrls = baseUrl
     ? currentStatusWhatsAppUrls(db, rows.filter((r) => WAITING_STATUSES.includes(r.status)).map((r) => r.id), baseUrl)
     : null;
-  const hints = quoteHints(db, jobIds, now);
+  const hints = quoteHints(db, jobIds, now, locale);
   const openTasks = new Map(
     jobIds.length
       ? db
@@ -130,7 +135,7 @@ function myItems(db: Db, userId: string, now: Date, baseUrl?: string): { items: 
     .where(and(eq(task.assigneeId, userId), isNull(task.doneAt)))
     .orderBy(asc(task.createdAt))
     .all();
-  const taskJobCats = loadJobCatalogs(db, taskRows.flatMap((r) => (r.task.jobId ? [r.task.jobId] : [])));
+  const taskJobCats = loadJobCatalogs(db, taskRows.flatMap((r) => (r.task.jobId ? [r.task.jobId] : [])), locale);
   const tasks: TodoTask[] = taskRows
     .filter((r) => !r.jobStatus || !isTerminal(r.jobStatus))
     .map(({ task: t, jobCode, jobUrgency, creator }) => ({
@@ -141,7 +146,7 @@ function myItems(db: Db, userId: string, now: Date, baseUrl?: string): { items: 
       createdAt: t.createdAt,
       createdById: t.createdById,
       assigneeId: t.assigneeId,
-      assignedBy: t.createdById !== userId ? (creator ?? "Utente rimosso") : null,
+      assignedBy: t.createdById !== userId ? (creator ?? tFor(storedMessages, locale)("person.removedUser")) : null,
       job: t.jobId && jobCode && jobUrgency ? { id: t.jobId, code: jobCode, categories: taskJobCats.get(t.jobId)?.categories ?? [], urgency: jobUrgency } : null,
     }));
   return { items: [...jobs, ...tasks], jobs };
@@ -169,8 +174,8 @@ function userOrder(db: Db, userId: string): OrderEntry[] {
  * deleted task) are ignored, not deleted: reopening brings the item back where it was pinned.
  * `baseUrl` adds the WhatsApp reminder link to the jobs waiting on the customer.
  */
-export function getTodo(db: Db, userId: string, now: Date, opts: { baseUrl?: string } = {}): TodoData {
-  const { items, jobs } = myItems(db, userId, now, opts.baseUrl);
+export function getTodo(db: Db, userId: string, now: Date, opts: { baseUrl?: string; locale?: Locale } = {}): TodoData {
+  const { items, jobs } = myItems(db, userId, now, opts.baseUrl, opts.locale);
   const order = userOrder(db, userId);
   const ranked = rankTodo(items, userPins(db, userId), now, order);
   const saved = new Set(order.map((o) => itemKey(o.kind, o.refId)));
@@ -178,7 +183,7 @@ export function getTodo(db: Db, userId: string, now: Date, opts: { baseUrl?: str
   const counts: Record<string, number> = {};
   for (const j of jobs) for (const c of j.categories) counts[c.id] = (counts[c.id] ?? 0) + 1;
   return {
-    todayEvents: listEvents(db, { from: romeToUtc(today), to: romeToUtc(addDaysKey(today, 1)), userId }),
+    todayEvents: listEvents(db, { from: romeToUtc(today), to: romeToUtc(addDaysKey(today, 1)), userId, locale: opts.locale }),
     ...ranked,
     manualOrder: ranked.todo.some((x) => saved.has(itemKey(x.kind, x.id))),
     counts,
@@ -217,7 +222,7 @@ export function pinItem(db: Db, userId: string, kind: PinKind, refId: string): P
       .where(and(eq(todoPin.userId, userId), eq(todoPin.kind, kind), eq(todoPin.refId, refId)))
       .get();
     if (existing) return existing;
-    if (!inMyList(tx, userId, kind, refId)) throw new UserError(PIN_INVALID);
+    if (!inMyList(tx, userId, kind, refId)) throw userError(msg, "todo.pinInvalid");
     const last = tx.select({ p: max(todoPin.position) }).from(todoPin).where(eq(todoPin.userId, userId)).get()?.p;
     return tx
       .insert(todoPin)

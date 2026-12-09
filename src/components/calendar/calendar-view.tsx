@@ -5,6 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useLocale, useT } from "@/i18n/client";
+import calendarView from "@/i18n/messages/calendar-view";
+import type { Locale } from "@/i18n/locales";
 import {
   dayLabel,
   groupByDay,
@@ -23,13 +26,6 @@ import { AgendaView } from "./agenda-view";
 import { draftFromEvent, EventDialog, newDraft, type CalendarUser, type EventDraft } from "./event-dialog";
 import { MonthView } from "./month-view";
 import { WeekView } from "./week-view";
-
-const VIEW_LABEL: Record<CalView, string> = { mese: "Mese", settimana: "Settimana", agenda: "Agenda" };
-const NAV_LABEL: Record<CalView, [string, string]> = {
-  mese: ["Mese precedente", "Mese successivo"],
-  settimana: ["Settimana precedente", "Settimana successiva"],
-  agenda: ["Giorni precedenti", "Giorni successivi"],
-};
 
 type Chip = { /** Needed when two chips can share an href. */ key?: string; href: string; label: string; active: boolean; dot?: string; /** Toggle in a multi-select group: state is in the link name, not announced as the current page. */ multi?: boolean };
 
@@ -61,13 +57,13 @@ function ChipGroup({ label, chips }: { label: string; chips: Chip[] }) {
 }
 
 /** "30 nov – 6 dic 2026", "2 – 15 dic 2026", "dicembre 2026". */
-function periodTitle(view: CalView, date: string): string {
-  if (view === "mese") return dayLabel(monthStartKey(date), "LLLL yyyy");
+function periodTitle(view: CalView, date: string, locale: Locale): string {
+  if (view === "mese") return dayLabel(monthStartKey(date), "LLLL yyyy", locale);
   const { startKey, endKey } = viewRange(view, date);
   const last = addDaysKey(endKey, -1);
-  if (startKey.slice(0, 4) !== last.slice(0, 4)) return `${dayLabel(startKey, "d MMM yyyy")} – ${dayLabel(last, "d MMM yyyy")}`;
-  if (startKey.slice(0, 7) !== last.slice(0, 7)) return `${dayLabel(startKey, "d MMM")} – ${dayLabel(last, "d MMM yyyy")}`;
-  return `${dayLabel(startKey, "d")} – ${dayLabel(last, "d MMM yyyy")}`;
+  if (startKey.slice(0, 4) !== last.slice(0, 4)) return `${dayLabel(startKey, "d MMM yyyy", locale)} – ${dayLabel(last, "d MMM yyyy", locale)}`;
+  if (startKey.slice(0, 7) !== last.slice(0, 7)) return `${dayLabel(startKey, "d MMM", locale)} – ${dayLabel(last, "d MMM yyyy", locale)}`;
+  return `${dayLabel(startKey, "d", locale)} – ${dayLabel(last, "d MMM yyyy", locale)}`;
 }
 
 type State = { view: CalView | null; date: string; who: CalWho; categoryIds: string[] };
@@ -99,6 +95,14 @@ export function CalendarView({
   meId,
   categories,
 }: State & { today: string; events: CalendarEvent[]; users: CalendarUser[]; meId: string; /** The filter chips: active categories, plus the archived ones that are selected. */ categories: CategoryRef[] }) {
+  const t = useT(calendarView);
+  const locale = useLocale();
+  const viewLabel: Record<CalView, string> = { mese: t("view.mese"), settimana: t("view.settimana"), agenda: t("view.agenda") };
+  const navLabel: Record<CalView, { prev: string; next: string }> = {
+    mese: { prev: t("prev.mese"), next: t("next.mese") },
+    settimana: { prev: t("prev.settimana"), next: t("next.settimana") },
+    agenda: { prev: t("prev.agenda"), next: t("next.agenda") },
+  };
   const router = useRouter();
   const hydrated = useHydrated();
   const isMobile = useIsMobile();
@@ -123,13 +127,13 @@ export function CalendarView({
     const r = viewRange(v, date);
     const byDay = groupByDay(events, r.startKey, r.endKey);
     const titleId = `cal-title-${v}`;
-    const [prevLabel, nextLabel] = NAV_LABEL[v];
+    const { prev: prevLabel, next: nextLabel } = navLabel[v];
     const navView = auto ? null : v;
     return (
       <>
         <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-3">
           <h2 id={titleId} className="order-1 min-w-0 flex-1 text-lg font-semibold first-letter:uppercase md:order-2 md:flex-none">
-            {periodTitle(v, date)}
+            {periodTitle(v, date, locale)}
           </h2>
           <div className="order-2 flex items-center gap-1 md:order-1">
             <Button asChild variant="outline" size="icon" className="size-11 md:size-9">
@@ -139,7 +143,7 @@ export function CalendarView({
             </Button>
             <Button asChild variant="outline" className="h-11 md:h-9">
               <Link href={href({ view: navView, date: "" })} scroll={false}>
-                Oggi
+                {t("today")}
               </Link>
             </Button>
             <Button asChild variant="outline" size="icon" className="size-11 md:size-9">
@@ -148,7 +152,7 @@ export function CalendarView({
               </Link>
             </Button>
           </div>
-          <nav aria-label="Vista" className="order-3 w-full md:ml-auto md:w-auto">
+          <nav aria-label={t("viewGroup")} className="order-3 w-full md:ml-auto md:w-auto">
             <ul className="grid grid-cols-3 rounded-lg bg-muted p-1">
               {(["mese", "settimana", "agenda"] as const).map((k) => (
                 <li key={k}>
@@ -161,7 +165,7 @@ export function CalendarView({
                       k === v && "bg-background text-foreground shadow-sm",
                     )}
                   >
-                    {VIEW_LABEL[k]}
+                    {viewLabel[k]}
                   </Link>
                 </li>
               ))}
@@ -216,7 +220,7 @@ export function CalendarView({
   return (
     <div data-hydrated={hydrated}>
       <div className="mb-5 flex items-start justify-between gap-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Calendario</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">{t("heading")}</h1>
         <Button
           type="button"
           className="h-11 md:h-9"
@@ -224,18 +228,18 @@ export function CalendarView({
           disabled={!hydrated}
         >
           <Plus aria-hidden />
-          Nuovo
+          {t("new")}
           {/* phones show "Nuovo", the name is always "Nuovo appuntamento" */}
-          <span className="sr-only -ml-0.5 md:not-sr-only"> appuntamento</span>
+          <span className="sr-only -ml-0.5 md:not-sr-only">{t("newAppointment")}</span>
         </Button>
       </div>
       <div className="-mx-4 mb-5 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:overflow-visible md:px-0">
         <div className="flex w-max items-center gap-3 md:w-auto md:flex-wrap">
           <ChipGroup
-            label="Persone"
+            label={t("persons")}
             chips={[
-              { href: href({ who: "tutti" }), label: "Tutti", active: who === "tutti" },
-              { href: href({ who: "miei" }), label: "Solo miei", active: who === "miei" },
+              { href: href({ who: "tutti" }), label: t("all"), active: who === "tutti" },
+              { href: href({ who: "miei" }), label: t("mine"), active: who === "miei" },
               ...users
                 .filter((u) => u.id !== meId)
                 .map((u) => ({ href: href({ who: u.id }), label: u.name, active: who === u.id })),
@@ -243,9 +247,9 @@ export function CalendarView({
           />
           <span aria-hidden className="h-6 w-px bg-border" />
           <ChipGroup
-            label="Categorie"
+            label={t("categories")}
             chips={[
-              { key: "tutte", href: href({ categoryIds: [] }), label: "Tutte", active: categoryIds.length === 0 },
+              { key: "tutte", href: href({ categoryIds: [] }), label: t("allCategories"), active: categoryIds.length === 0 },
               ...categories.map((c) => ({
                 // a second click on an active category removes it from the filter
                 key: `categoria:${c.id}`,

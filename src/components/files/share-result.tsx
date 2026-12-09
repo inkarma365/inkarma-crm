@@ -6,6 +6,8 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useT } from "@/i18n/client";
+import filesShareForm from "@/i18n/messages/files-share-form";
 
 /** Copies text to the clipboard; falls back to a hidden textarea where the async API is missing (plain http, old WebView). */
 export async function copyText(text: string): Promise<boolean> {
@@ -32,6 +34,7 @@ export async function copyText(text: string): Promise<boolean> {
 
 /** The link just created, with "Copia". Shown at the end of "Condividi" and of "Nuovo trasferimento". */
 export function ShareResult({ url, shareId, summary, onClose }: { url: string; shareId: string; summary?: string; onClose?: () => void }) {
+  const t = useT(filesShareForm);
   const [copied, setCopied] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -39,11 +42,11 @@ export function ShareResult({ url, shareId, summary, onClose }: { url: string; s
     const ok = await copyText(url);
     if (ok) {
       setCopied(true);
-      toast.success("Link copiato");
+      toast.success(t("result.copiedToast"));
       window.setTimeout(() => setCopied(false), 2500);
     } else {
       inputRef.current?.select();
-      toast.error("Non riesco a copiare: seleziona il link e copialo a mano");
+      toast.error(t("result.copyFailed"));
     }
   }
 
@@ -54,12 +57,12 @@ export function ShareResult({ url, shareId, summary, onClose }: { url: string; s
           <Check className="size-5" aria-hidden />
         </span>
         <p className="text-sm font-medium" role="status">
-          {summary ?? "Il link è pronto."}
+          {summary ?? t("result.ready")}
         </p>
       </div>
       <div className="grid gap-2">
         <label htmlFor="share-url" className="text-sm font-medium">
-          Link da condividere
+          {t("result.share")}
         </label>
         <div className="flex gap-2">
           <div className="relative flex-1">
@@ -68,7 +71,7 @@ export function ShareResult({ url, shareId, summary, onClose }: { url: string; s
           </div>
           <Button type="button" className="h-11 md:h-9" onClick={copy}>
             {copied ? <Check aria-hidden /> : <Copy aria-hidden />}
-            {copied ? "Copiato" : "Copia"}
+            {copied ? t("result.copied") : t("result.copy")}
           </Button>
         </div>
       </div>
@@ -76,12 +79,12 @@ export function ShareResult({ url, shareId, summary, onClose }: { url: string; s
         <Button asChild variant="outline" className="h-11 md:h-9">
           <Link href={`/file/condivisioni/${shareId}`}>
             <ExternalLink aria-hidden />
-            Vedi chi scarica
+            {t("result.seeWho")}
           </Link>
         </Button>
         {onClose && (
           <Button type="button" className="h-11 md:h-9" onClick={onClose}>
-            Fatto
+            {t("result.done")}
           </Button>
         )}
       </div>

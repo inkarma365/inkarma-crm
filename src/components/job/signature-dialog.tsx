@@ -16,13 +16,24 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { DECLARATION, NO_EMAIL, receiptPath } from "@/domain/documents";
-import { cleanPersonName, NAME_MAX, personNameError } from "@/domain/person-name";
-import { formatDate } from "@/lib/format";
+import { DECLARATION, receiptPath } from "@/domain/documents";
+import { cleanPersonName, NAME_ERROR, NAME_MAX, NAME_TOO_LONG, personNameError } from "@/domain/person-name";
 import { resizePhoto } from "@/lib/image-resize";
+import { useFormat, useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import jobsSignature from "@/i18n/messages/jobs-signature";
+import type { Translator } from "@/i18n/translate";
 
 const SCAN_MAX_BYTES = 8 * 1024 * 1024;
 const SCAN_IMAGE_MIMES = ["image/webp", "image/jpeg", "image/png"];
+type SignT = Translator<typeof jobsSignature.it>;
+
+/** The person-name rule (domain, Italian) with the operator's text. */
+function nameErrorText(name: string, t: SignT): string | null {
+  const error = personNameError(name);
+  if (error === null) return null;
+  return error === NAME_ERROR ? t("dialog.name.required") : error === NAME_TOO_LONG ? t("dialog.name.tooLong", { max: NAME_MAX }) : error;
+}
 
 /** Remounts the dialog body on every opening (fresh state). */
 function useOpenGeneration(open: boolean): number {
@@ -75,6 +86,8 @@ function ScreenForm({
   customerEmail,
   code,
 }: DialogProps & { defaultName: string; customerEmail: string | null; code: string }) {
+  const t = useT(jobsSignature);
+  const tc = useT(common);
   const ids = { name: useId(), error: useId(), emailReason: useId() };
   const padRef = useRef<SignaturePadHandle>(null);
   const nameRef = useRef<HTMLInputElement>(null);
@@ -87,14 +100,14 @@ function ScreenForm({
 
   function confirm(e: React.FormEvent) {
     e.preventDefault();
-    const nameError = personNameError(name);
+    const nameError = nameErrorText(name, t);
     if (nameError) {
       setError({ field: "name", message: nameError });
       nameRef.current?.focus();
       return;
     }
     const png = padRef.current?.toPng();
-    if (!png) return setError({ field: null, message: "Firma mancante: firma nel riquadro" });
+    if (!png) return setError({ field: null, message: t("dialog.screen.missing") });
     setError(null);
     start(async () => {
       const r = await saveScreenSignatureAction(jobId, png, cleanPersonName(name), replace);
@@ -106,7 +119,7 @@ function ScreenForm({
   function sendEmail() {
     startSend(async () => {
       const r = await sendReceiptEmailAction(jobId);
-      if (r.ok) toast.success(`Scheda progetto firmata inviata a ${r.email}`);
+      if (r.ok) toast.success(t("dialog.screen.sent", { email: r.email }));
       else toast.error(r.error);
     });
   }
@@ -115,23 +128,21 @@ function ScreenForm({
     return (
       <div className="grid gap-4">
         <DialogHeader>
-          <DialogTitle>Firma del cliente</DialogTitle>
-          <DialogDescription className="sr-only">Firma salvata</DialogDescription>
+          <DialogTitle>{t("dialog.screen.title")}</DialogTitle>
+          <DialogDescription className="sr-only">{t("dialog.screen.savedAria")}</DialogDescription>
         </DialogHeader>
         <div role="status" className="flex gap-3 rounded-lg border border-emerald-600/25 bg-emerald-500/8 p-4 text-emerald-900 dark:text-emerald-100">
           <CircleCheck className="mt-0.5 size-5 shrink-0" aria-hidden />
           <div>
-            <p className="font-semibold">Scheda progetto firmata</p>
-            <p className="text-sm opacity-90">
-              Progetto {code}, firmata sullo schermo da {signedBy}. Stampala o inviala al cliente.
-            </p>
+            <p className="font-semibold">{t("dialog.screen.savedTitle")}</p>
+            <p className="text-sm opacity-90">{t("dialog.screen.savedBody", { code, signedBy })}</p>
           </div>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
           <Button asChild className="h-11 md:h-9">
             <a href={receiptPath(jobId)} target="_blank" rel="noopener">
               <Printer aria-hidden />
-              Stampa scheda firmata
+              {t("dialog.screen.print")}
             </a>
           </Button>
           <div className="grid gap-1">
@@ -144,11 +155,11 @@ function ScreenForm({
               onClick={sendEmail}
             >
               {sending ? <Loader2 className="animate-spin" aria-hidden /> : <Mail aria-hidden />}
-              Invia scheda firmata via email
+              {t("dialog.screen.sendEmail")}
             </Button>
             {!customerEmail && (
               <p id={ids.emailReason} className="text-xs text-muted-foreground">
-                {NO_EMAIL}
+                {t("dialog.screen.noEmail")}
               </p>
             )}
           </div>
@@ -156,7 +167,7 @@ function ScreenForm({
         <DialogFooter>
           <DialogClose asChild>
             <Button type="button" variant="outline" className="h-11 md:h-9">
-              Chiudi
+              {tc("close")}
             </Button>
           </DialogClose>
         </DialogFooter>
@@ -167,14 +178,12 @@ function ScreenForm({
   return (
     <form onSubmit={confirm} className="grid gap-4" noValidate>
       <DialogHeader>
-        <DialogTitle>Firma del cliente</DialogTitle>
-        <DialogDescription>
-          Scheda del progetto {code}. Fai firmare il cliente sullo schermo: la firma viene stampata sulla scheda progetto.
-        </DialogDescription>
+        <DialogTitle>{t("dialog.screen.title")}</DialogTitle>
+        <DialogDescription>{t("dialog.screen.subtitle", { code })}</DialogDescription>
       </DialogHeader>
       {replace && <ReplaceWarning />}
       <div className="grid gap-2">
-        <Label htmlFor={ids.name}>Nome e cognome del firmatario</Label>
+        <Label htmlFor={ids.name}>{t("dialog.screen.nameLabel")}</Label>
         <Input
           ref={nameRef}
           id={ids.name}
@@ -183,7 +192,7 @@ function ScreenForm({
           value={name}
           onChange={(e) => {
             setName(e.target.value);
-            if (error?.field === "name" && !personNameError(e.target.value)) setError(null);
+            if (error?.field === "name" && !nameErrorText(e.target.value, t)) setError(null);
           }}
           aria-invalid={error?.field === "name" || undefined}
           aria-describedby={error ? ids.error : undefined}
@@ -191,6 +200,7 @@ function ScreenForm({
           disabled={pending}
         />
       </div>
+      {/* i18n: customer-facing. Declaration of the signed sheet: legal text, stays in Italian */}
       <p className="text-sm font-medium">{DECLARATION}.</p>
       <SignaturePadField ref={padRef} onEmptyChange={setEmpty} disabled={pending} />
       {error && (
@@ -201,12 +211,12 @@ function ScreenForm({
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className="h-11 md:h-9" disabled={pending}>
-            Annulla
+            {tc("cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className="h-11 md:h-9" disabled={empty || pending}>
           {pending ? <Loader2 className="animate-spin" aria-hidden /> : <PenLine aria-hidden />}
-          Conferma
+          {tc("confirm")}
         </Button>
       </DialogFooter>
     </form>
@@ -214,10 +224,11 @@ function ScreenForm({
 }
 
 function ReplaceWarning() {
+  const t = useT(jobsSignature);
   return (
     <p className="flex gap-2 rounded-lg border border-amber-600/30 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
       <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <span>La firma attuale verrà sostituita; resta archiviata nella cronologia del progetto.</span>
+      <span>{t("dialog.warn")}</span>
     </p>
   );
 }
@@ -227,24 +238,25 @@ function ReplaceWarning() {
 // ---------------------------------------------------------------------------------------------
 
 /** Copies text to the clipboard; falls back to selecting the field when the API is unavailable. */
-async function copyText(text: string, field: HTMLInputElement | null) {
+async function copyText(text: string, field: HTMLInputElement | null, t: SignT) {
   try {
     await navigator.clipboard.writeText(text);
-    toast.success("Link copiato");
+    toast.success(t("card.link.copied"));
   } catch {
     field?.select();
-    toast.message("Seleziona il link e copialo");
+    toast.message(t("dialog.share.selectHint"));
   }
 }
 
 /** "Copia link" + "Invia su WhatsApp" (disabled with a visible reason when the phone is invalid). */
 export function SignLinkShare({ url, whatsappUrl }: { url: string; whatsappUrl: string | null }) {
+  const t = useT(jobsSignature);
   const ids = { link: useId(), wa: useId() };
   const fieldRef = useRef<HTMLInputElement>(null);
   return (
     <div className="grid gap-3">
       <div className="grid gap-2">
-        <Label htmlFor={ids.link}>Link per la firma</Label>
+        <Label htmlFor={ids.link}>{t("dialog.share.linkLabel")}</Label>
         <Input
           ref={fieldRef}
           id={ids.link}
@@ -255,26 +267,26 @@ export function SignLinkShare({ url, whatsappUrl }: { url: string; whatsappUrl: 
         />
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
-        <Button type="button" variant="outline" className="h-11 md:h-9" onClick={() => copyText(url, fieldRef.current)}>
+        <Button type="button" variant="outline" className="h-11 md:h-9" onClick={() => copyText(url, fieldRef.current, t)}>
           <Copy aria-hidden />
-          Copia link
+          {t("dialog.share.copy")}
         </Button>
         <div className="grid gap-1">
           {whatsappUrl ? (
             <Button asChild variant="outline" className="h-11 md:h-9">
               <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
                 <MessageCircle aria-hidden />
-                Invia su WhatsApp
+                {t("dialog.share.whatsapp")}
               </a>
             </Button>
           ) : (
             <>
               <Button type="button" variant="outline" className="h-11 md:h-9" disabled aria-describedby={ids.wa}>
                 <MessageCircle aria-hidden />
-                Invia su WhatsApp
+                {t("dialog.share.whatsapp")}
               </Button>
               <p id={ids.wa} className="text-xs text-muted-foreground">
-                Numero di telefono del cliente mancante o non valido
+                {t("dialog.share.whatsappMissing")}
               </p>
             </>
           )}
@@ -303,6 +315,9 @@ export function SignLinkDialog({ customerEmail, activeLink, updatedAt, ...p }: S
 
 function SignLinkForm({ jobId, replace, customerEmail, activeLink, updatedAt }: SignLinkProps) {
   const router = useRouter();
+  const t = useT(jobsSignature);
+  const tc = useT(common);
+  const format = useFormat();
   const [result, setResult] = useState<SignLinkOk | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -323,19 +338,19 @@ function SignLinkForm({ jobId, replace, customerEmail, activeLink, updatedAt }: 
   return (
     <div className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>Invia link per firmare</DialogTitle>
+        <DialogTitle>{t("dialog.link.title")}</DialogTitle>
         <DialogDescription>
           {result
-            ? `Link valido fino al ${formatDate(result.expiresAt)}.`
+            ? t("dialog.link.validUntil", { date: format.date(result.expiresAt) })
             : customerEmail
-              ? `Invieremo a ${customerEmail} un link personale, valido 14 giorni, con la scheda progetto in allegato: il cliente legge le condizioni e firma dal telefono.`
-              : "Il cliente non ha un'email: crea il link e invialo su WhatsApp o copialo dove preferisci. È valido 14 giorni."}
+              ? t("dialog.link.withEmail", { email: customerEmail })
+              : t("dialog.link.noEmail")}
         </DialogDescription>
       </DialogHeader>
       {!result && replace && <ReplaceWarning />}
       {!result && activeLink && !activeLink.expired && (
         <p className="text-sm text-muted-foreground">
-          Il link già inviato (valido fino al {formatDate(activeLink.expiresAt)}) smetterà di funzionare.
+          {t("dialog.link.previous", { date: format.date(activeLink.expiresAt) })}
         </p>
       )}
       {result && (
@@ -351,8 +366,8 @@ function SignLinkForm({ jobId, replace, customerEmail, activeLink, updatedAt }: 
             {result.emailedTo ? <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden /> : <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />}
             <span>
               {result.emailedTo
-                ? `Email inviata a ${result.emailedTo} con la scheda progetto in allegato.`
-                : (result.emailError ?? "Il cliente non ha un'email: invia il link su WhatsApp o copialo.")}
+                ? t("dialog.link.emailSent", { email: result.emailedTo })
+                : (result.emailError ?? t("dialog.link.noEmailHint"))}
             </span>
           </p>
           <SignLinkShare url={result.url} whatsappUrl={result.whatsappUrl} />
@@ -366,13 +381,13 @@ function SignLinkForm({ jobId, replace, customerEmail, activeLink, updatedAt }: 
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className="h-11 md:h-9" disabled={pending}>
-            {result ? "Chiudi" : "Annulla"}
+            {result ? t("dialog.link.close") : tc("cancel")}
           </Button>
         </DialogClose>
         {!result && (
           <Button type="button" className="h-11 md:h-9" disabled={pending} onClick={create}>
             {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
-            {customerEmail ? "Crea e invia link" : "Crea link"}
+            {customerEmail ? t("dialog.link.createAndSend") : t("dialog.link.create")}
           </Button>
         )}
       </DialogFooter>
@@ -384,18 +399,18 @@ function SignLinkForm({ jobId, replace, customerEmail, activeLink, updatedAt }: 
 // Paper
 // ---------------------------------------------------------------------------------------------
 
-/** Image → resized (like photos); PDF → as is. Returns the blob or an Italian error. */
-async function prepareScan(file: File): Promise<Blob | string> {
+/** Image → resized (like photos); PDF → as is. Returns the blob or an error message for the operator. */
+async function prepareScan(file: File, t: SignT): Promise<Blob | string> {
   if (file.type === "application/pdf") {
-    return file.size > SCAN_MAX_BYTES ? "File troppo grande (massimo 8 MB)" : file;
+    return file.size > SCAN_MAX_BYTES ? t("dialog.scan.tooLarge") : file;
   }
-  if (!file.type.startsWith("image/") && file.type !== "") return "Formato non supportato: usa una foto (JPG, PNG, WebP) o un PDF";
+  if (!file.type.startsWith("image/") && file.type !== "") return t("dialog.scan.badFormat");
   try {
     const out = await resizePhoto(file);
-    return out.size > SCAN_MAX_BYTES ? "File troppo grande (massimo 8 MB)" : out;
+    return out.size > SCAN_MAX_BYTES ? t("dialog.scan.tooLarge") : out;
   } catch {
-    if (!SCAN_IMAGE_MIMES.includes(file.type)) return "Formato non supportato: usa una foto (JPG, PNG, WebP) o un PDF";
-    return file.size > SCAN_MAX_BYTES ? "File troppo grande (massimo 8 MB)" : file;
+    if (!SCAN_IMAGE_MIMES.includes(file.type)) return t("dialog.scan.badFormat");
+    return file.size > SCAN_MAX_BYTES ? t("dialog.scan.tooLarge") : file;
   }
 }
 
@@ -411,6 +426,8 @@ export function PaperSignatureDialog(p: DialogProps) {
 }
 
 function PaperForm({ jobId, replace, onOpenChange }: DialogProps) {
+  const t = useT(jobsSignature);
+  const tc = useT(common);
   const ids = { file: useId(), help: useId() };
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -422,14 +439,14 @@ function PaperForm({ jobId, replace, onOpenChange }: DialogProps) {
     start(async () => {
       const fd = new FormData();
       if (file) {
-        const blob = await prepareScan(file);
+        const blob = await prepareScan(file, t);
         if (typeof blob === "string") return setError(blob);
         fd.append("file", blob, file.name);
       }
       if (replace) fd.append("replace", "1");
       const r = await markPaperSignedAction(jobId, fd);
       if (!r.ok) return setError(r.error);
-      toast.success("Scheda progetto firmata su carta");
+      toast.success(t("dialog.paper.saved"));
       onOpenChange(false);
     });
   }
@@ -437,14 +454,12 @@ function PaperForm({ jobId, replace, onOpenChange }: DialogProps) {
   return (
     <div className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>Firmata su carta</DialogTitle>
-        <DialogDescription>
-          Conferma che il cliente ha firmato la scheda progetto stampata. Puoi allegare una foto o il PDF della scansione.
-        </DialogDescription>
+        <DialogTitle>{t("dialog.paper.title")}</DialogTitle>
+        <DialogDescription>{t("dialog.paper.description")}</DialogDescription>
       </DialogHeader>
       {replace && <ReplaceWarning />}
       <div className="grid gap-2">
-        <Label htmlFor={ids.file}>Allega la scansione</Label>
+        <Label htmlFor={ids.file}>{t("dialog.paper.attach")}</Label>
         <input
           ref={inputRef}
           id={ids.file}
@@ -467,7 +482,7 @@ function PaperForm({ jobId, replace, onOpenChange }: DialogProps) {
               variant="ghost"
               size="icon"
               className="size-11 md:size-8"
-              aria-label="Rimuovi la scansione"
+              aria-label={t("dialog.paper.remove")}
               disabled={pending}
               onClick={() => {
                 setFile(null);
@@ -480,11 +495,11 @@ function PaperForm({ jobId, replace, onOpenChange }: DialogProps) {
         ) : (
           <Button type="button" variant="outline" className="h-11 md:h-9" disabled={pending} onClick={() => inputRef.current?.click()}>
             <FileUp aria-hidden />
-            Scegli foto o PDF
+            {t("dialog.paper.pick")}
           </Button>
         )}
         <p id={ids.help} className="text-xs text-muted-foreground">
-          Facoltativa. Le foto vengono ridimensionate; PDF fino a 8 MB.
+          {t("dialog.paper.help")}
         </p>
       </div>
       {error && (
@@ -495,12 +510,12 @@ function PaperForm({ jobId, replace, onOpenChange }: DialogProps) {
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className="h-11 md:h-9" disabled={pending}>
-            Annulla
+            {tc("cancel")}
           </Button>
         </DialogClose>
         <Button type="button" className="h-11 md:h-9" disabled={pending} onClick={confirm}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          Conferma firma su carta
+          {t("dialog.paper.confirm")}
         </Button>
       </DialogFooter>
     </div>

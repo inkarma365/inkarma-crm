@@ -21,6 +21,10 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { projectHref } from "@/domain/paths";
 import { EVENT_KIND_LABELS, EVENT_KINDS, KIND_DURATION, dayLabel, type EventKind } from "@/domain/calendar";
 import { romeDateKey, romeTime } from "@/domain/rome-time";
+import { useLocale, useT } from "@/i18n/client";
+import calendarEvent from "@/i18n/messages/calendar-event";
+import common from "@/i18n/messages/common";
+import labels from "@/i18n/messages/labels";
 import { cn, HIT_44 } from "@/lib/utils";
 import type { CalendarEvent } from "@/server/events";
 import { KIND_ICON } from "./event-style";
@@ -67,6 +71,7 @@ export function newDraft(o: {
   }
   const duration = KIND_DURATION[kind];
   return {
+    // the title is shared data (team, ICS, Google): its default is Italian whoever creates the event
     title: o.job ? EVENT_KIND_LABELS[kind] : "",
     kind,
     allDay: duration === "allDay" && !o.time,
@@ -157,11 +162,16 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
   const [error, setError] = useState<{ field: Field | null; message: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [pending, start] = useTransition();
+  const t = useT(calendarEvent);
+  const tc = useT(common);
+  const tl = useT(labels);
+  const locale = useLocale();
+  const kindLabel = (kind: EventKind) => tl(`events.kind.${kind}` as const);
   const editing = !!draft.id;
   // people no longer active are kept on the event until someone removes them here
   const people = [
     ...users,
-    ...draft.assigneeIds.filter((id) => !users.some((u) => u.id === id)).map((id) => ({ id, name: "Utente disattivato" })),
+    ...draft.assigneeIds.filter((id) => !users.some((u) => u.id === id)).map((id) => ({ id, name: t("dialog.inactiveUser") })),
   ];
 
   const set = <K extends keyof EventDraft>(k: K, val: EventDraft[K]) => setV((p) => ({ ...p, [k]: val }));
@@ -179,14 +189,14 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
   }
 
   function validate(): { field: Field; message: string } | null {
-    if (!v.title.trim()) return { field: "title", message: "Scrivi un titolo" };
-    if (!v.date) return { field: "date", message: "Data non valida" };
+    if (!v.title.trim()) return { field: "title", message: t("validation.title") };
+    if (!v.date) return { field: "date", message: t("validation.date") };
     if (!v.allDay) {
-      if (!v.startTime) return { field: "startTime", message: "Indica l'ora di inizio" };
-      if (!v.endTime) return { field: "endTime", message: "Indica l'ora di fine" };
-      if (v.endTime <= v.startTime) return { field: "endTime", message: "L'ora di fine deve essere dopo l'inizio" };
+      if (!v.startTime) return { field: "startTime", message: t("validation.startTime") };
+      if (!v.endTime) return { field: "endTime", message: t("validation.endTime") };
+      if (v.endTime <= v.startTime) return { field: "endTime", message: t("validation.order") };
     }
-    if (v.assigneeIds.length === 0) return { field: "assigneeIds", message: "Scegli almeno una persona" };
+    if (v.assigneeIds.length === 0) return { field: "assigneeIds", message: t("validation.people") };
     return null;
   }
 
@@ -215,8 +225,8 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
         setError({ field: (r.field as Field) ?? null, message: r.error });
         return;
       }
-      toast.success(editing ? "Appuntamento aggiornato" : "Appuntamento aggiunto", {
-        description: `${dayLabel(v.date)}${v.allDay ? "" : `, ${v.startTime}–${v.endTime}`}`,
+      toast.success(editing ? t("toast.updated") : t("toast.added"), {
+        description: `${dayLabel(v.date, "EEEE d MMMM", locale)}${v.allDay ? "" : `, ${v.startTime}–${v.endTime}`}`,
       });
       onDone(r.date);
     });
@@ -230,7 +240,7 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
         setConfirmDelete(false);
         return;
       }
-      toast.success("Appuntamento eliminato");
+      toast.success(t("toast.deleted"));
       onDone(null);
     });
   }
@@ -244,11 +254,11 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
   return (
     <form onSubmit={submit} className="grid gap-5" noValidate>
       <DialogHeader>
-        <DialogTitle>{editing ? "Modifica appuntamento" : "Nuovo appuntamento"}</DialogTitle>
+        <DialogTitle>{editing ? t("dialog.titleEdit") : t("dialog.titleNew")}</DialogTitle>
         <DialogDescription>
           {v.job ? (
             <span className="inline-flex flex-wrap items-center gap-x-1.5">
-              Collegato al progetto
+              {t("dialog.linkedProject")}
               <Link
                 href={projectHref(v.job.id)}
                 className="inline-flex min-h-11 items-center gap-1 font-mono font-medium text-foreground underline-offset-4 hover:underline md:min-h-0"
@@ -258,19 +268,19 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
               </Link>
             </span>
           ) : (
-            "Le persone scelte ricevono una notifica e lo vedono nel loro calendario."
+            t("dialog.notifyHint")
           )}
         </DialogDescription>
       </DialogHeader>
 
       <div className="grid gap-2">
-        <Label htmlFor={ids.title}>Titolo</Label>
+        <Label htmlFor={ids.title}>{t("dialog.title")}</Label>
         <Input
           id={ids.title}
           value={v.title}
           maxLength={120}
           autoComplete="off"
-          placeholder="Es. Revisione bozze, chiamata con il cliente…"
+          placeholder={t("dialog.titlePlaceholder")}
           onChange={(e) => set("title", e.target.value)}
           aria-invalid={invalid("title")}
           aria-describedby={[ids.titleHint, describedBy("title")].filter(Boolean).join(" ")}
@@ -278,13 +288,13 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
           disabled={pending}
         />
         <p id={ids.titleHint} className="text-xs text-muted-foreground">
-          Compare nei calendari dei telefoni: non scrivere dati del cliente (il codice progetto basta).
+          {t("dialog.titleHint")}
         </p>
       </div>
 
       <div className="grid gap-2">
         <span id={ids.kind} className="text-sm leading-none font-medium">
-          Tipo
+          {t("dialog.kind")}
         </span>
         <ToggleGroup
           type="single"
@@ -305,7 +315,7 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
                 className="h-11 px-3 text-muted-foreground data-[state=on]:border-foreground/40 data-[state=on]:font-semibold data-[state=on]:text-foreground md:h-8"
               >
                 <Icon aria-hidden />
-                {EVENT_KIND_LABELS[k]}
+                {kindLabel(k)}
               </ToggleGroupItem>
             );
           })}
@@ -313,10 +323,10 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
       </div>
 
       <fieldset className="grid gap-3">
-        <legend className="sr-only">Quando</legend>
+        <legend className="sr-only">{t("dialog.when")}</legend>
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-3">
           <div className="grid gap-2">
-            <Label htmlFor={ids.date}>Data</Label>
+            <Label htmlFor={ids.date}>{t("dialog.date")}</Label>
             <Input
               id={ids.date}
               type="date"
@@ -341,14 +351,14 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
               disabled={pending}
             />
             <Label htmlFor={ids.allDay} className="font-normal">
-              Tutto il giorno
+              {t("dialog.allDay")}
             </Label>
           </div>
         </div>
         {!v.allDay && (
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-2">
-              <Label htmlFor={ids.start}>Dalle</Label>
+              <Label htmlFor={ids.start}>{t("dialog.from")}</Label>
               <Input
                 id={ids.start}
                 type="time"
@@ -371,7 +381,7 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor={ids.end}>Alle</Label>
+              <Label htmlFor={ids.end}>{t("dialog.to")}</Label>
               <Input
                 id={ids.end}
                 type="time"
@@ -390,7 +400,7 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
 
       <div className="grid gap-2">
         <span id={ids.people} tabIndex={-1} className="text-sm leading-none font-medium outline-none">
-          Per chi
+          {t("dialog.people")}
         </span>
         <ToggleGroup
           type="multiple"
@@ -423,15 +433,15 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
       )}
 
       {confirmDelete ? (
-        <div role="group" aria-label="Conferma eliminazione" className="grid gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
-          <p className="text-sm">Eliminare l&apos;appuntamento? Sparisce anche dai calendari collegati.</p>
+        <div role="group" aria-label={t("dialog.deleteGroup")} className="grid gap-3 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+          <p className="text-sm">{t("dialog.deleteQuestion")}</p>
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button type="button" variant="outline" className="h-11 md:h-9" onClick={() => setConfirmDelete(false)} disabled={pending}>
-              Annulla
+              {tc("cancel")}
             </Button>
             <Button type="button" variant="destructive" className="h-11 md:h-9" onClick={remove} disabled={pending} autoFocus>
               {pending && <Loader2 className="animate-spin" aria-hidden />}
-              Elimina
+              {tc("delete")}
             </Button>
           </div>
         </div>
@@ -446,12 +456,12 @@ function EventForm({ draft, users, onDone }: { draft: EventDraft; users: Calenda
               disabled={pending}
             >
               <Trash2 aria-hidden />
-              Elimina
+              {tc("delete")}
             </Button>
           )}
           <Button type="submit" className="h-11 md:h-9" disabled={pending}>
             {pending && <Loader2 className="animate-spin" aria-hidden />}
-            {editing ? "Salva" : "Aggiungi"}
+            {editing ? tc("save") : tc("add")}
           </Button>
         </DialogFooter>
       )}

@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { markWhatsAppClickedAction } from "@/app/(app)/progetti/[id]/actions";
-
-export const WHATSAPP_UNAVAILABLE = "Numero di telefono mancante o non valido";
+import { useT } from "@/i18n/client";
+import jobsStatus from "@/i18n/messages/jobs-status";
 
 /**
  * "Avvisa su WhatsApp": opens the prefilled wa.me chat in a new tab and records the click on
@@ -29,6 +29,7 @@ export function WhatsAppButton({
   /** Disabled state: also print the reason as text (touch users never see tooltips). */
   showReason?: boolean;
 }) {
+  const t = useT(jobsStatus);
   const classes = cn(size === "sm" ? "h-11 md:h-8" : "h-11 md:h-9", className);
   if (!url) {
     const reasonId = `wa-reason-${eventId}`;
@@ -41,16 +42,16 @@ export function WhatsAppButton({
               <span tabIndex={0} className="inline-flex rounded-md" aria-describedby={showReason ? reasonId : undefined}>
                 <Button type="button" variant="outline" size={size} disabled className={classes}>
                   <MessageCircle aria-hidden />
-                  Avvisa su WhatsApp
+                  {t("whatsapp.button")}
                 </Button>
               </span>
             </TooltipTrigger>
-            <TooltipContent>{WHATSAPP_UNAVAILABLE}</TooltipContent>
+            <TooltipContent>{t("whatsapp.unavailable")}</TooltipContent>
           </Tooltip>
         </TooltipProvider>
         {showReason && (
           <span id={reasonId} className="text-xs text-muted-foreground">
-            {WHATSAPP_UNAVAILABLE}
+            {t("whatsapp.unavailable")}
           </span>
         )}
       </span>
@@ -69,7 +70,7 @@ export function WhatsAppButton({
       }}
     >
       <MessageCircle aria-hidden />
-      Avvisa su WhatsApp
+      {t("whatsapp.button")}
     </Button>
   );
 }

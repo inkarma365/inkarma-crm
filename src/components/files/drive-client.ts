@@ -1,4 +1,7 @@
 // Browser side of GET /api/drive/list (DESIGN-FILE §4): `{entries, space}` with dates as ISO strings.
+import { tFor } from "@/i18n/translate";
+import type { Locale } from "@/i18n/locales";
+import filesBrowser from "@/i18n/messages/files-browser";
 import type { ClientEntry, ClientSpace, Listing, StorageId } from "./types";
 
 export type ListingResult = { ok: true; listing: Listing } | { ok: false; error: string };
@@ -31,16 +34,17 @@ export function parseListing(body: unknown): Listing | null {
 }
 
 /** Message for a failed listing: the route's own text when it sent one, else by status. */
-export function listingError(status: number, body: unknown, storageLabel?: string): string {
+export function listingError(status: number, body: unknown, storageLabel?: string, locale: Locale = "it"): string {
   const own = (body as { error?: unknown } | null)?.error;
   if (typeof own === "string" && own) return own;
-  if (status === 401) return "Sessione scaduta: accedi di nuovo";
-  if (status === 404) return "Cartella non trovata";
-  if (status === 503 || status === 502 || status === 504 || status === 0) return `${storageLabel ?? "L'archivio"} non raggiungibile: riprova più tardi`;
-  return "Non riesco a leggere l'elenco dei file. Riprova.";
+  const t = tFor(filesBrowser, locale);
+  if (status === 401) return t("listing.session");
+  if (status === 404) return t("listing.notFound");
+  if (status === 503 || status === 502 || status === 504 || status === 0) return t("listing.unreachable", { storage: storageLabel ?? t("listing.fallbackStorage") });
+  return t("listing.generic");
 }
 
-export async function fetchListing(storage: StorageId, path: string, storageLabel?: string, signal?: AbortSignal): Promise<ListingResult> {
+export async function fetchListing(storage: StorageId, path: string, storageLabel?: string, signal?: AbortSignal, locale: Locale = "it"): Promise<ListingResult> {
   try {
     const res = await fetch(`/api/drive/list?${new URLSearchParams({ storage, path }).toString()}`, { credentials: "same-origin", signal, cache: "no-store" });
     let body: unknown = null;
@@ -49,12 +53,12 @@ export async function fetchListing(storage: StorageId, path: string, storageLabe
     } catch {
       // not JSON: the status decides the message
     }
-    if (!res.ok) return { ok: false, error: listingError(res.status, body, storageLabel) };
+    if (!res.ok) return { ok: false, error: listingError(res.status, body, storageLabel, locale) };
     const listing = parseListing(body);
-    return listing ? { ok: true, listing } : { ok: false, error: listingError(500, null, storageLabel) };
+    return listing ? { ok: true, listing } : { ok: false, error: listingError(500, null, storageLabel, locale) };
   } catch (e) {
     if (signal?.aborted) throw e;
-    return { ok: false, error: listingError(0, null, storageLabel) };
+    return { ok: false, error: listingError(0, null, storageLabel, locale) };
   }
 }
 

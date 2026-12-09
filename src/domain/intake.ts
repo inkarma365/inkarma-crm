@@ -1,6 +1,8 @@
 import { addressPartsSchema, type AddressParts } from "./address";
 import { projectHref } from "./paths";
 import { isDateKey } from "./rome-time";
+import { vmsg } from "../i18n/zod.ts";
+import domainMsg from "../i18n/messages/server-domain.ts";
 
 /** Pure state, validation and (de)serialization for the "Nuovo progetto" form. */
 
@@ -10,6 +12,7 @@ export type IntakeAfter = "open" | "print" | "sign";
 export type FieldErrors = Record<string, string>;
 
 /** Keys are stored; labels are what people read (Normale / Alta / Urgente). */
+// i18n: data (the form shows t(`urgency.${key}`) from the customers-intake catalog)
 export const URGENCY_OPTIONS: { key: Urgency; label: string }[] = [
   { key: "standard", label: "Normale" },
   { key: "priorita", label: "Alta" },
@@ -21,19 +24,19 @@ export const DESCRIPTION_MIN = 3;
 export const DESCRIPTION_MAX = 5000;
 
 export const MSG = {
-  customer: "Seleziona o crea un cliente",
-  title: "Scrivi il nome del progetto",
-  titleLong: `Il nome del progetto può avere al massimo ${TITLE_MAX} caratteri`,
-  categories: "Scegli almeno una categoria",
-  categoryInvalid: "Categoria non valida",
-  categoryArchived: "Questa categoria è archiviata: non si può assegnare a un progetto",
-  serviceInvalid: "Servizio non valido",
-  serviceCategory: "Il servizio non appartiene alle categorie scelte",
-  serviceArchived: "Questo servizio è archiviato: non si può assegnare a un progetto",
-  description: `Descrivi il brief (almeno ${DESCRIPTION_MIN} caratteri)`,
-  deadline: "Data di consegna non valida",
-  domainOtherCustomer: "Il dominio non appartiene a questo cliente",
-  domainMissing: "Dominio non trovato",
+  customer: vmsg(domainMsg, "intake.customer"),
+  title: vmsg(domainMsg, "intake.title"),
+  titleLong: vmsg(domainMsg, "intake.titleLong", { max: TITLE_MAX }),
+  categories: vmsg(domainMsg, "intake.categories"),
+  categoryInvalid: vmsg(domainMsg, "intake.categoryInvalid"),
+  categoryArchived: vmsg(domainMsg, "intake.categoryArchived"),
+  serviceInvalid: vmsg(domainMsg, "intake.serviceInvalid"),
+  serviceCategory: vmsg(domainMsg, "intake.serviceCategory"),
+  serviceArchived: vmsg(domainMsg, "intake.serviceArchived"),
+  description: vmsg(domainMsg, "intake.description", { min: DESCRIPTION_MIN }),
+  deadline: vmsg(domainMsg, "intake.deadline"),
+  domainOtherCustomer: vmsg(domainMsg, "intake.domainOtherCustomer"),
+  domainMissing: vmsg(domainMsg, "intake.domainMissing"),
 } as const;
 
 /** What the client needs to show a customer (search results, selected chip). */

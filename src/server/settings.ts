@@ -1,4 +1,5 @@
 import { eq, inArray } from "drizzle-orm";
+import { isDateKey, romeDateKey } from "@/domain/rome-time";
 import { z } from "zod";
 import type { Db } from "@/db/client";
 import { mailAccount, setting, user } from "@/db/schema";
@@ -6,6 +7,7 @@ import { mergeLegacyConditions } from "@/domain/default-conditions";
 import { DEFAULT_SETTINGS, type DeepPartial, type Settings } from "@/domain/defaults";
 import {
   aiSettingsSchema,
+  apiSettingsSchema,
   BODY_MAX,
   companyFields,
   CONDITION_KEYS,
@@ -17,6 +19,7 @@ import {
   quoteSettingsSchema,
   MESSAGE_KEYS,
   monitoringSettingsSchema,
+  paymentSettingsSchema,
   renewalSettingsSchema,
   SUBJECT_MAX,
   templateText,
@@ -24,7 +27,9 @@ import {
   WHATSAPP_MAX,
 } from "@/domain/settings-validation";
 import { STATUSES } from "@/domain/status";
-import { UserError } from "@/server/errors";
+import { userError } from "@/server/errors";
+import msg from "@/i18n/messages/server-core";
+import { vmsg } from "@/i18n/zod";
 
 export type { Settings, DeepPartial };
 
@@ -46,7 +51,9 @@ const patchSchema = z
       .strict(),
     quoteTemplate: z.object({ subject, body }).partial().strict(),
     staleDays: daysField("staleDays"),
-    renewals: renewalSettingsSchema.partial(),
+    // overdueFrom is not part of the form: only the server writes it (saveRenewalsForm)
+    renewals: renewalSettingsSchema.partial().extend({ overdueFrom: z.string().refine(isDateKey, vmsg(msg, "validation.dateInvalid")).nullable().optional() }),
+    payments: paymentSettingsSchema.partial(),
     monitoring: monitoringSettingsSchema.partial(),
     health: healthSettingsSchema.partial(),
     ai: aiSettingsSchema.partial(),
@@ -54,6 +61,7 @@ const patchSchema = z
     links: quickLinksSchema,
     quote: quoteSettingsSchema.partial(),
     tickets: ticketSettingsSchema.partial(),
+    api: apiSettingsSchema.partial(),
   })
   .partial()
   .strict();
@@ -117,7 +125,7 @@ export function updateSettings(db: Db, patch: DeepPartial<Settings>, now: Date =
     if (ids.length) {
       const knownIds = new Set(t.select({ id: user.id }).from(user).all().map(({ id }) => id));
       if (ids.some((id) => !knownIds.has(id))) {
-        throw new UserError("Uno dei destinatari degli avvisi non esiste");
+        throw userError(msg, "settings.alertUserMissing");
       }
     }
     const tickets = parsed.tickets ? prepareTicketsPatch(t, parsed.tickets, now) : undefined;
@@ -146,13 +154,13 @@ function prepareTicketsPatch(t: Db, patch: NonNullable<z.infer<typeof patchSchem
   const out: Json = { ...rest };
   if (rest.accountId) {
     if (!t.select({ id: mailAccount.id }).from(mailAccount).where(eq(mailAccount.id, rest.accountId)).get()) {
-      throw new UserError("La casella di supporto non esiste");
+      throw userError(msg, "settings.accountMissing");
     }
   }
   const users = Object.values(rest.assignment ?? {});
   if (users.length) {
     const known = new Set(t.select({ id: user.id }).from(user).all().map(({ id }) => id));
-    if (users.some((u) => !known.has(u))) throw new UserError("Uno degli assegnatari non esiste");
+    if (users.some((u) => !known.has(u))) throw userError(msg, "settings.assigneeMissing");
   }
   const accountId = rest.accountId === undefined ? current.accountId : rest.accountId;
   const emailIntake = rest.emailIntake ?? current.emailIntake;
@@ -161,4 +169,19 @@ function prepareTicketsPatch(t: Db, patch: NonNullable<z.infer<typeof patchSchem
     out.intakeSince = accountId && emailIntake ? now.toISOString() : null;
   }
   return out;
+}
+
+/**
+ * Save of the «Rinnovi e avvisi» form. Switching the solleciti from off to on records today (Rome)
+ * as `overdueFrom`; switching them off keeps it. The client cannot set the date.
+ */
+export function saveRenewalsForm(
+  db: Db,
+  form: DeepPartial<Pick<Settings, "renewals" | "payments" | "monitoring">>,
+  now: Date,
+): Settings {
+  const renewals = { ...form.renewals };
+  delete renewals.overdueFrom;
+  const turnedOn = renewals.overdueEnabled === true && !getSettings(db).renewals.overdueEnabled;
+  return updateSettings(db, { ...form, renewals: { ...renewals, ...(turnedOn ? { overdueFrom: romeDateKey(now) } : {}) } });
 }

@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { STATUS_LABELS, STATUSES, suggestedNext, type Status } from "@/domain/status";
+import { STATUSES, suggestedNext, type Status } from "@/domain/status";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { HIT_44 } from "@/lib/utils";
 import { changeStatusAction } from "@/app/(app)/progetti/[id]/actions";
@@ -32,6 +32,10 @@ import { QuoteDialog, RecordResponseDialog } from "./quote-card";
 import { StatusDot } from "./status-badge";
 import { focusStatusToast, showStatusToast } from "./status-toast";
 import { useJobEvents } from "@/components/calendar/job-events";
+import { useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import labels from "@/i18n/messages/labels";
+import jobsStatus from "@/i18n/messages/jobs-status";
 
 /**
  * Header status actions: primary "→ <suggested next>" and the "Cambia stato" menu. Both open
@@ -58,6 +62,9 @@ export function StatusActions({
   vatRate: number;
 }) {
   const hydrated = useHydrated();
+  const t = useT(jobsStatus);
+  const tl = useT(labels);
+  const tc = useT(common);
   const router = useRouter();
   const [target, setTarget] = useState<Status | null>(null);
   const [sendEmail, setSendEmail] = useState(true);
@@ -98,9 +105,9 @@ export function StatusActions({
       setTarget(null);
       // online: offer to schedule the delivery
       const followUp =
-        to === "online" && jobEvents ? { label: "Fissa la consegna", onClick: () => jobEvents.openNew("consegna") } : undefined;
+        to === "online" && jobEvents ? { label: t("toast.followUpDelivery"), onClick: () => jobEvents.openNew("consegna") } : undefined;
       const { opener } = returnFocus.current;
-      returnFocus.current.toastId = showStatusToast(r, undefined, followUp, () =>
+      returnFocus.current.toastId = showStatusToast(t, r, undefined, followUp, () =>
         opener instanceof HTMLElement && opener.isConnected ? opener : menuTriggerRef.current,
       );
     });
@@ -108,9 +115,9 @@ export function StatusActions({
 
   const others = STATUSES.filter((s) => s.key !== status);
   const emailDisabledReason = !customerEmail
-    ? "Il cliente non ha un'email"
+    ? t("menu.emailNoAddress")
     : target && !emailEnabled[target]
-      ? "Email disattivata per questo stato nelle impostazioni"
+      ? t("menu.emailOffForStatus")
       : null;
 
   return (
@@ -119,12 +126,12 @@ export function StatusActions({
         <Button
           type="button"
           className="h-11 flex-1 sm:flex-none md:h-9"
-          aria-label={next === "proposta_inviata" ? undefined : `Passa a ${STATUS_LABELS[next]}`}
+          aria-label={next === "proposta_inviata" ? undefined : t("menu.nextAria", { status: tl(`status.${next}`) })}
           disabled={!hydrated}
           onClick={() => open(next)}
         >
           {next === "proposta_inviata" ? <Send aria-hidden /> : <ArrowRight aria-hidden />}
-          {next === "proposta_inviata" ? "Invia proposta" : STATUS_LABELS[next]}
+          {next === "proposta_inviata" ? t("menu.sendProposal") : tl(`status.${next}`)}
         </Button>
       )}
       <DropdownMenu>
@@ -136,16 +143,16 @@ export function StatusActions({
             className={next ? "h-11 md:h-9" : "h-11 flex-1 sm:flex-none md:h-9"}
             disabled={!hydrated}
           >
-            Cambia stato
+            {t("menu.changeStatus")}
             <ChevronDown aria-hidden />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-56">
-          <DropdownMenuLabel className="text-xs text-muted-foreground">Passa a…</DropdownMenuLabel>
+          <DropdownMenuLabel className="text-xs text-muted-foreground">{t("menu.moveTo")}</DropdownMenuLabel>
           {others.map((s) => (
             <DropdownMenuItem key={s.key} className="min-h-11 md:min-h-8" onSelect={() => open(s.key)}>
               <StatusDot status={s.key} />
-              {s.label}
+              {tl(`status.${s.key}`)}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
@@ -187,14 +194,14 @@ export function StatusActions({
           {target && (
             <>
               <AlertDialogHeader>
-                <AlertDialogTitle>Passare a «{STATUS_LABELS[target]}»?</AlertDialogTitle>
+                <AlertDialogTitle>{t("dialog.title", { to: tl(`status.${target}`) })}</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Da «{STATUS_LABELS[status]}» a «{STATUS_LABELS[target]}». Il cambio resta nella cronologia.
+                  {t("dialog.description", { from: tl(`status.${status}`), to: tl(`status.${target}`) })}
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <div className="flex items-start justify-between gap-4 rounded-lg border p-3">
                 <div className="min-w-0 space-y-0.5">
-                  <Label htmlFor="status-send-email">Invia email al cliente</Label>
+                  <Label htmlFor="status-send-email">{t("dialog.sendEmail")}</Label>
                   <p className="truncate text-xs text-muted-foreground">
                     {emailDisabledReason ?? customerEmail}
                   </p>
@@ -209,12 +216,12 @@ export function StatusActions({
               </div>
               <AlertDialogFooter>
                 <AlertDialogCancel className="h-11 md:h-9" disabled={pending}>
-                  Annulla
+                  {tc("cancel")}
                 </AlertDialogCancel>
                 {/* plain Button: AlertDialogAction would close the dialog before the action resolves */}
                 <Button type="button" className="h-11 md:h-9" onClick={confirm} disabled={pending}>
                   {pending && <Loader2 className="animate-spin" aria-hidden />}
-                  Conferma
+                  {tc("confirm")}
                 </Button>
               </AlertDialogFooter>
             </>

@@ -1,5 +1,7 @@
+import { cache } from "react";
 import { headers } from "next/headers";
 import { forbidden, redirect } from "next/navigation";
+import { DEFAULT_LOCALE, isLocale, type Locale } from "@/i18n/locales";
 import { auth } from "./auth";
 import { loginUrl, NEXT_PATH_HEADER } from "./safe-next";
 
@@ -8,10 +10,12 @@ export type SessionUser = {
   name: string;
   email: string;
   role: "admin" | "user";
+  /** Interface language chosen for this user (fallback `it`). */
+  locale: Locale;
 };
 
-/** Current user from the session cookie, or null. */
-export async function getSessionUser(): Promise<SessionUser | null> {
+/** Current user from the session cookie, or null (read once per request). */
+export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) return null;
   const u = session.user;
@@ -20,8 +24,9 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     name: u.name,
     email: u.email,
     role: u.role === "admin" ? "admin" : "user",
+    locale: isLocale(u.locale) ? u.locale : DEFAULT_LOCALE,
   };
-}
+});
 
 /**
  * Real session check (the proxy only checks cookie presence). Without a session it redirects

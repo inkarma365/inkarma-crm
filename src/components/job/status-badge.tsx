@@ -20,7 +20,8 @@ export function StatusDot({ status, className }: { status: Status; className?: s
   return <span className={cn("size-2 shrink-0 rounded-full", STATUS_TONE[status].dot, className)} aria-hidden />;
 }
 
-export function StatusBadge({ status, className, ...props }: { status: Status; className?: string } & React.ComponentProps<"span">) {
+/** `labelText`: the translated name (operator UI passes `t("status.<key>")`); the default is the Italian domain label. */
+export function StatusBadge({ status, className, labelText, ...props }: { status: Status; className?: string; labelText?: string } & React.ComponentProps<"span">) {
   return (
     <span
       className={cn(
@@ -31,7 +32,7 @@ export function StatusBadge({ status, className, ...props }: { status: Status; c
       {...props}
     >
       <StatusDot status={status} />
-      {STATUS_LABELS[status]}
+      {labelText ?? STATUS_LABELS[status]}
     </span>
   );
 }
@@ -43,14 +44,14 @@ const URGENCY_TONE: Record<Urgency, string> = {
 };
 const URGENCY_LABEL = Object.fromEntries(URGENCY_OPTIONS.map((o) => [o.key, o.label])) as Record<Urgency, string>;
 
-/** Urgency badge; `standard` ("Normale") renders as plain muted text unless `hideStandard`. */
-export function UrgencyBadge({ urgency, hideStandard = false }: { urgency: Urgency; hideStandard?: boolean }) {
+/** Urgency badge; `standard` ("Normale") renders as plain muted text unless `hideStandard`. `labelText` overrides the Italian label. */
+export function UrgencyBadge({ urgency, hideStandard = false, labelText }: { urgency: Urgency; hideStandard?: boolean; labelText?: string }) {
   if (urgency === "standard") {
-    return hideStandard ? null : <span className="text-xs text-muted-foreground">Normale</span>;
+    return hideStandard ? null : <span className="text-xs text-muted-foreground">{labelText ?? "Normale"}</span>;
   }
   return (
     <span className={cn("inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold whitespace-nowrap", URGENCY_TONE[urgency])}>
-      {URGENCY_LABEL[urgency]}
+      {labelText ?? URGENCY_LABEL[urgency]}
     </span>
   );
 }

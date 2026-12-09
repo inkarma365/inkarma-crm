@@ -13,26 +13,24 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import type { Settings } from "@/domain/defaults";
-import { MESSAGE_KEYS, MESSAGE_VARS, placeholderError } from "@/domain/settings-validation";
-import { STATUSES, type Status } from "@/domain/status";
+import { MESSAGE_KEYS, MESSAGE_VARS } from "@/domain/settings-validation";
+import { STATUS_LABELS, STATUSES, type Status } from "@/domain/status";
 import { renderTemplate } from "@/domain/templates";
+import { useLocale, useT } from "@/i18n/client";
+import labels from "@/i18n/messages/labels";
+import messages from "@/i18n/messages/settings-messages";
+import shared from "@/i18n/messages/settings-shared";
 import { cn } from "@/lib/utils";
 import { EmailPreviewDialog } from "./email-preview-dialog";
 import { OtherEmails, type OtherEmailKind } from "./email-others";
-import { insertPlaceholder, PlaceholderChips, PlaceholderHelp, PlaceholderWarning } from "./placeholders";
+import { insertPlaceholder, PlaceholderChips, PlaceholderHelp, PlaceholderWarning, usePlaceholderProblem } from "./placeholders";
 import { SaveBar } from "./save-bar";
 
 export type MessagesValues = { templates: Settings["templates"]; quoteTemplate: Settings["quoteTemplate"] };
 type ItemKey = Status | "quote";
 type FieldKey = "subject" | "body" | "whatsapp";
 
-const QUOTE_LABEL = "Email della proposta";
-const ITEMS: { key: ItemKey; label: string }[] = [
-  ...STATUSES.map((s) => ({ key: s.key as ItemKey, label: s.label as string })),
-  { key: "quote", label: QUOTE_LABEL },
-];
-const FIELD_LABEL: Record<FieldKey, string> = { subject: "Oggetto", body: "Corpo dell'email", whatsapp: "Testo WhatsApp" };
-const labelOf = (k: ItemKey) => ITEMS.find((i) => i.key === k)!.label;
+const ITEM_KEYS: ItemKey[] = [...STATUSES.map((s) => s.key as ItemKey), "quote"];
 
 /** Fields of an item, as plain strings (the quote template has no WhatsApp text nor switch). */
 function fieldsOf(v: MessagesValues, k: ItemKey): Partial<Record<FieldKey, string>> {
@@ -41,16 +39,7 @@ function fieldsOf(v: MessagesValues, k: ItemKey): Partial<Record<FieldKey, strin
   return { subject: t.subject, body: t.body, whatsapp: t.whatsapp };
 }
 
-/** First problem of the whole form: [item, Italian message], or null. */
-function firstProblem(v: MessagesValues): [ItemKey, string] | null {
-  for (const { key, label } of ITEMS) {
-    for (const [f, text] of Object.entries(fieldsOf(v, key)) as [FieldKey, string][]) {
-      if (placeholderError(text, MESSAGE_KEYS)) return [key, `Ci sono variabili sconosciute in «${label}»: correggile prima di salvare`];
-      if (text.trim() === "") return [key, `${FIELD_LABEL[f]} vuoto in «${label}»`];
-    }
-  }
-  return null;
-}
+const EMPTY_KEY = { subject: "editor.problemEmptySubject", body: "editor.problemEmptyBody", whatsapp: "editor.problemEmptyWhatsapp" } as const;
 
 /** Settings → Messaggi: per status email switch, subject, body, WhatsApp; the quote email; live preview. */
 export function MessagesEditor({
@@ -66,6 +55,10 @@ export function MessagesEditor({
   /** Example values for the preview (company name and link base come from the server). */
   example: { azienda: string; baseUrl: string };
 }) {
+  const t = useT(messages);
+  const tl = useT(labels);
+  const locale = useLocale();
+  const placeholderProblem = usePlaceholderProblem();
   const [saved, setSaved] = useState(initial);
   const [values, setValues] = useState(initial);
   const [item, setItem] = useState<ItemKey>("brief");
@@ -76,6 +69,26 @@ export function MessagesEditor({
     body: useRef<HTMLTextAreaElement>(null),
     whatsapp: useRef<HTMLTextAreaElement>(null),
   };
+  const items: { key: ItemKey; label: string }[] = ITEM_KEYS.map((key) => ({
+    key,
+    label: key === "quote" ? t("editor.quoteLabel") : tl(`status.${key}`),
+  }));
+  const fieldLabel: Record<FieldKey, string> = {
+    subject: t("editor.fieldSubject"),
+    body: t("editor.fieldBody"),
+    whatsapp: t("editor.fieldWhatsapp"),
+  };
+  const labelOf = (k: ItemKey) => items.find((i) => i.key === k)!.label;
+  /** First problem of the whole form: [item, message in the viewer's language], or null. */
+  function firstProblem(v: MessagesValues): [ItemKey, string] | null {
+    for (const { key, label } of items) {
+      for (const [f, text] of Object.entries(fieldsOf(v, key)) as [FieldKey, string][]) {
+        if (placeholderProblem(text, MESSAGE_KEYS)) return [key, t("editor.problemUnknownVars", { label })];
+        if (text.trim() === "") return [key, t(EMPTY_KEY[f], { label })];
+      }
+    }
+    return null;
+  }
   const dirty = useMemo(() => JSON.stringify(values) !== JSON.stringify(saved), [values, saved]);
   const changed = (k: ItemKey) => JSON.stringify(fieldsOf(values, k)) !== JSON.stringify(fieldsOf(saved, k)) ||
     (k !== "quote" && values.templates[k].emailEnabled !== saved.templates[k].emailEnabled);
@@ -118,7 +131,7 @@ export function MessagesEditor({
         return;
       }
       setSaved(v);
-      toast.success("Messaggi salvati");
+      toast.success(t("editor.saved"));
     });
   }
 
@@ -131,7 +144,7 @@ export function MessagesEditor({
     link: `${example.baseUrl}/s/esempio`,
     azienda: example.azienda,
     importo: "2.400,00 € + IVA",
-    stato: isQuote ? labelOf("proposta_inviata") : labelOf(item),
+    stato: isQuote ? STATUS_LABELS.proposta_inviata : STATUS_LABELS[item as Status],
     preventivo: "Sito vetrina di 5 pagine con modulo contatti, SEO di base e formazione all'uso.",
     consegna: "24 gennaio 2027",
   };
@@ -144,14 +157,14 @@ export function MessagesEditor({
         {/* item picker: select on phones/tablets, list on large screens */}
         <div className="lg:hidden">
           <Label htmlFor="message-pick" className="mb-1.5 block">
-            Messaggio
+            {t("editor.pick")}
           </Label>
           <Select value={item} onValueChange={(v) => setItem(v as ItemKey)}>
             <SelectTrigger id="message-pick" className="h-11! w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {ITEMS.map((i) => (
+              {items.map((i) => (
                 <SelectItem key={i.key} value={i.key}>
                   {i.label}
                   {changed(i.key) ? " •" : ""}
@@ -160,9 +173,9 @@ export function MessagesEditor({
             </SelectContent>
           </Select>
         </div>
-        <nav aria-label="Messaggi" className="hidden lg:block">
+        <nav aria-label={t("editor.navAria")} className="hidden lg:block">
           <ul className="space-y-0.5">
-            {ITEMS.map((i) => {
+            {items.map((i) => {
               const off = i.key !== "quote" && !values.templates[i.key].emailEnabled;
               return (
                 <li key={i.key}>
@@ -190,23 +203,22 @@ export function MessagesEditor({
         </nav>
 
         <div className="min-w-0 space-y-6">
-          <section aria-label="Modifica messaggio">
+          <section aria-label={t("editor.sectionAria")}>
             <Card>
               <CardContent className="space-y-5">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <h2 className="text-base font-semibold">{labelOf(item)}</h2>
                     <p className="text-sm text-muted-foreground">
-                      {isQuote
-                        ? "Inviata con «Invia preventivo»: contiene importo, dettaglio e il pulsante per approvare."
-                        : "Inviato al cliente quando il progetto passa a questo stato."}
+                      {isQuote ? t("editor.quoteHint") : t("editor.statusHint")}
                     </p>
+                    {locale === "hr" && <p className="text-sm text-muted-foreground">{t("editor.customerLanguage")}</p>}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <EmailPreviewDialog kind={isQuote ? "quote" : item} label={labelOf(item)} draft={{ subject: fields.subject, body: fields.body }} />
                     <Button type="button" variant="ghost" className="h-11 md:h-8" disabled={isDefault} onClick={restoreDefault}>
                       <RotateCcw aria-hidden />
-                      Ripristina testo predefinito
+                      {t("editor.restore")}
                     </Button>
                   </div>
                 </div>
@@ -215,11 +227,9 @@ export function MessagesEditor({
                   <Label htmlFor="message-email-on" className="flex min-h-11 items-center gap-3 font-normal md:min-h-8">
                     <Switch id="message-email-on" checked={tpl.emailEnabled} onCheckedChange={setEmail} />
                     <span>
-                      Invia email al cliente
+                      {t("editor.sendEmail")}
                       <span className="block text-sm text-muted-foreground">
-                        {tpl.emailEnabled
-                          ? "L'email parte a ogni cambio di stato; l'operatore può scegliere di non inviarla."
-                          : "Spenta: per questo stato non parte nessuna email."}
+                        {tpl.emailEnabled ? t("editor.emailOn") : t("editor.emailOff")}
                       </span>
                     </span>
                   </Label>
@@ -230,7 +240,7 @@ export function MessagesEditor({
                     <Field key={f}>
                       <FieldLabel htmlFor={`message-${f}`}>
                         {f === "whatsapp" ? <MessageCircle className="size-4" aria-hidden /> : f === "subject" ? <Mail className="size-4" aria-hidden /> : null}
-                        {FIELD_LABEL[f]}
+                        {fieldLabel[f]}
                       </FieldLabel>
                       {f === "subject" ? (
                         <Input
@@ -251,18 +261,16 @@ export function MessagesEditor({
                           className={cn("max-h-[50svh] overflow-y-auto leading-relaxed", f === "body" ? "min-h-48" : "min-h-24")}
                         />
                       )}
-                      {f === "whatsapp" && <FieldDescription>Precompilato in «Avvisa su WhatsApp»; l&apos;operatore lo invia dal suo telefono.</FieldDescription>}
+                      {f === "whatsapp" && <FieldDescription>{t("editor.whatsappHint")}</FieldDescription>}
                       <PlaceholderWarning text={fields[f] ?? ""} allowed={MESSAGE_KEYS} />
                     </Field>
                   ),
                 )}
 
-                <p className="text-sm text-muted-foreground">
-                  Scrivi solo il testo: il pulsante con il link (per esempio «Segui il progetto») lo aggiunge l&apos;email da sé, con i colori e i dati dell&apos;azienda.
-                </p>
+                <p className="text-sm text-muted-foreground">{t("editor.buttonHint")}</p>
                 <PlaceholderChips
                   vars={MESSAGE_VARS}
-                  target={FIELD_LABEL[fields[focused] === undefined ? "body" : focused]}
+                  target={fieldLabel[fields[focused] === undefined ? "body" : focused]}
                   onInsert={(k) => {
                     const f = fields[focused] === undefined ? "body" : focused;
                     insertPlaceholder(refs[f].current, fields[f] ?? "", k, (v) => setField(f, v));
@@ -275,12 +283,12 @@ export function MessagesEditor({
 
           <section aria-labelledby="message-preview-title" className="space-y-3">
             <h2 id="message-preview-title" className="text-sm font-semibold">
-              Anteprima
-              <span className="ml-2 font-normal text-muted-foreground">con valori di esempio</span>
+              {t("editor.previewTitle")}
+              <span className="ml-2 font-normal text-muted-foreground">{t("editor.previewWith")}</span>
             </h2>
             <div className="overflow-hidden rounded-xl border bg-card">
               <div className="border-b bg-muted/40 px-4 py-2.5 text-sm">
-                <span className="text-muted-foreground">Oggetto: </span>
+                <span className="text-muted-foreground">{t("editor.previewSubject")}</span>
                 <span className="font-medium break-words">{renderTemplate(fields.subject ?? "", vars)}</span>
               </div>
               <p className="px-4 py-3 text-sm leading-relaxed break-words whitespace-pre-wrap">{renderTemplate(fields.body ?? "", vars)}</p>
@@ -289,7 +297,7 @@ export function MessagesEditor({
               <div className="rounded-xl bg-emerald-50 p-3 dark:bg-emerald-950/40">
                 <p className="mb-1 flex items-center gap-1.5 text-xs font-medium text-emerald-800 dark:text-emerald-300">
                   <MessageCircle className="size-3.5" aria-hidden />
-                  WhatsApp
+                  {t("editor.whatsapp")}
                 </p>
                 <p className="max-w-[34rem] rounded-lg rounded-tl-none bg-background px-3 py-2 text-sm leading-relaxed break-words whitespace-pre-wrap shadow-xs">
                   {renderTemplate(fields.whatsapp, vars)}

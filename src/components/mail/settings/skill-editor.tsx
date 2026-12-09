@@ -10,8 +10,11 @@ import { UnsavedGuard } from "@/components/shell/unsaved-guard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { SKILL_MODE_LABELS, SKILL_MODES, type SkillFile, type SkillMode } from "@/domain/mail/types";
+import { SKILL_MODES, type SkillFile, type SkillMode } from "@/domain/mail/types";
 import { MAIL_LIMITS } from "@/domain/mail/validation";
+import { useT } from "@/i18n/client";
+import labels from "@/i18n/messages/labels";
+import messages from "@/i18n/messages/mailset-skill-library";
 import { ConfirmDelete } from "./confirm-delete";
 import { CheckRow, CONTROL, FormError, FormField, NativeSelect } from "./fields";
 import type { StampInfo } from "./kb-list";
@@ -31,6 +34,8 @@ export type SkillDraft = {
 };
 
 export function SkillEditor({ skillId, initial, accounts }: { skillId: string | null; initial: SkillDraft; accounts: StampInfo[] }) {
+  const t = useT(messages);
+  const tl = useT(labels);
   const router = useRouter();
   const { draft, dirty, patch, commit } = useDraft(initial);
   const [preview, setPreview] = useState(false);
@@ -70,7 +75,7 @@ export function SkillEditor({ skillId, initial, accounts }: { skillId: string | 
               Object.entries(chosen).map(([accountId, mode]) => ({ accountId, mode })),
             ),
           {
-            success: "Skill salvata",
+            success: t("editor.saved"),
             refresh: false,
             then: () => {
               commit();
@@ -81,50 +86,50 @@ export function SkillEditor({ skillId, initial, accounts }: { skillId: string | 
       }}
     >
       <UnsavedGuard dirty={dirty && !left} />
-      <SettingsCard id="skill" title={skillId ? "Modifica skill" : "Scrivi skill"}>
+      <SettingsCard id="skill" title={skillId ? t("editor.edit") : t("editor.write")}>
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
-            <FormField label="Nome" hint="Minuscole, numeri e trattini: «preventivi-siti».">
+            <FormField label={t("editor.name")} hint={t("editor.nameHint")}>
               {(id, d) => (
                 <Input id={id} aria-describedby={d} className={`${CONTROL} font-mono`} maxLength={MAIL_LIMITS.skillName} autoCapitalize="off" spellCheck={false} value={draft.name} onChange={(e) => patch({ name: e.target.value })} />
               )}
             </FormField>
-            <FormField label="Titolo">
+            <FormField label={t("editor.title")}>
               {(id) => <Input id={id} className={CONTROL} maxLength={120} value={draft.title} onChange={(e) => patch({ title: e.target.value })} />}
             </FormField>
           </div>
-          <FormField label="Quando usarla" hint="L'assistente sceglie le skill «Quando serve» leggendo questa frase.">
+          <FormField label={t("editor.when")} hint={t("editor.whenHint")}>
             {(id, d) => (
               <Textarea id={id} aria-describedby={d} rows={2} maxLength={MAIL_LIMITS.skillDescription} value={draft.description} onChange={(e) => patch({ description: e.target.value })} />
             )}
           </FormField>
-          <FormField label="Istruzioni (Markdown)">
+          <FormField label={t("editor.body")}>
             {(id) => <Textarea id={id} className="min-h-72 font-mono text-sm" maxLength={MAIL_LIMITS.skillBody} value={draft.body} onChange={(e) => patch({ body: e.target.value })} />}
           </FormField>
           <Button type="button" variant="outline" className="h-11 md:h-8" aria-pressed={preview} onClick={() => setPreview((p) => !p)}>
-            Anteprima
+            {t("editor.preview")}
           </Button>
           {preview && (
-            <div role="region" aria-label="Anteprima delle istruzioni" tabIndex={0} className="max-h-96 overflow-y-auto rounded-lg border p-4">
-              {draft.body.trim() ? <MarkdownPreview source={draft.body} /> : <p className="text-sm text-muted-foreground">Niente da mostrare.</p>}
+            <div role="region" aria-label={t("editor.previewRegion")} tabIndex={0} className="max-h-96 overflow-y-auto rounded-lg border p-4">
+              {draft.body.trim() ? <MarkdownPreview source={draft.body} /> : <p className="text-sm text-muted-foreground">{t("editor.previewEmpty")}</p>}
             </div>
           )}
-          <CheckRow label="Attiva" checked={draft.enabled} onChange={(enabled) => patch({ enabled })} />
+          <CheckRow label={t("editor.enabled")} checked={draft.enabled} onChange={(enabled) => patch({ enabled })} />
         </div>
       </SettingsCard>
 
-      <SettingsCard id="skill-file" title="File aggiuntivi" description="Testi che l'assistente può leggere insieme alle istruzioni (.md, .txt, .json, .csv, .yaml).">
+      <SettingsCard id="skill-file" title={t("editor.filesTitle")} description={t("editor.filesDescription")}>
         <div className="space-y-4">
           {draft.files.map((f, i) => (
             <fieldset key={keys[i]} className="space-y-2 rounded-lg border p-3">
-              <legend className="px-1 text-sm font-medium">File {i + 1}</legend>
+              <legend className="px-1 text-sm font-medium">{t("editor.file", { n: i + 1 })}</legend>
               <div className="flex gap-2">
-                <Input aria-label={`Nome del file ${i + 1}`} className={`${CONTROL} min-w-0 flex-1 font-mono`} placeholder="listino.md" autoCapitalize="off" spellCheck={false} value={f.path} onChange={(e) => setFile(i, { path: e.target.value })} />
+                <Input aria-label={t("editor.fileName", { n: i + 1 })} className={`${CONTROL} min-w-0 flex-1 font-mono`} placeholder={t("editor.filePlaceholder")} autoCapitalize="off" spellCheck={false} value={f.path} onChange={(e) => setFile(i, { path: e.target.value })} />
                 <Button
                   type="button"
                   variant="ghost"
                   className="size-11 shrink-0 md:size-9"
-                  aria-label={`Rimuovi il file ${f.path || i + 1}`}
+                  aria-label={t("editor.fileRemove", { file: f.path || i + 1 })}
                   onClick={() => {
                     setKeys((k) => k.filter((_, j) => j !== i));
                     patch({ files: draft.files.filter((_, j) => j !== i) });
@@ -133,7 +138,7 @@ export function SkillEditor({ skillId, initial, accounts }: { skillId: string | 
                   <Trash2 aria-hidden />
                 </Button>
               </div>
-              <Textarea aria-label={`Contenuto del file ${f.path || i + 1}`} className="min-h-28 font-mono text-sm" value={f.content} onChange={(e) => setFile(i, { content: e.target.value })} />
+              <Textarea aria-label={t("editor.fileContent", { file: f.path || i + 1 })} className="min-h-28 font-mono text-sm" value={f.content} onChange={(e) => setFile(i, { content: e.target.value })} />
             </fieldset>
           ))}
           <Button
@@ -147,13 +152,13 @@ export function SkillEditor({ skillId, initial, accounts }: { skillId: string | 
             }}
           >
             <Plus aria-hidden />
-            Aggiungi file
+            {t("editor.fileAdd")}
           </Button>
         </div>
       </SettingsCard>
 
-      <SettingsCard id="skill-caselle" title="Caselle" description="«Sempre»: letta a ogni bozza. «Quando serve»: la sceglie l'assistente.">
-        {accounts.length === 0 && <p className="text-sm text-muted-foreground">Non ci sono ancora caselle.</p>}
+      <SettingsCard id="skill-caselle" title={t("editor.mailboxes")} description={t("editor.mailboxesDescription")}>
+        {accounts.length === 0 && <p className="text-sm text-muted-foreground">{t("editor.noMailboxes")}</p>}
         <ul className="divide-y">
           {accounts.map((a) => {
             const mode = draft.accounts[a.id];
@@ -163,10 +168,10 @@ export function SkillEditor({ skillId, initial, accounts }: { skillId: string | 
                   <Stamp color={a.color} monogram={a.monogram} name={a.name} size="xs" decorative />
                 </CheckRow>
                 {mode && (
-                  <NativeSelect aria-label={`Quando usarla in ${a.name}`} className="w-40" value={mode} onChange={(e) => setAccount(a.id, e.target.value as SkillMode)}>
+                  <NativeSelect aria-label={t("editor.whenIn", { name: a.name })} className="w-40" value={mode} onChange={(e) => setAccount(a.id, e.target.value as SkillMode)}>
                     {SKILL_MODES.map((m) => (
                       <option key={m} value={m}>
-                        {SKILL_MODE_LABELS[m]}
+                        {tl(`mail.skillMode.${m}`)}
                       </option>
                     ))}
                   </NativeSelect>
@@ -181,22 +186,22 @@ export function SkillEditor({ skillId, initial, accounts }: { skillId: string | 
       <div className="flex flex-wrap justify-between gap-2">
         <Button type="submit" className="h-11 md:h-8" disabled={pending || (!dirty && skillId !== null)}>
           {pending && <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden />}
-          Salva skill
+          {t("editor.save")}
         </Button>
         {skillId && (
           <ConfirmDelete
-            trigger="Elimina skill"
-            title={`Eliminare la skill «${initial.name}»?`}
+            trigger={t("editor.delete")}
+            title={t("editor.deleteTitle", { name: initial.name })}
             description={
               used.length ? (
-                <p>La usano queste caselle, che non la leggeranno più: {used.map((a) => a.name).join(", ")}.</p>
+                <p>{t("editor.deleteUsed", { names: used.map((a) => a.name).join(", ") })}</p>
               ) : (
-                <p>Nessuna casella la usa. Non si può annullare.</p>
+                <p>{t("editor.deleteUnused")}</p>
               )
             }
-            confirm="Elimina skill"
+            confirm={t("editor.delete")}
             pending={pending}
-            onConfirm={() => run(() => deleteSkillAction(skillId), { success: "Skill eliminata", refresh: false, then: leave })}
+            onConfirm={() => run(() => deleteSkillAction(skillId), { success: t("editor.deleted"), refresh: false, then: leave })}
           />
         )}
       </div>

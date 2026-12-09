@@ -3,17 +3,20 @@
 import { revalidatePath } from "next/cache";
 import { getDb } from "@/db/client";
 import { projectHref } from "@/domain/paths";
-import { STATUS_LABELS, STATUSES, type Status } from "@/domain/status";
+import { STATUSES, type Status } from "@/domain/status";
 import { requireUser } from "@/lib/session";
 import { saveAttachment } from "@/server/attachments";
 import { getDeps } from "@/server/deps";
 import { userMessage } from "@/server/errors";
 import { addNote } from "@/server/notes";
 import { parseEuro } from "@/domain/money";
-import { manualStatusError, recordQuoteResponse, sendQuote, type QuoteChannel, type QuoteDecision } from "@/server/quote";
+import { changeStatusManually, recordQuoteResponse, sendQuote, type QuoteChannel, type QuoteDecision } from "@/server/quote";
 import { sendReceiptEmail } from "@/server/receipt-email";
 import { createSignLink, markPaperSignedWithScan, saveScreenSignature } from "@/server/signature";
-import { changeStatus, markWhatsAppClicked, type EmailStatus } from "@/server/status";
+import { markWhatsAppClicked, type EmailStatus } from "@/server/status";
+import { getLocale, getT } from "@/i18n/server";
+import jobsActions from "@/i18n/messages/jobs-actions";
+import labels from "@/i18n/messages/labels";
 
 /** Every action re-checks the session (the layout is not a data boundary). */
 
@@ -22,13 +25,16 @@ export type ActionResult<T extends object = object> = ({ ok: true } & T) | Fail;
 
 const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length < 100;
 
+/** The generic "invalid request" failure, in the operator's language. */
+const invalid = async (): Promise<Fail> => ({ ok: false, error: (await getT(jobsActions))("invalid") });
+
 export async function addNoteAction(jobId: string, body: string): Promise<ActionResult> {
   const user = await requireUser();
-  if (!isId(jobId) || typeof body !== "string") return { ok: false, error: "Richiesta non valida" };
+  if (!isId(jobId) || typeof body !== "string") return await invalid();
   try {
     addNote(getDb(), { jobId, authorId: user.id, body });
   } catch (e) {
-    return { ok: false, error: userMessage(e, "addNote") };
+    return { ok: false, error: userMessage(e, "addNote", await getLocale()) };
   }
   revalidatePath(projectHref(jobId));
   return { ok: true };
@@ -55,13 +61,11 @@ export async function changeStatusAction(
   expectedFrom: string,
 ): Promise<ActionResult<StatusChangeOk>> {
   const user = await requireUser();
-  if (!isId(jobId) || !isStatus(to) || !isStatus(expectedFrom)) return { ok: false, error: "Richiesta non valida" };
+  if (!isId(jobId) || !isStatus(to) || !isStatus(expectedFrom)) return await invalid();
   // "Proposta inviata" only through sendQuoteAction; approvato/rifiutato from it only through
-  // recordQuoteResponseAction / the customer link. expectedFrom is enforced by changeStatus.
-  const blocked = manualStatusError(to, expectedFrom);
-  if (blocked) return { ok: false, error: blocked };
+  // recordQuoteResponseAction / the customer link (changeStatusManually). expectedFrom is enforced by changeStatus.
   try {
-    const r = await changeStatus(
+    const r = await changeStatusManually(
       getDb(),
       { jobId, to, expectedFrom, byUserId: user.id, sendEmail: sendEmail === true },
       getDeps(),
@@ -70,12 +74,12 @@ export async function changeStatusAction(
     return {
       ok: true,
       eventId: r.event.id,
-      label: STATUS_LABELS[to],
+      label: (await getT(labels))(`status.${to}`),
       emailStatus: r.emailStatus,
       whatsappUrl: r.whatsappUrl,
     };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "changeStatus") };
+    return { ok: false, error: userMessage(e, "changeStatus", await getLocale()) };
   }
 }
 
@@ -86,7 +90,7 @@ export async function markWhatsAppClickedAction(eventId: string): Promise<void> 
     const { jobId } = markWhatsAppClicked(getDb(), eventId);
     revalidatePath(projectHref(jobId));
   } catch (e) {
-    userMessage(e, "markWhatsAppClicked");
+    userMessage(e, "markWhatsAppClicked", await getLocale());
   }
 }
 
@@ -95,7 +99,7 @@ export async function uploadPhotoAction(jobId: string, form: FormData): Promise<
   const user = await requireUser();
   const file = form.get("file");
   const thumb = form.get("thumb"); // optional small copy for the grid (made in the browser)
-  if (!isId(jobId) || !(file instanceof Blob)) return { ok: false, error: "Richiesta non valida" };
+  if (!isId(jobId) || !(file instanceof Blob)) return await invalid();
   try {
     const a = saveAttachment(
       getDb(),
@@ -110,11 +114,9 @@ export async function uploadPhotoAction(jobId: string, form: FormData): Promise<
     revalidatePath(projectHref(jobId));
     return { ok: true, id: a.id };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "uploadPhoto") };
+    return { ok: false, error: userMessage(e, "uploadPhoto", await getLocale()) };
   }
 }
-
-const AMOUNT_INVALID = "Inserisci un importo valido, ad esempio 250,00";
 
 /**
  * Sends or revises the quote (amount typed in euros, Italian comma; stored in cents). The
@@ -132,13 +134,13 @@ export async function sendQuoteAction(
 ): Promise<ActionResult<StatusChangeOk & { version: number }>> {
   const user = await requireUser();
   if (!isId(jobId) || !isStatus(expectedFrom) || typeof amount !== "string" || typeof description !== "string") {
-    return { ok: false, error: "Richiesta non valida" };
+    return await invalid();
   }
   if (expectedVersion !== undefined && !(Number.isInteger(expectedVersion) && expectedVersion >= 0)) {
-    return { ok: false, error: "Richiesta non valida" };
+    return await invalid();
   }
   const cents = parseEuro(amount);
-  if (cents === null) return { ok: false, error: AMOUNT_INVALID };
+  if (cents === null) return { ok: false, error: (await getT(jobsActions))("amountInvalid") };
   try {
     const r = await sendQuote(
       getDb(),
@@ -149,13 +151,13 @@ export async function sendQuoteAction(
     return {
       ok: true,
       eventId: r.event.id,
-      label: STATUS_LABELS.proposta_inviata,
+      label: (await getT(labels))("status.proposta_inviata"),
       emailStatus: r.emailStatus,
       whatsappUrl: r.whatsappUrl,
       version: r.version,
     };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "sendQuote") };
+    return { ok: false, error: userMessage(e, "sendQuote", await getLocale()) };
   }
 }
 
@@ -172,7 +174,7 @@ export async function recordQuoteResponseAction(
 ): Promise<ActionResult<StatusChangeOk>> {
   const user = await requireUser();
   if (!isId(jobId) || !isDecision(decision) || !isChannel(channel) || !Number.isInteger(version)) {
-    return { ok: false, error: "Richiesta non valida" };
+    return await invalid();
   }
   try {
     const r = await recordQuoteResponse(
@@ -184,25 +186,25 @@ export async function recordQuoteResponseAction(
     return {
       ok: true,
       eventId: r.event.id,
-      label: STATUS_LABELS[decision === "approve" ? "approvato" : "rifiutato"],
+      label: (await getT(labels))(`status.${decision === "approve" ? "approvato" : "rifiutato"}`),
       emailStatus: r.emailStatus,
       whatsappUrl: r.whatsappUrl,
     };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "recordQuoteResponse") };
+    return { ok: false, error: userMessage(e, "recordQuoteResponse", await getLocale()) };
   }
 }
 
 /** Emails the project sheet as a PDF attachment and notes it in the timeline. */
 export async function sendReceiptEmailAction(jobId: string): Promise<ActionResult<{ email: string }>> {
   const user = await requireUser();
-  if (!isId(jobId)) return { ok: false, error: "Richiesta non valida" };
+  if (!isId(jobId)) return await invalid();
   try {
     const r = await sendReceiptEmail(getDb(), { jobId, byUserId: user.id }, getDeps());
     revalidatePath(projectHref(jobId));
     return { ok: true, email: r.email };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "sendReceiptEmail") };
+    return { ok: false, error: userMessage(e, "sendReceiptEmail", await getLocale()) };
   }
 }
 
@@ -215,14 +217,14 @@ export async function saveScreenSignatureAction(
 ): Promise<ActionResult<{ name: string }>> {
   const user = await requireUser();
   if (!isId(jobId) || typeof pngDataUrl !== "string" || typeof signerName !== "string") {
-    return { ok: false, error: "Richiesta non valida" };
+    return await invalid();
   }
   try {
     const sig = saveScreenSignature(getDb(), { jobId, pngDataUrl, signerName, replace: replace === true }, user.id);
     revalidatePath(projectHref(jobId));
     return { ok: true, name: sig.name ?? "" };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "saveScreenSignature") };
+    return { ok: false, error: userMessage(e, "saveScreenSignature", await getLocale()) };
   }
 }
 
@@ -242,14 +244,14 @@ export async function createSignLinkAction(
   expectedUpdatedAt?: number,
 ): Promise<ActionResult<SignLinkOk>> {
   const user = await requireUser();
-  if (!isId(jobId)) return { ok: false, error: "Richiesta non valida" };
-  if (expectedUpdatedAt !== undefined && !Number.isSafeInteger(expectedUpdatedAt)) return { ok: false, error: "Richiesta non valida" };
+  if (!isId(jobId)) return await invalid();
+  if (expectedUpdatedAt !== undefined && !Number.isSafeInteger(expectedUpdatedAt)) return await invalid();
   try {
     const r = await createSignLink(getDb(), jobId, getDeps(), { byUserId: user.id, replace: replace === true, expectedUpdatedAt });
     revalidatePath(projectHref(jobId));
     return { ok: true, url: r.url, expiresAt: r.expiresAt, emailedTo: r.emailedTo, emailError: r.emailError, whatsappUrl: r.whatsappUrl };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "createSignLink") };
+    return { ok: false, error: userMessage(e, "createSignLink", await getLocale()) };
   }
 }
 
@@ -260,13 +262,13 @@ export async function createSignLinkAction(
 export async function markPaperSignedAction(jobId: string, form: FormData): Promise<ActionResult> {
   const user = await requireUser();
   const file = form.get("file");
-  if (!isId(jobId) || (file !== null && !(file instanceof Blob))) return { ok: false, error: "Richiesta non valida" };
+  if (!isId(jobId) || (file !== null && !(file instanceof Blob))) return await invalid();
   try {
     const scan = file && file.size > 0 ? { buffer: Buffer.from(await file.arrayBuffer()), mime: file.type } : null;
     markPaperSignedWithScan(getDb(), { jobId, scan, replace: form.get("replace") === "1" }, user.id);
     revalidatePath(projectHref(jobId));
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "markPaperSigned") };
+    return { ok: false, error: userMessage(e, "markPaperSigned", await getLocale()) };
   }
 }

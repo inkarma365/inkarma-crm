@@ -1,6 +1,11 @@
+"use client";
+
 import { Badge } from "@/components/ui/badge";
+import { useT } from "@/i18n/client";
+import labels from "@/i18n/messages/labels";
+import filesFormat from "@/i18n/messages/files-format";
 import { cn } from "@/lib/utils";
-import { SHARE_STATUS_LABELS, type ShareStatus } from "./format";
+import type { ShareStatus } from "./format";
 
 const STATUS_CLASS: Record<ShareStatus, string> = {
   attivo: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400",
@@ -11,17 +16,19 @@ const STATUS_CLASS: Record<ShareStatus, string> = {
 
 /** Status chip of a share: always text, never colour alone. */
 export function ShareStatusBadge({ status, className }: { status: ShareStatus; className?: string }) {
+  const tl = useT(labels);
   return (
     <Badge variant="secondary" className={cn(STATUS_CLASS[status], className)}>
-      {SHARE_STATUS_LABELS[status]}
+      {tl(`shares.status.${status}`)}
     </Badge>
   );
 }
 
 export function ShareKindBadge({ kind }: { kind: "link" | "trasferimento" }) {
+  const tf = useT(filesFormat);
   return (
     <Badge variant="outline" className="font-normal">
-      {kind === "link" ? "Link" : "Trasferimento"}
+      {kind === "link" ? tf("kind.link") : tf("kind.transfer")}
     </Badge>
   );
 }

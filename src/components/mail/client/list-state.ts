@@ -3,6 +3,10 @@
  * changes. A row is a conversation: its key survives new messages (the latest message id does not).
  */
 import type { SpecialUse } from "@/domain/mail/types";
+import type { Locale } from "@/i18n/locales";
+import common from "@/i18n/messages/common";
+import mailClient from "@/i18n/messages/mail-client";
+import { tFor } from "@/i18n/translate";
 import type { MessageListItem, MessagePage } from "@/server/mail/queries";
 import type { MailScope, MailSort } from "./url-state";
 
@@ -134,8 +138,9 @@ export function leavesList(action: Removal, scope: MailScope, folderUse: Special
 }
 
 /** One sentence for the actions that could not be done on every message. */
-export function failureText(failed: { error: string }[], total: number): string {
-  const reason = failed[0]?.error ?? "Operazione non riuscita. Riprova tra poco.";
+export function failureText(failed: { error: string }[], total: number, locale: Locale = "it"): string {
+  const t = tFor(mailClient, locale);
+  const reason = failed[0]?.error ?? tFor(common, locale)("error");
   if (failed.length >= total) return reason;
-  return `${failed.length === 1 ? "Un messaggio non è stato aggiornato" : `${failed.length} messaggi non sono stati aggiornati`}: ${reason}`;
+  return failed.length === 1 ? t("actions.notUpdated", { reason }) : t.plural("actions.notUpdatedMany", failed.length, { reason });
 }

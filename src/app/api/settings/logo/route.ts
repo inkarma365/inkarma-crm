@@ -1,4 +1,6 @@
 import { revalidatePath } from "next/cache";
+import { tFor } from "@/i18n/translate";
+import settingsShared from "@/i18n/messages/settings-shared";
 import { getDb } from "@/db/client";
 import { requireAdmin } from "@/lib/session";
 import { readLimitedFormData } from "@/server/body-limit";
@@ -14,14 +16,16 @@ const json = (status: number, body: object) => Response.json(body, { status, hea
 /** Admin only: replaces the logo (multipart, field `file`). Answers `{ ok, logo }` or `{ error }` 400. */
 export async function POST(req: Request) {
   const user = await requireAdmin();
+  const locale = user.locale ?? "it";
+  const t = tFor(settingsShared, locale);
   const form = await readLimitedFormData(req, BODY_LIMIT);
   if (!form.ok) {
     return json(form.status, {
-      error: form.status === 413 ? "Il logo supera 1 MB: riducine le dimensioni e riprova" : "Caricamento non riuscito: riprova",
+      error: form.status === 413 ? t("routes.logoTooBig") : t("routes.uploadFailed"),
     });
   }
   const file = form.data.get("file");
-  if (!(file instanceof File)) return json(400, { error: "Seleziona un file" });
+  if (!(file instanceof File)) return json(400, { error: t("routes.selectFile") });
   try {
     const db = getDb();
     const logo = saveBrandLogo(
@@ -35,7 +39,7 @@ export async function POST(req: Request) {
       logo: { width: logo.width, height: logo.height, originalName: logo.originalName, updatedAt: logo.updatedAt.toISOString(), url: logoUrl(publicBaseUrl(), logo) },
     });
   } catch (e) {
-    return json(400, { error: userMessage(e, "settings/logo") });
+    return json(400, { error: userMessage(e, "settings/logo", locale) });
   }
 }
 

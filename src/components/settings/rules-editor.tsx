@@ -9,11 +9,15 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Toggle } from "@/components/ui/toggle";
-import type { CategoryRow } from "@/server/categories";
 import { URGENCY_OPTIONS, type Urgency } from "@/domain/intake";
 import { categoryColorClass } from "@/domain/categories";
 import { matchAssignees, ruleMatches, type Rule } from "@/domain/rules";
+import { useLocale, useT } from "@/i18n/client";
+import intake from "@/i18n/messages/customers-intake";
+import messages from "@/i18n/messages/settings-rules";
 import { cn } from "@/lib/utils";
+import { displayName, type CategoryRowHr } from "./category-names";
+import { Rich } from "./rich";
 import { SaveBar } from "./save-bar";
 import { SettingsCard } from "./section";
 
@@ -28,26 +32,37 @@ export type RuleRow = {
 type Draft = RuleRow & { key: string };
 
 const ANY = "__any";
-const URGENCY_PHRASE: Record<Urgency, string> = {
-  standard: "con urgenza normale",
-  priorita: "con urgenza alta",
-  emergenza: "urgente",
-};
+const URGENCY_PHRASE = {
+  standard: "preview.urgencyStandard",
+  priorita: "preview.urgencyPriorita",
+  emergenza: "preview.urgencyEmergenza",
+} as const satisfies Record<Urgency, string>;
 
 const strip = (rs: Draft[]): RuleRow[] =>
   rs.map(({ categoryId, serviceId, urgency, userIds, enabled }) => ({ categoryId, serviceId, urgency, userIds, enabled }));
 const withKeys = (rs: RuleRow[]): Draft[] => rs.map((r) => ({ ...r, key: crypto.randomUUID() }));
-const categoryLabel = (catalog: CategoryRow[], id: string | null) => (id ? (catalog.find((c) => c.id === id)?.label ?? id) : null);
-const serviceLabel = (catalog: CategoryRow[], id: string | null) =>
-  id ? (catalog.flatMap((c) => c.services).find((s) => s.id === id)?.label ?? id) : null;
-const urgencyLabel = (u: Urgency | null) => (u ? URGENCY_OPTIONS.find((o) => o.key === u)!.label : null);
+/** Category and service names in the viewer's language (Croatian name when set). */
+function useCatalogNames(catalog: CategoryRowHr[]) {
+  const locale = useLocale();
+  return {
+    category: (id: string | null) => {
+      const c = id ? catalog.find((x) => x.id === id) : undefined;
+      return id ? (c ? displayName(c, locale) : id) : null;
+    },
+    service: (id: string | null) => {
+      const s = id ? catalog.flatMap((x) => x.services).find((x) => x.id === id) : undefined;
+      return id ? (s ? displayName(s, locale) : id) : null;
+    },
+  };
+}
 
 function toRule(d: RuleRow, i: number): Rule {
   return { id: String(i), position: i, ...d };
 }
 
 /** Settings → Regole: one ordered list of rules (category + optional service), multi-user targets and a live routing preview. */
-export function RulesEditor({ initial, users, catalog }: { initial: RuleRow[]; users: RuleUser[]; /** All categories (archived included: a rule may still name one). */ catalog: CategoryRow[] }) {
+export function RulesEditor({ initial, users, catalog }: { initial: RuleRow[]; users: RuleUser[]; /** All categories (archived included: a rule may still name one). */ catalog: CategoryRowHr[] }) {
+  const t = useT(messages);
   const [saved, setSaved] = useState(initial);
   const [rules, setRules] = useState<Draft[]>(() => withKeys(initial));
   const [invalid, setInvalid] = useState<Set<string>>(new Set());
@@ -80,7 +95,7 @@ export function RulesEditor({ initial, users, catalog }: { initial: RuleRow[]; u
     const bad = rules.filter((r) => r.userIds.length === 0).map((r) => r.key);
     if (bad.length) {
       setInvalid(new Set(bad));
-      toast.error("Scegli almeno un utente per ogni regola");
+      toast.error(t("needOneToast"));
       return;
     }
     const payload = strip(rules);
@@ -91,32 +106,28 @@ export function RulesEditor({ initial, users, catalog }: { initial: RuleRow[]; u
         return;
       }
       setSaved(payload);
-      toast.success("Regole salvate");
+      toast.success(t("saved"));
     });
   }
 
   return (
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">
-        Alla creazione di un progetto valgono <strong className="font-medium text-foreground">tutte</strong> le regole attive che
-        corrispondono: gli utenti si sommano. Se nessuna regola corrisponde, il progetto va a{" "}
-        <strong className="font-medium text-foreground">tutti gli utenti attivi</strong>. Un campo su «Qualsiasi» vale per ogni valore: una regola con una categoria vale per i progetti che la hanno, anche insieme ad altre.
+        <Rich text={t("intro")} />
       </p>
       <SettingsCard
         id="regole"
-        title="Regole di assegnazione"
+        title={t("title")}
         action={
           <Button variant="outline" className="h-11 md:h-8" onClick={add}>
             <Plus aria-hidden />
-            Aggiungi regola
+            {t("add")}
           </Button>
         }
       >
         <div className="space-y-3">
           {rules.length === 0 && (
-            <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-              Nessuna regola: ogni nuovo progetto va a tutti gli utenti attivi.
-            </p>
+            <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{t("empty")}</p>
           )}
           {rules.map((r, i) => (
             <RuleCard
@@ -162,24 +173,32 @@ function RuleCard({
   first: boolean;
   last: boolean;
   users: RuleUser[];
-  catalog: CategoryRow[];
+  catalog: CategoryRowHr[];
   invalid: boolean;
   onChange: (p: Partial<RuleRow>) => void;
   onMove: (d: -1 | 1) => void;
   onRemove: () => void;
 }) {
+  const t = useT(messages);
+  const tu = useT(intake);
+  const names = useCatalogNames(catalog);
+  const locale = useLocale();
   const id = `rule-${rule.key}`;
   const services = catalog.find((c) => c.id === rule.categoryId)?.services ?? [];
   // deactivated users stay visible only while a rule still names them (so they can be removed)
   const shown = users.filter((u) => u.active || rule.userIds.includes(u.id));
-  const names = rule.userIds.map((uid) => users.find((u) => u.id === uid)?.name).filter(Boolean);
+  const userNames = rule.userIds.map((uid) => users.find((u) => u.id === uid)?.name).filter(Boolean);
   const category = catalog.find((c) => c.id === rule.categoryId);
   const dot = category ? categoryColorClass(category.color).dot : null;
-  const urgencyText = rule.urgency ? `urgenza ${urgencyLabel(rule.urgency)!.toLowerCase()}` : "qualsiasi urgenza";
+  const urgencyText = rule.urgency
+    ? t("rule.urgencyLevel", { level: tu(`urgency.${rule.urgency}`).toLocaleLowerCase(locale) })
+    : t("rule.urgencyAny");
   const what = category
-    ? `di categoria ${category.label}${rule.serviceId ? ` / servizio ${serviceLabel(catalog, rule.serviceId)}` : ""}`
-    : "di qualsiasi categoria";
-  const when = `${what}, ${urgencyText}`;
+    ? rule.serviceId
+      ? t("rule.whatCategoryService", { category: names.category(category.id)!, service: names.service(rule.serviceId)! })
+      : t("rule.whatCategory", { category: names.category(category.id)! })
+    : t("rule.whatAny");
+  const when = t("rule.when", { what, urgency: urgencyText });
   return (
     <div
       role="group"
@@ -189,22 +208,22 @@ function RuleCard({
       <div className="flex items-center gap-1">
         <h3 id={`${id}-title`} className="mr-auto text-sm font-semibold">
           {dot && <span className={cn("mr-2 inline-block size-2.5 rounded-full align-baseline", dot)} aria-hidden />}
-          Regola {n}
+          {t("rule.title", { n })}
         </h3>
         <Label htmlFor={`${id}-enabled`} className="mr-1 flex min-h-11 items-center gap-2 text-sm font-normal text-muted-foreground md:min-h-8">
           <Switch id={`${id}-enabled`} checked={rule.enabled} onCheckedChange={(v) => onChange({ enabled: v })} />
-          {rule.enabled ? "Attiva" : "Spenta"}
+          {rule.enabled ? t("rule.on") : t("rule.off")}
         </Label>
-        <Button variant="ghost" className="size-11 md:size-8" aria-label={`Sposta su regola ${n}`} disabled={first} onClick={() => onMove(-1)}>
+        <Button variant="ghost" className="size-11 md:size-8" aria-label={t("rule.moveUp", { n })} disabled={first} onClick={() => onMove(-1)}>
           <ArrowUp aria-hidden />
         </Button>
-        <Button variant="ghost" className="size-11 md:size-8" aria-label={`Sposta giù regola ${n}`} disabled={last} onClick={() => onMove(1)}>
+        <Button variant="ghost" className="size-11 md:size-8" aria-label={t("rule.moveDown", { n })} disabled={last} onClick={() => onMove(1)}>
           <ArrowDown aria-hidden />
         </Button>
         <Button
           variant="ghost"
           className="size-11 text-muted-foreground hover:text-destructive md:size-8"
-          aria-label={`Elimina regola ${n}`}
+          aria-label={t("rule.remove", { n })}
           onClick={onRemove}
         >
           <Trash2 aria-hidden />
@@ -213,18 +232,18 @@ function RuleCard({
 
       <div className="mt-2 grid gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-category`}>Categoria</Label>
+          <Label htmlFor={`${id}-category`}>{t("rule.category")}</Label>
           <Select value={rule.categoryId ?? ANY} onValueChange={(v) => onChange({ categoryId: v === ANY ? null : v, serviceId: null })}>
             <SelectTrigger id={`${id}-category`} className="h-11! w-full md:h-9!">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ANY}>Qualsiasi</SelectItem>
+              <SelectItem value={ANY}>{t("rule.any")}</SelectItem>
               {catalog.filter((c) => !c.archived || c.id === rule.categoryId).map((c) => (
                 <SelectItem key={c.id} value={c.id}>
                   <span className={cn("size-2.5 shrink-0 rounded-full", categoryColorClass(c.color).dot)} aria-hidden />
-                  {c.label}
-                  {c.archived ? " (archiviata)" : ""}
+                  {names.category(c.id)}
+                  {c.archived ? t("rule.archivedCategory") : ""}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -232,17 +251,17 @@ function RuleCard({
         </div>
         {rule.categoryId && services.length > 0 && (
           <div className="grid gap-1.5">
-            <Label htmlFor={`${id}-service`}>Servizio</Label>
+            <Label htmlFor={`${id}-service`}>{t("rule.service")}</Label>
             <Select value={rule.serviceId ?? ANY} onValueChange={(v) => onChange({ serviceId: v === ANY ? null : v })}>
               <SelectTrigger id={`${id}-service`} className="h-11! w-full md:h-9!">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={ANY}>Qualsiasi</SelectItem>
+                <SelectItem value={ANY}>{t("rule.any")}</SelectItem>
                 {services.filter((s) => !s.archived || s.id === rule.serviceId).map((s) => (
                   <SelectItem key={s.id} value={s.id}>
-                    {s.label}
-                    {s.archived ? " (archiviato)" : ""}
+                    {names.service(s.id)}
+                    {s.archived ? t("rule.archivedService") : ""}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -250,16 +269,16 @@ function RuleCard({
           </div>
         )}
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-urgency`}>Urgenza</Label>
+          <Label htmlFor={`${id}-urgency`}>{t("rule.urgency")}</Label>
           <Select value={rule.urgency ?? ANY} onValueChange={(v) => onChange({ urgency: v === ANY ? null : (v as Urgency) })}>
             <SelectTrigger id={`${id}-urgency`} className="h-11! w-full md:h-9!">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={ANY}>Qualsiasi</SelectItem>
+              <SelectItem value={ANY}>{t("rule.any")}</SelectItem>
               {URGENCY_OPTIONS.map((u) => (
                 <SelectItem key={u.key} value={u.key}>
-                  {u.label}
+                  {tu(`urgency.${u.key}`)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -269,7 +288,7 @@ function RuleCard({
 
       <div className="mt-3 grid gap-1.5" role="group" aria-labelledby={`${id}-users`}>
         <span id={`${id}-users`} className="text-sm font-medium">
-          Assegna a
+          {t("rule.assignTo")}
         </span>
         <div className="flex flex-wrap gap-2">
           {shown.map((u) => {
@@ -288,22 +307,25 @@ function RuleCard({
                 onPressedChange={(p) => onChange({ userIds: p ? [...rule.userIds, u.id] : rule.userIds.filter((x) => x !== u.id) })}
               >
                 {u.name}
-                {!u.active && <span className="text-xs no-underline">(disattivato)</span>}
+                {!u.active && <span className="text-xs no-underline">{t("rule.deactivated")}</span>}
               </Toggle>
             );
           })}
         </div>
-        {invalid && <p className="text-sm text-destructive">Scegli almeno un utente</p>}
+        {invalid && <p className="text-sm text-destructive">{t("rule.needOne")}</p>}
       </div>
 
       <p className="mt-3 text-sm text-muted-foreground">
-        {rule.enabled ? "" : "Spenta · "}Progetti {when} → {names.length ? names.join(", ") : "nessuno"}
+        {t(rule.enabled ? "rule.summary" : "rule.summaryOff", { when, names: userNames.length ? userNames.join(", ") : t("rule.nobody") })}
       </p>
     </div>
   );
 }
 
-function RulePreview({ rules, users, catalog }: { rules: RuleRow[]; users: RuleUser[]; catalog: CategoryRow[] }) {
+function RulePreview({ rules, users, catalog }: { rules: RuleRow[]; users: RuleUser[]; catalog: CategoryRowHr[] }) {
+  const t = useT(messages);
+  const tu = useT(intake);
+  const catalogNames = useCatalogNames(catalog);
   const first = catalog.find((c) => !c.archived) ?? catalog[0];
   const [categoryId, setCategoryId] = useState(first?.id ?? "");
   const [serviceId, setServiceId] = useState<string | null>(null);
@@ -316,19 +338,21 @@ function RulePreview({ rules, users, catalog }: { rules: RuleRow[]; users: RuleU
   const own = rules.map(toRule);
   const activeIds = active.map((u) => u.id);
   const matched = own.flatMap((r, i) => (ruleMatches(r, job) ? [i + 1] : []));
-  const names = matchAssignees(own, job, activeIds).map((x) => users.find((u) => u.id === x)?.name ?? "?");
+  const assigned = matchAssignees(own, job, activeIds).map((x) => users.find((u) => u.id === x)?.name ?? "?");
   // matchAssignees falls back to everybody when no matching rule names an active user
+  const categoryName = catalogNames.category(categoryId) ?? t("preview.noCategory");
+  const target = serviceId ? t("preview.target", { category: categoryName, service: catalogNames.service(serviceId)! }) : categoryName;
   const fallback = !own.some((r) => ruleMatches(r, job) && r.userIds.some((u) => activeIds.includes(u)));
 
   return (
     <div role="group" aria-labelledby={`${id}-title`} className="rounded-lg bg-muted/50 p-3 md:p-4">
       <h3 id={`${id}-title`} className="flex items-center gap-2 text-sm font-semibold">
         <Users className="size-4 text-brand" aria-hidden />
-        Prova le regole
+        {t("preview.title")}
       </h3>
       <div className="mt-2 grid gap-3 sm:grid-cols-2">
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-type`}>Categoria di prova</Label>
+          <Label htmlFor={`${id}-type`}>{t("preview.category")}</Label>
           <Select value={categoryId} onValueChange={(v) => { setCategoryId(v); setServiceId(null); }}>
             <SelectTrigger id={`${id}-type`} className="h-11! w-full bg-background md:h-9!">
               <SelectValue />
@@ -337,7 +361,7 @@ function RulePreview({ rules, users, catalog }: { rules: RuleRow[]; users: RuleU
               {catalog.filter((c) => !c.archived).map((c) => (
                 <SelectItem key={c.id} value={c.id}>
                   <span className={cn("size-2.5 shrink-0 rounded-full", categoryColorClass(c.color).dot)} aria-hidden />
-                  {c.label}
+                  {catalogNames.category(c.id)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -345,16 +369,16 @@ function RulePreview({ rules, users, catalog }: { rules: RuleRow[]; users: RuleU
         </div>
         {services.length > 0 && (
           <div className="grid gap-1.5">
-            <Label htmlFor={`${id}-service`}>Servizio di prova</Label>
+            <Label htmlFor={`${id}-service`}>{t("preview.service")}</Label>
             <Select value={serviceId ?? ANY} onValueChange={(v) => setServiceId(v === ANY ? null : v)}>
               <SelectTrigger id={`${id}-service`} className="h-11! w-full bg-background md:h-9!">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={ANY}>Nessuno</SelectItem>
+                <SelectItem value={ANY}>{t("preview.none")}</SelectItem>
                 {services.map((s) => (
                   <SelectItem key={s.id} value={s.id}>
-                    {s.label}
+                    {catalogNames.service(s.id)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -362,7 +386,7 @@ function RulePreview({ rules, users, catalog }: { rules: RuleRow[]; users: RuleU
           </div>
         )}
         <div className="grid gap-1.5">
-          <Label htmlFor={`${id}-urgency`}>Urgenza di prova</Label>
+          <Label htmlFor={`${id}-urgency`}>{t("preview.urgency")}</Label>
           <Select value={urgency} onValueChange={(v) => setUrgency(v as Urgency)}>
             <SelectTrigger id={`${id}-urgency`} className="h-11! w-full bg-background md:h-9!">
               <SelectValue />
@@ -370,7 +394,7 @@ function RulePreview({ rules, users, catalog }: { rules: RuleRow[]; users: RuleU
             <SelectContent>
               {URGENCY_OPTIONS.map((u) => (
                 <SelectItem key={u.key} value={u.key}>
-                  {u.label}
+                  {tu(`urgency.${u.key}`)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -378,15 +402,14 @@ function RulePreview({ rules, users, catalog }: { rules: RuleRow[]; users: RuleU
         </div>
       </div>
       <p className="mt-3 text-sm" aria-live="polite">
-        Un progetto «{categoryLabel(catalog, categoryId) ?? "senza categoria"}
-        {serviceId ? ` / ${serviceLabel(catalog, serviceId)}` : ""}» {URGENCY_PHRASE[urgency]} andrebbe a:{" "}
-        <strong className="font-semibold">{names.join(", ") || "nessuno"}</strong>
+        {t("preview.sentence", { target, urgency: t(URGENCY_PHRASE[urgency]) })}{" "}
+        <strong className="font-semibold">{assigned.join(", ") || t("rule.nobody")}</strong>
         <span className="block text-muted-foreground">
           {fallback
-            ? "Nessuna regola corrisponde: tutti gli utenti attivi."
+            ? t("preview.fallback")
             : matched.length === 1
-              ? `Secondo la regola ${matched[0]}.`
-              : `Secondo le regole ${matched.join(", ")}.`}
+              ? t("preview.matchedOne", { n: matched[0] })
+              : t("preview.matchedMany", { list: matched.join(", ") })}
         </span>
       </p>
     </div>

@@ -10,18 +10,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { getDb } from "@/db/client";
 import { displayDomainName } from "@/domain/domain-name";
 import { romeDateKey } from "@/domain/rome-time";
+import { getLocale, getT } from "@/i18n/server";
+import calendarDomain from "@/i18n/messages/calendar-domain";
+import common from "@/i18n/messages/common";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { DOMAIN_FILTERS, domainKpis, listDomains, type DomainFilter, type DomainListRow } from "@/server/domains";
 
-export const metadata: Metadata = { title: "Domini · inKarma CRM" };
-
-const FILTER_LABELS: Record<DomainFilter, string> = {
-  tutti: "Tutti",
-  problemi: "Con problemi",
-  in_scadenza: "In scadenza (60 gg)",
-  non_gestiti: "Non gestiti da noi",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getT(calendarDomain))("list.pageTitle") };
+}
 
 const href = (filter: DomainFilter, q: string) => {
   const p = new URLSearchParams();
@@ -53,6 +51,15 @@ const Registrar = ({ d }: { d: DomainListRow }) => <>{d.registrar ?? <span class
 /** All domains of all customers: site status, expiry, registrar and DNS at a glance. GET `?q=&filtro=` works without JS. */
 export default async function DominiPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireUser();
+  const t = await getT(calendarDomain);
+  const tc = await getT(common);
+  const locale = await getLocale();
+  const filterLabel: Record<DomainFilter, string> = {
+    tutti: t("list.filter.all"),
+    problemi: t("list.filter.problems"),
+    in_scadenza: t("list.filter.expiring"),
+    non_gestiti: t("list.filter.unmanaged"),
+  };
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.slice(0, 100) : "";
   const filter = DOMAIN_FILTERS.find((f) => f === sp.filtro) ?? "tutti";
@@ -71,13 +78,13 @@ export default async function DominiPage({ searchParams }: { searchParams: Promi
 
   return (
     <>
-      <PageHeader title="Domini" actions={<DomainFormDialog />} />
+      <PageHeader title={t("list.heading")} actions={<DomainFormDialog />} />
 
-      <dl className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label="Riepilogo">
-        <Kpi label="Domini" value={kpi.total} />
-        <Kpi label="Siti con problemi" value={kpi.problems} tone="bad" />
-        <Kpi label="In scadenza entro 30 giorni" value={kpi.expiring} tone="warn" />
-        <Kpi label="Scaduti" value={kpi.expired} tone="bad" />
+      <dl className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label={t("list.summary")}>
+        <Kpi label={t("list.kpi.total")} value={kpi.total} />
+        <Kpi label={t("list.kpi.problems")} value={kpi.problems} tone="bad" />
+        <Kpi label={t("list.kpi.expiring")} value={kpi.expiring} tone="warn" />
+        <Kpi label={t("list.kpi.expired")} value={kpi.expired} tone="bad" />
       </dl>
 
       <form role="search" action="/domini" className="mb-3 flex max-w-xl gap-2">
@@ -86,19 +93,19 @@ export default async function DominiPage({ searchParams }: { searchParams: Promi
           name="q"
           type="search"
           defaultValue={q}
-          aria-label="Cerca domini"
-          placeholder="Dominio o cliente"
+          aria-label={t("list.searchLabel")}
+          placeholder={t("list.searchPlaceholder")}
           className="h-11 md:h-9"
           autoComplete="off"
           enterKeyHint="search"
         />
         <Button type="submit" variant="outline" className="h-11 md:h-9">
           <Search aria-hidden />
-          Cerca
+          {tc("search")}
         </Button>
       </form>
 
-      <nav aria-label="Filtri" className="mb-4 flex flex-wrap gap-2">
+      <nav aria-label={t("list.filters")} className="mb-4 flex flex-wrap gap-2">
         {DOMAIN_FILTERS.map((f) => (
           <Link
             key={f}
@@ -109,7 +116,7 @@ export default async function DominiPage({ searchParams }: { searchParams: Promi
               f === filter ? "border-foreground/30 bg-muted font-semibold" : "text-muted-foreground hover:bg-muted/60",
             )}
           >
-            {FILTER_LABELS[f]}
+            {filterLabel[f]}
             <span className="tabular-nums text-muted-foreground">{counts[f]}</span>
           </Link>
         ))}
@@ -120,9 +127,9 @@ export default async function DominiPage({ searchParams }: { searchParams: Promi
           <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <Globe className="size-6" aria-hidden />
           </span>
-          <p className="font-medium">{all.length === 0 ? "Nessun dominio ancora" : "Nessun dominio trovato"}</p>
+          <p className="font-medium">{all.length === 0 ? t("list.empty.none") : t("list.empty.notFound")}</p>
           <p className="max-w-xs text-sm text-muted-foreground">
-            {all.length === 0 ? "Aggiungi il primo con «Nuovo dominio»: scadenza e DNS si leggono da soli." : "Prova con un altro filtro o un'altra ricerca."}
+            {all.length === 0 ? t("list.empty.addFirst") : t("list.empty.tryOther")}
           </p>
         </div>
       ) : (
@@ -134,15 +141,15 @@ export default async function DominiPage({ searchParams }: { searchParams: Promi
                 <Link href={`/domini/${d.id}`} className="block space-y-1.5 px-3 py-3 active:bg-muted/60">
                   <span className="flex items-center justify-between gap-2">
                     <span className="min-w-0 truncate font-medium">{displayDomainName(d.name)}</span>
-                    <SiteStatusDot domain={d} />
+                    <SiteStatusDot domain={d} locale={locale} />
                   </span>
                   <span className="block truncate text-sm text-muted-foreground">{d.customerLabel}</span>
                   <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <ExpiryBadge expiryKey={d.expiryKey} daysLeft={d.daysLeft} />
-                    {!d.managedByUs && <span className="text-xs text-muted-foreground">Non gestito da noi</span>}
+                    <ExpiryBadge expiryKey={d.expiryKey} daysLeft={d.daysLeft} locale={locale} />
+                    {!d.managedByUs && <span className="text-xs text-muted-foreground">{t("list.unmanaged")}</span>}
                   </span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {[d.registrar, d.dnsProvider && `DNS ${d.dnsProvider}`].filter(Boolean).join(" · ") || "Registrar e DNS non ancora letti"}
+                    {[d.registrar, d.dnsProvider && t("list.dnsOf", { provider: d.dnsProvider })].filter(Boolean).join(" · ") || t("list.noDnsYet")}
                   </span>
                 </Link>
               </li>
@@ -154,26 +161,26 @@ export default async function DominiPage({ searchParams }: { searchParams: Promi
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead>Sito</TableHead>
-                  <TableHead>Dominio</TableHead>
-                  <TableHead>Cliente</TableHead>
-                  <TableHead>Scadenza</TableHead>
-                  <TableHead>Registrar</TableHead>
-                  <TableHead>DNS</TableHead>
-                  <TableHead className="text-right">Ultimo controllo</TableHead>
+                  <TableHead>{t("list.head.site")}</TableHead>
+                  <TableHead>{t("list.head.domain")}</TableHead>
+                  <TableHead>{t("list.head.customer")}</TableHead>
+                  <TableHead>{t("list.head.expiry")}</TableHead>
+                  <TableHead>{t("list.head.registrar")}</TableHead>
+                  <TableHead>{t("list.head.dns")}</TableHead>
+                  <TableHead className="text-right">{t("list.head.lastCheck")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((d) => (
                   <TableRow key={d.id} className="relative">
                     <TableCell>
-                      <SiteStatusDot domain={d} />
+                      <SiteStatusDot domain={d} locale={locale} />
                     </TableCell>
                     <TableCell className="max-w-56 truncate">
                       <Link href={`/domini/${d.id}`} className="font-medium underline-offset-4 after:absolute after:inset-0 hover:underline">
                         {displayDomainName(d.name)}
                       </Link>
-                      {!d.managedByUs && <span className="ml-2 text-xs text-muted-foreground">non gestito</span>}
+                      {!d.managedByUs && <span className="ml-2 text-xs text-muted-foreground">{t("list.unmanagedShort")}</span>}
                     </TableCell>
                     <TableCell className="max-w-48 truncate">
                       <Link href={`/clienti/${d.customerId}`} className="relative z-10 underline-offset-4 hover:underline">
@@ -181,14 +188,14 @@ export default async function DominiPage({ searchParams }: { searchParams: Promi
                       </Link>
                     </TableCell>
                     <TableCell>
-                      <ExpiryBadge expiryKey={d.expiryKey} daysLeft={d.daysLeft} />
+                      <ExpiryBadge expiryKey={d.expiryKey} daysLeft={d.daysLeft} locale={locale} />
                     </TableCell>
                     <TableCell className="max-w-44 truncate">
                       <Registrar d={d} />
                     </TableCell>
                     <TableCell className="max-w-36 truncate">{d.dnsProvider ?? <span className="text-muted-foreground">—</span>}</TableCell>
                     <TableCell className="text-right text-sm whitespace-nowrap">
-                      <LastCheck at={d.monitorEnabled ? d.siteCheckedAt : null} now={now} />
+                      <LastCheck at={d.monitorEnabled ? d.siteCheckedAt : null} now={now} locale={locale} />
                     </TableCell>
                   </TableRow>
                 ))}

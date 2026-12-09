@@ -1,10 +1,13 @@
+import fileMessages from "@/i18n/messages/server-files";
+import type { Locale } from "@/i18n/locales";
+import { tFor } from "@/i18n/translate";
+import { UserError, userError, userMessage } from "@/server/errors";
 // Storage on a WebDAV server (Hetzner Storage Box). Plain `fetch`, no dependencies. The configured
 // root folder is always the prefix of every request and the hrefs the server returns are mapped
 // back to relative paths (anything outside the root is dropped). Credentials only live in the
 // Authorization header: they never appear in URLs, logs or error messages. Agent F1.
 import { Readable, Transform } from "node:stream";
-import { UserError } from "@/server/errors";
-import { baseName, DriveNotFoundError, guessMime, normalizeDrivePath } from "./paths";
+import { baseName, DriveExistsError, DriveNotFoundError, guessMime, normalizeDrivePath } from "./paths";
 import type { ByteRange, DriveEntry, SpaceInfo, StorageDriver } from "./types";
 
 export type WebDavConfig = { url: string; user: string; pass: string; root: string };
@@ -124,9 +127,9 @@ export class WebDavDriver implements StorageDriver {
     try {
       u = new URL(cfg.url);
     } catch {
-      throw new UserError("Indirizzo di Hetzner non valido");
+      throw userError(fileMessages, "message18");
     }
-    if (u.protocol !== "https:" && u.protocol !== "http:") throw new UserError("Indirizzo di Hetzner non valido");
+    if (u.protocol !== "https:" && u.protocol !== "http:") throw userError(fileMessages, "message18");
     this.origin = u.origin;
     const base = hrefSegments(u.pathname) ?? [];
     const root = normalizeDrivePath(cfg.root.replace(/^\/+/, "")).split("/").filter(Boolean);
@@ -194,16 +197,16 @@ export class WebDavDriver implements StorageDriver {
       }
       return res;
     }
-    throw new UserError("Hetzner ha risposto in modo inatteso");
+    throw userError(fileMessages, "message19");
   }
 
   private networkError(e: unknown): UserError {
     const err = e as { name?: string; cause?: { code?: string } };
-    if (err?.name === "TimeoutError") return new UserError("Hetzner non risponde: riprova tra poco");
-    if (err?.name === "AbortError") return new UserError("Operazione interrotta");
+    if (err?.name === "TimeoutError") return userError(fileMessages, "message20");
+    if (err?.name === "AbortError") return userError(fileMessages, "message21");
     // only the error code is shown: messages of fetch errors can contain the address
     const c = err?.cause?.code;
-    return new UserError(`Hetzner non raggiungibile${c ? ` (${c})` : ""}`);
+    return userError(fileMessages, "hetznerUnavailable", { detail: c ? ` (${c})` : "" });
   }
 
   /** Throws the Italian error for a failed answer; the body is discarded. */
@@ -214,15 +217,15 @@ export class WebDavDriver implements StorageDriver {
   }
 
   private statusError(status: number): UserError {
-    if (status === 401 || status === 403) return new UserError("Credenziali Hetzner non valide");
+    if (status === 401 || status === 403) return userError(fileMessages, "message22");
     if (status === 404) return new DriveNotFoundError();
-    if (status === 507) return new UserError("Spazio esaurito su Hetzner");
-    if (status === 409) return new UserError("La cartella di destinazione non esiste");
-    if (status === 412) return new UserError("Esiste già un elemento con questo nome");
-    if (status === 423) return new UserError("L'elemento è bloccato su Hetzner: riprova tra poco");
-    if (status === 429 || status === 503) return new UserError("Hetzner è occupato: riprova tra poco");
-    if (status === 416) return new UserError("Intervallo non valido");
-    return new UserError(`Hetzner ha risposto con un errore (${status})`);
+    if (status === 507) return userError(fileMessages, "message23");
+    if (status === 409) return userError(fileMessages, "message24");
+    if (status === 412) return new DriveExistsError();
+    if (status === 423) return userError(fileMessages, "message26");
+    if (status === 429 || status === 503) return userError(fileMessages, "message27");
+    if (status === 416) return userError(fileMessages, "message28");
+    return userError(fileMessages, "hetznerError", { status });
   }
 
   private async propfind(p: string, depth: 0 | 1): Promise<Prop[] | null> {
@@ -252,7 +255,7 @@ export class WebDavDriver implements StorageDriver {
     };
   }
 
-  async check(): Promise<{ ok: true } | { ok: false; error: string }> {
+  async check(locale: Locale = "it"): Promise<{ ok: true } | { ok: false; error: string }> {
     try {
       const r = await this.request("PROPFIND", this.urlOf("", true), {
         headers: { Depth: "0", "Content-Type": "application/xml; charset=utf-8" },
@@ -267,7 +270,7 @@ export class WebDavDriver implements StorageDriver {
       await r.body?.cancel().catch(() => undefined);
       return { ok: true };
     } catch (e) {
-      return { ok: false, error: e instanceof UserError ? e.message : "Hetzner non raggiungibile" };
+      return { ok: false, error: e instanceof UserError ? userMessage(e, "drive/check", locale) : tFor(fileMessages, locale)("hetznerUnavailable", { detail: "" }) };
     }
   }
 
@@ -293,7 +296,7 @@ export class WebDavDriver implements StorageDriver {
     }
     if (!props) throw new DriveNotFoundError();
     const self = props.find((x) => this.relative(x.segments) === norm);
-    if (self && !self.isDir) throw new UserError("Non è una cartella");
+    if (self && !self.isDir) throw userError(fileMessages, "message29");
     const out: DriveEntry[] = [];
     const seen = new Set<string>();
     for (const prop of props) {
@@ -310,7 +313,7 @@ export class WebDavDriver implements StorageDriver {
 
   async read(p: string, range?: ByteRange): Promise<Readable> {
     const norm = normalizeDrivePath(p);
-    if (range && (range.start < 0 || range.end < range.start)) throw new UserError("Intervallo non valido");
+    if (range && (range.start < 0 || range.end < range.start)) throw userError(fileMessages, "message28");
     const ac = new AbortController();
     const res = await this.request("GET", this.urlOf(norm), {
       headers: range ? { Range: `bytes=${range.start}-${range.end}` } : undefined,
@@ -319,7 +322,7 @@ export class WebDavDriver implements StorageDriver {
     });
     if (res.status === 416) {
       await res.body?.cancel().catch(() => undefined);
-      throw new UserError("Intervallo non valido");
+      throw userError(fileMessages, "message28");
     }
     await this.fail(res);
     if (!res.body) return Readable.from([]);
@@ -330,17 +333,25 @@ export class WebDavDriver implements StorageDriver {
       const total = Number(res.headers.get("content-length"));
       if (Number.isFinite(total) && range.start >= total) {
         raw.destroy();
-        throw new UserError("Intervallo non valido");
+        throw userError(fileMessages, "message28");
       }
       return raw.pipe(sliceStream(range.start, range.end));
     }
     return raw;
   }
 
-  async write(p: string, body: Readable, size?: number): Promise<void> {
+  async write(p: string, body: Readable, size?: number, opts: { exclusive?: boolean } = {}): Promise<void> {
     const norm = normalizeDrivePath(p);
-    if (!norm) throw new UserError("Percorso non valido");
+    if (!norm) throw userError(fileMessages, "message8");
     const headers: Record<string, string> = { "Content-Type": "application/octet-stream" };
+    if (opts.exclusive) {
+      // not every server honours If-None-Match, so look first too (a race window remains there)
+      if (await this.stat(norm)) {
+        body.destroy();
+        throw new DriveExistsError();
+      }
+      headers["If-None-Match"] = "*";
+    }
     if (size !== undefined) headers["Content-Length"] = String(size);
     const ac = new AbortController();
     body.once("error", () => ac.abort());
@@ -357,7 +368,7 @@ export class WebDavDriver implements StorageDriver {
     });
     if (size !== undefined && sent !== size) {
       await res.body?.cancel().catch(() => undefined);
-      throw new UserError("Il file è incompleto: caricamento interrotto");
+      throw userError(fileMessages, "message30");
     }
     await this.fail(res);
     await res.body?.cancel().catch(() => undefined);
@@ -383,11 +394,19 @@ export class WebDavDriver implements StorageDriver {
     throw this.statusError(res.status);
   }
 
-  async mkdir(p: string): Promise<void> {
+  async mkdir(p: string, opts: { exclusive?: boolean } = {}): Promise<void> {
     const norm = normalizeDrivePath(p);
     if (!norm) {
       await this.ensureRoot();
       return;
+    }
+    if (opts.exclusive) {
+      // MKCOL does not create parents (409) and refuses an existing target (405): exactly the contract
+      const status = await this.mkcol(this.urlOf(norm));
+      if (status === 201) return;
+      if (status === 405) throw new DriveExistsError();
+      if (status === 409) throw new DriveNotFoundError("La cartella di destinazione non esiste");
+      throw this.statusError(status);
     }
     const segs = norm.split("/");
     // try the whole path first; only when a parent is missing walk down from the top
@@ -399,18 +418,18 @@ export class WebDavDriver implements StorageDriver {
     if (status !== 201) {
       // 405 also answers "a file is in the way", and 409 "a file is a parent": look at what is there
       const st = await this.stat(norm);
-      if (!st) throw new UserError("Non è stato possibile creare la cartella");
-      if (st.type !== "dir") throw new UserError("Esiste già un file con questo nome");
+      if (!st) throw userError(fileMessages, "message31");
+      if (st.type !== "dir") throw userError(fileMessages, "message32");
     }
   }
 
   async move(from: string, to: string): Promise<void> {
     const f = normalizeDrivePath(from);
     const t = normalizeDrivePath(to);
-    if (!f || !t) throw new UserError("Non si può spostare la cartella principale");
-    if (t === f || t.startsWith(`${f}/`)) throw new UserError("Non si può spostare una cartella dentro sé stessa");
+    if (!f || !t) throw userError(fileMessages, "message33");
+    if (t === f || t.startsWith(`${f}/`)) throw userError(fileMessages, "message34");
     // not every server honours "Overwrite: F", so look first
-    if (await this.stat(t)) throw new UserError("Esiste già un elemento con questo nome");
+    if (await this.stat(t)) throw new DriveExistsError();
     const src = await this.stat(f);
     if (!src) throw new DriveNotFoundError();
     const res = await this.request("MOVE", this.urlOf(f, src.type === "dir"), {
@@ -422,7 +441,7 @@ export class WebDavDriver implements StorageDriver {
 
   async remove(p: string): Promise<void> {
     const norm = normalizeDrivePath(p);
-    if (!norm) throw new UserError("Non si può eliminare la cartella principale");
+    if (!norm) throw userError(fileMessages, "message35");
     const res = await this.request("DELETE", this.urlOf(norm));
     if (res.status === 404) {
       await res.body?.cancel().catch(() => undefined);
@@ -430,7 +449,7 @@ export class WebDavDriver implements StorageDriver {
     }
     if (res.status === 207) {
       await res.body?.cancel().catch(() => undefined);
-      throw new UserError("Non è stato possibile eliminare tutto: riprova");
+      throw userError(fileMessages, "message36");
     }
     await this.fail(res);
     await res.body?.cancel().catch(() => undefined);

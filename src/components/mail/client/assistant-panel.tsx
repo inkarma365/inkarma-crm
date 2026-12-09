@@ -20,9 +20,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CATEGORIES, CATEGORY_LABELS, PRIORITIES, PRIORITY_LABELS, type Category, type Priority } from "@/domain/mail/types";
+import { CATEGORIES, PRIORITIES, type Category, type Priority } from "@/domain/mail/types";
+import { useLocale, useT } from "@/i18n/client";
+import labels from "@/i18n/messages/labels";
+import mailClient from "@/i18n/messages/mail-client";
 import type { ThreadMessage } from "@/server/mail/queries";
+import { messageSummary, triageTexts } from "./ai-text";
 import { formatDay } from "./format";
+import { priorityLabel } from "./priority-label";
 
 export type AssistantActions = {
   onCorrect: (change: { category?: Category; priority?: Priority }) => void;
@@ -42,6 +47,9 @@ export function AssistantPanel({
   /** The assistant is configured and on for this mailbox. */
   enabled: boolean;
 }) {
+  const t = useT(mailClient);
+  const tl = useT(labels);
+  const locale = useLocale();
   const [retrying, setRetrying] = useState(false);
   const { triage, triageStatus } = message;
   const category = message.category;
@@ -51,7 +59,7 @@ export function AssistantPanel({
     setRetrying(true);
     const result = await retriageAction(message.id).catch(() => null);
     setRetrying(false);
-    if (!result?.ok) toast.error(result?.error ?? "Smistamento non riuscito: riprova tra poco.");
+    if (!result?.ok) toast.error(result?.error ?? t("assistant.triageFailedToast"));
     actions.onRetried();
   };
 
@@ -62,7 +70,7 @@ export function AssistantPanel({
     return (
       <AssistantNote>
         <p role="status" className="text-muted-foreground">
-          L&apos;assistente sta leggendo…
+          {t("assistant.reading")}
         </p>
         <div aria-hidden className="mt-2 space-y-1.5">
           <Skeleton className="h-3 w-4/5" />
@@ -76,9 +84,9 @@ export function AssistantPanel({
     return (
       <AssistantNote>
         <p className="flex flex-wrap items-center gap-2">
-          {triageStatus === "errore" ? "Smistamento non riuscito" : "Smistamento non eseguito"}
+          {triageStatus === "errore" ? t("assistant.triageFailed") : t("assistant.triageSkipped")}
           <Button variant="outline" size="sm" onClick={() => void retry()}>
-            Riprova
+            {t("retry")}
           </Button>
         </p>
       </AssistantNote>
@@ -88,6 +96,7 @@ export function AssistantPanel({
 
   const isSpam = message.folderUse === "junk" || category === "spam";
   const suggested = triage?.suggestedAction;
+  const texts = triageTexts(triage, locale);
 
   return (
     <AssistantNote
@@ -101,24 +110,24 @@ export function AssistantPanel({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="sm">
-              Correggi
+              {t("assistant.correct")}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-52">
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger>Categoria</DropdownMenuSubTrigger>
+              <DropdownMenuSubTrigger>{t("assistant.category")}</DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-48">
                 <DropdownMenuRadioGroup value={category ?? ""} onValueChange={(v) => actions.onCorrect({ category: v as Category })}>
                   {CATEGORIES.map((c) => (
                     <DropdownMenuRadioItem key={c} value={c}>
-                      {CATEGORY_LABELS[c]}
+                      {tl(`mail.category.${c}`)}
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
               </DropdownMenuSubContent>
             </DropdownMenuSub>
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger>Importanza</DropdownMenuSubTrigger>
+              <DropdownMenuSubTrigger>{t("assistant.importance")}</DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-40">
                 <DropdownMenuRadioGroup
                   value={priority == null ? "" : String(priority)}
@@ -126,7 +135,7 @@ export function AssistantPanel({
                 >
                   {[...PRIORITIES].reverse().map((p) => (
                     <DropdownMenuRadioItem key={p} value={String(p)}>
-                      {PRIORITY_LABELS[p]}
+                      {priorityLabel(tl, p)}
                     </DropdownMenuRadioItem>
                   ))}
                 </DropdownMenuRadioGroup>
@@ -134,49 +143,49 @@ export function AssistantPanel({
             </DropdownMenuSub>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={isSpam ? actions.onNotSpam : actions.onSpam}>
-              {isSpam ? "Non è spam" : "È spam"}
+              {isSpam ? t("act.notSpam") : t("assistant.isSpam")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       }
     >
       <div className="space-y-2">
-        {(triage?.summary || message.summary) && <p>{message.summary ?? triage?.summary}</p>}
+        {(triage?.summary || message.summary) && <p>{messageSummary(message, locale)}</p>}
         {!!triage?.keyPoints.length && (
           <ul className="list-disc space-y-0.5 pl-5">
-            {triage.keyPoints.map((point, i) => (
+            {texts.keyPoints.map((point, i) => (
               <li key={i}>{point}</li>
             ))}
           </ul>
         )}
         {triage?.deadline && (
           <p>
-            <span className="font-medium">Scadenza:</span> {formatDay(triage.deadline)}
+            <span className="font-medium">{t("assistant.deadline")}</span> {formatDay(triage.deadline, locale)}
           </p>
         )}
         {triage?.reason && (
           <p className="text-xs text-muted-foreground">
-            {priority != null ? `${PRIORITY_LABELS[priority]} · ` : ""}perché: {triage.reason}
+            {priority != null ? `${priorityLabel(tl, priority)} · ` : ""}{t("assistant.because")} {texts.reason}
           </p>
         )}
         {suggested === "rispondi" && (
           <Button variant="outline" size="sm" onClick={actions.onPrepare}>
-            Prepara risposta
+            {t("assistant.prepare")}
           </Button>
         )}
         {suggested === "disiscriviti" && (
           <Button asChild variant="outline" size="sm">
-            <Link href="/posta/iscrizioni">Disiscriviti</Link>
+            <Link href="/posta/iscrizioni">{t("assistant.unsubscribe")}</Link>
           </Button>
         )}
         {suggested === "archivia" && message.folderUse === "inbox" && (
           <Button variant="outline" size="sm" onClick={actions.onArchive}>
-            Archivia
+            {t("act.archive")}
           </Button>
         )}
         {suggested === "segnala_spam" && !isSpam && (
           <Button variant="outline" size="sm" onClick={actions.onSpam}>
-            Segnala come spam
+            {t("assistant.reportSpam")}
           </Button>
         )}
       </div>

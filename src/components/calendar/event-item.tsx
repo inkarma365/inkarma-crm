@@ -1,7 +1,10 @@
 "use client";
 
-import { EVENT_KIND_LABELS, eventTimeLabel } from "@/domain/calendar";
+import { eventTimeLabel } from "@/domain/calendar";
 import { romeTime } from "@/domain/rome-time";
+import { useLocale, useT } from "@/i18n/client";
+import calendarGrid from "@/i18n/messages/calendar-grid";
+import labels from "@/i18n/messages/labels";
 import { cn } from "@/lib/utils";
 import type { CalendarEvent } from "@/server/events";
 import { EVENT_TONE, KIND_ICON, toneOf } from "./event-style";
@@ -12,9 +15,10 @@ import { EVENT_TONE, KIND_ICON, toneOf } from "./event-style";
  * not on screen), time range (when not on screen), categories. ", PRJ-2026-0001, 10:00–10:30, Siti web".
  */
 export function EventDetails({ event: e, code = true, time = true }: { event: CalendarEvent; code?: boolean; time?: boolean }) {
+  const locale = useLocale();
   const parts = [
     code && e.job && !e.title.includes(e.job.code) ? e.job.code : null,
-    time ? eventTimeLabel(e) : null,
+    time ? eventTimeLabel(e, locale) : null,
     e.categories.length > 0 ? e.categories.map((c) => c.label).join(", ") : null,
   ].filter(Boolean);
   return parts.length > 0 ? <span className="sr-only">, {parts.join(", ")}</span> : null;
@@ -40,8 +44,11 @@ export function EventChip({ event: e, onOpen }: { event: CalendarEvent; onOpen: 
 
 /** Agenda / day list row: time column, title, job and people. */
 export function EventRow({ event: e, onOpen }: { event: CalendarEvent; onOpen: (e: CalendarEvent) => void }) {
+  const t = useT(calendarGrid);
+  const tl = useT(labels);
+  const locale = useLocale();
   const Icon = KIND_ICON[e.kind];
-  const time = eventTimeLabel(e);
+  const time = eventTimeLabel(e, locale);
   return (
     <button
       type="button"
@@ -53,13 +60,13 @@ export function EventRow({ event: e, onOpen }: { event: CalendarEvent; onOpen: (
     >
       <span className="pt-px text-sm leading-5 tabular-nums">
         {e.allDay ? (
-          <span className="text-muted-foreground">Tutto il giorno</span>
+          <span className="text-muted-foreground">{t("event.allDay")}</span>
         ) : (
           <>
             <span className="block font-medium">{time.split("–")[0]}</span>
             {time.includes("–") && (
               <span className="block text-muted-foreground">
-                <span className="sr-only">fino alle </span>
+                <span className="sr-only">{t("event.until")}</span>
                 {time.split("–")[1]}
               </span>
             )}
@@ -71,7 +78,7 @@ export function EventRow({ event: e, onOpen }: { event: CalendarEvent; onOpen: (
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1">
             <Icon className="size-3.5" aria-hidden />
-            {EVENT_KIND_LABELS[e.kind]}
+            {tl(`events.kind.${e.kind}` as const)}
           </span>
           {e.job && (
             <span className="truncate">

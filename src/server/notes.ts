@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { job, note } from "@/db/schema";
-import { UserError } from "@/server/errors";
+import { userError } from "@/server/errors";
+import msg from "@/i18n/messages/server-core";
 
 export type Note = typeof note.$inferSelect;
 export const NOTE_MAX = 5000;
@@ -13,10 +14,10 @@ export function addNote(
   now: Date = new Date(),
 ): Note {
   const body = (input.body ?? "").trim();
-  if (!body) throw new UserError("La nota è vuota");
-  if (body.length > NOTE_MAX) throw new UserError(`La nota è troppo lunga (massimo ${NOTE_MAX} caratteri)`);
+  if (!body) throw userError(msg, "notes.empty");
+  if (body.length > NOTE_MAX) throw userError(msg, "notes.tooLong", { max: NOTE_MAX });
   if (!db.select({ id: job.id }).from(job).where(eq(job.id, input.jobId)).get()) {
-    throw new UserError("Progetto non trovato");
+    throw userError(msg, "notFound.project");
   }
   const row = db
     .insert(note)

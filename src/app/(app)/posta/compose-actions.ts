@@ -14,9 +14,12 @@ import { getDb, type Db } from "@/db/client";
 import { mailDraft, mailMessage } from "@/db/schema";
 import { DRAFT_KINDS, type DraftKind } from "@/domain/mail/types";
 import type { DraftUpdateInput } from "@/domain/mail/validation";
+import { getLocale } from "@/i18n/server";
+import mailCompose from "@/i18n/messages/mail-compose";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
 import { requireUser, type SessionUser } from "@/lib/session";
 import { listModels } from "@/server/ai/models";
-import { userMessage, UserError } from "@/server/errors";
+import { userError, userMessage, UserError } from "@/server/errors";
 import { accessibleAccountIds } from "@/server/mail/access";
 import {
   approveDraft,
@@ -25,7 +28,6 @@ import {
   discardDraft,
   getDraft,
   listDrafts,
-  MESSAGE_NOT_FOUND,
   retrySend,
   STALE_DRAFT,
   updateDraft,
@@ -33,9 +35,10 @@ import {
 
 const reply = (draft: DraftView): DraftReply => ({ ok: true, draft, now: Date.now() });
 
-function failure(e: unknown, context: string): Failure {
-  const error = userMessage(e, context);
-  return { ok: false, error, ...(error === STALE_DRAFT ? { stale: true } : {}) };
+/** `stale`: the error is the server's «modified elsewhere», whatever language it is shown in. */
+async function failure(e: unknown, context: string): Promise<Failure> {
+  const error = userMessage(e, context, await getLocale());
+  return { ok: false, error, ...(e instanceof UserError && e.message === STALE_DRAFT ? { stale: true } : {}) };
 }
 
 async function wrap(context: string, run: (db: Db, user: SessionUser) => DraftView): Promise<DraftReply> {
@@ -43,7 +46,7 @@ async function wrap(context: string, run: (db: Db, user: SessionUser) => DraftVi
   try {
     return reply(run(getDb(), user));
   } catch (e) {
-    return failure(e, context);
+    return await failure(e, context);
   }
 }
 
@@ -65,7 +68,7 @@ export async function draftPanelAction(input: {
     }
     return { ok: true, context: composeContext(db, user), draft: id ? getDraft(db, user, id) : null, now: Date.now() };
   } catch (e) {
-    return failure(e, "posta/bozza");
+    return await failure(e, "posta/bozza");
   }
 }
 
@@ -93,7 +96,7 @@ export async function openDraftAction(input: {
       const message = input.replyToMessageId
         ? db.select({ accountId: mailMessage.accountId }).from(mailMessage).where(eq(mailMessage.id, input.replyToMessageId)).get()
         : undefined;
-      if (!message || !mine.includes(message.accountId)) throw new UserError(MESSAGE_NOT_FOUND);
+      if (!message || !mine.includes(message.accountId)) throw userError(mailErrors, "message.notFound");
       // a reply leaves from the mailbox that received the email
       accountId ??= message.accountId;
       const open = db
@@ -112,10 +115,10 @@ export async function openDraftAction(input: {
       if (open) return done(getDraft(db, user, open.id), false);
     }
     accountId ??= context.accounts.find((a) => a.enabled)?.id ?? context.accounts[0]?.id;
-    if (!accountId) throw new UserError("Non hai nessuna casella da cui scrivere");
+    if (!accountId) throw userError(mailCompose, "errors.noMailbox");
     return done(createDraft(db, user, { accountId, kind, replyToMessageId: input.replyToMessageId ?? null }), true);
   } catch (e) {
-    return failure(e, "posta/scrivi");
+    return await failure(e, "posta/scrivi");
   }
 }
 
@@ -148,7 +151,7 @@ export async function discardDraftAction(id: string): Promise<{ ok: true } | Fai
     await discardDraft(getDb(), user, id);
     return { ok: true };
   } catch (e) {
-    return failure(e, "posta/scarta");
+    return await failure(e, "posta/scarta");
   }
 }
 
@@ -158,7 +161,7 @@ export async function listQueueAction(): Promise<{ ok: true; drafts: DraftView[]
   try {
     return { ok: true, drafts: listDrafts(getDb(), user, { status: "da_approvare" }), now: Date.now() };
   } catch (e) {
-    return failure(e, "posta/approvare");
+    return await failure(e, "posta/approvare");
   }
 }
 
@@ -169,6 +172,6 @@ export async function listDraftModelsAction(): Promise<{ ok: true; models: Model
     const models = await listModels();
     return { ok: true, models: models.map((m) => ({ id: m.id, name: m.name })) };
   } catch (e) {
-    return failure(e, "posta/modelli");
+    return await failure(e, "posta/modelli");
   }
 }

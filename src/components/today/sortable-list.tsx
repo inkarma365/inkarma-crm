@@ -20,6 +20,9 @@ import { useId, useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
 import { reorderTodoAction } from "@/app/(app)/todo/actions";
 import { itemKey, type Ranked, type ReorderList } from "@/domain/priority";
+import { useT } from "@/i18n/client";
+import shellToday from "@/i18n/messages/shell-today";
+import type { Translator } from "@/i18n/translate";
 import { useHydrated } from "@/hooks/use-hydrated";
 import type { RowMove } from "./row-menu";
 import { LIST, TodoRow } from "./todo-row";
@@ -27,30 +30,28 @@ import { LIST, TodoRow } from "./todo-row";
 const keyOf = (x: Ranked) => itemKey(x.kind, x.id);
 const nameOf = (x: Ranked) => (x.kind === "job" ? x.code : x.title);
 
-const INSTRUCTIONS = {
-  draggable:
-    "Per riordinare premi Spazio o Invio, sposta con le frecce su e giù, premi di nuovo Spazio o Invio per confermare, Esc per annullare.",
-};
+type ShellTodoT = Translator<typeof shellToday.it>;
 
 /** Screen reader messages: item names and 1-based positions instead of internal ids. */
-function announcements(items: Ranked[]): Announcements {
+function announcements(items: Ranked[], t: ShellTodoT): Announcements {
   const index = (id: UniqueIdentifier) => items.findIndex((x) => keyOf(x) === id);
-  const name = (id: UniqueIdentifier) => (index(id) === -1 ? "la voce" : nameOf(items[index(id)]));
-  const at = (id: UniqueIdentifier) => `posizione ${index(id) + 1} di ${items.length}`;
+  const name = (id: UniqueIdentifier) => (index(id) === -1 ? t("sortable.unnamed") : nameOf(items[index(id)]));
+  const at = (id: UniqueIdentifier) => t("sortable.position", { index: index(id) + 1, total: items.length });
   return {
-    onDragStart: ({ active }) => `Hai preso ${name(active.id)}, ${at(active.id)}.`,
-    onDragOver: ({ active, over }) => (over ? `${name(active.id)}: ${at(over.id)}.` : undefined),
-    onDragEnd: ({ active, over }) => `${name(active.id)} lasciata in ${at(over?.id ?? active.id)}.`,
-    onDragCancel: ({ active }) => `Spostamento annullato: ${name(active.id)} resta in ${at(active.id)}.`,
+    onDragStart: ({ active }) => t("sortable.dragStart", { name: name(active.id), at: at(active.id) }),
+    onDragOver: ({ active, over }) => (over ? t("sortable.dragOver", { name: name(active.id), at: at(over.id) }) : undefined),
+    onDragEnd: ({ active, over }) => t("sortable.dragEnd", { name: name(active.id), at: at(over?.id ?? active.id) }),
+    onDragCancel: ({ active }) => t("sortable.dragCancel", { name: name(active.id), at: at(active.id) }),
   };
 }
 
 function SortableRow({ item, pinned, move, sortable }: { item: Ranked; pinned: boolean; move: RowMove | null; sortable: boolean }) {
+  const t = useT(shellToday);
   const hydrated = useHydrated();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: keyOf(item),
     disabled: !sortable,
-    attributes: { roleDescription: "voce riordinabile" },
+    attributes: { roleDescription: t("sortable.roleDescription") },
   });
   const handle = (
     // touch-none only on the grip: swiping anywhere else on the row still scrolls the page
@@ -60,7 +61,7 @@ function SortableRow({ item, pinned, move, sortable }: { item: Ranked; pinned: b
       {...attributes}
       {...listeners}
       disabled={!hydrated}
-      aria-label={`Trascina per riordinare ${nameOf(item)}`}
+      aria-label={t("sortable.handle", { name: nameOf(item) })}
       className="relative z-10 -my-1 flex min-h-11 w-11 shrink-0 cursor-grab touch-none items-center justify-center self-stretch rounded-md text-muted-foreground/60 transition-colors select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset active:cursor-grabbing md:w-8"
     >
       <GripVertical className="size-4" aria-hidden />
@@ -81,6 +82,7 @@ function SortableRow({ item, pinned, move, sortable }: { item: Ranked; pinned: b
  * The new order shows at once and is saved for this user; on failure the server's order comes back.
  */
 export function SortableList({ list, items }: { list: ReorderList; items: Ranked[] }) {
+  const t = useT(shellToday);
   const router = useRouter();
   const dndId = useId(); // stable aria ids between server and client render
   const [, start] = useTransition();
@@ -117,7 +119,7 @@ export function SortableList({ list, items }: { list: ReorderList; items: Ranked
       collisionDetection={closestCenter}
       modifiers={[restrictToVerticalAxis, restrictToParentElement]}
       onDragEnd={onDragEnd}
-      accessibility={{ announcements: announcements(shown), screenReaderInstructions: INSTRUCTIONS }}
+      accessibility={{ announcements: announcements(shown, t), screenReaderInstructions: { draggable: t("sortable.instructions") } }}
     >
       <SortableContext items={shown.map(keyOf)} strategy={verticalListSortingStrategy}>
         <ul className={LIST}>

@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { DraftKind } from "@/domain/mail/types";
+import { useLocale, useT } from "@/i18n/client";
+import mailClient from "@/i18n/messages/mail-client";
 import { cn } from "@/lib/utils";
 import type { AccountCount } from "@/server/mail/queries";
 import { ActionBar } from "./action-bar";
@@ -27,6 +29,8 @@ import type { OpenThread, ThreadData } from "./use-thread";
 
 const TASK_TITLE_MAX = 200;
 const READ_AFTER_MS = 1500;
+/** Stands for the «?» key in a sentence, so the translated text can be split around it. */
+const KEY_MARK = "\u0000";
 
 type Props = {
   messageId: string | null;
@@ -42,14 +46,18 @@ type Props = {
 };
 
 export function Reader(props: Props) {
+  const t = useT(mailClient);
   const { messageId, thread } = props;
+  const [hintBefore, hintAfter] = t("reader.shortcutsHint", { key: KEY_MARK }).split(KEY_MARK);
   if (!messageId) {
     return (
       <div className="grid h-full place-items-center p-8 text-center text-sm text-muted-foreground">
         <div className="space-y-1">
-          <p>Scegli un&apos;email dalla lista.</p>
+          <p>{t("reader.pick")}</p>
           <p className="hidden md:block">
-            Premi <kbd className="rounded border bg-muted px-1.5 font-mono text-xs">?</kbd> per le scorciatoie da tastiera.
+            {hintBefore}
+            <kbd className="rounded border bg-muted px-1.5 font-mono text-xs">?</kbd>
+            {hintAfter}
           </p>
         </div>
       </div>
@@ -60,14 +68,14 @@ export function Reader(props: Props) {
       <div className="flex h-full flex-col">
         <div className="border-b p-1 md:@min-[640px]/mail:hidden">
           <Button variant="ghost" className="h-11" onClick={props.onBack}>
-            <ArrowLeft aria-hidden /> Indietro
+            <ArrowLeft aria-hidden /> {t("reader.back")}
           </Button>
         </div>
         {thread.error ? (
           <div role="alert" className="space-y-3 p-8 text-center text-sm">
             <p>{thread.error}</p>
             <Button variant="outline" onClick={thread.reload}>
-              Riprova
+              {t("retry")}
             </Button>
           </div>
         ) : (
@@ -96,6 +104,8 @@ function useMarkReadOnOpen(data: ThreadData, onOperation: Props["onOperation"]) 
 }
 
 function Conversation({ data, row, accounts, aiConfigured, now, thread: open, onBack, onOperation }: Props & { data: ThreadData }) {
+  const t = useT(mailClient);
+  const locale = useLocale();
   const { thread, customer, customerAddress } = data;
   const focus = focusMessage(thread);
   const [initial] = useState(
@@ -115,32 +125,32 @@ function Conversation({ data, row, accounts, aiConfigured, now, thread: open, on
     try {
       const res = await fetch(`/api/posta/messaggi/${encodeURIComponent(focus.id)}/intestazioni`, { cache: "no-store" });
       const body = (await res.json()) as { headers?: string; error?: string };
-      setHeaders({ text: res.ok ? (body.headers ?? "") : (body.error ?? "Intestazioni non disponibili.") });
+      setHeaders({ text: res.ok ? (body.headers ?? "") : (body.error ?? t("reader.headersUnavailable")) });
     } catch {
-      setHeaders({ text: "Intestazioni non disponibili: controlla la connessione." });
+      setHeaders({ text: t("reader.headersOffline") });
     }
   };
 
   const createTask = () =>
     startTask(async () => {
-      const title = `Email di ${personName(focus.from)}: ${thread.subject || "(senza oggetto)"}`.slice(0, TASK_TITLE_MAX);
+      const title = t("reader.taskTitle", { name: personName(focus.from, locale), subject: thread.subject || t("noSubject") }).slice(0, TASK_TITLE_MAX);
       const result = await addTaskAction({ title }).catch(() => null);
-      if (result?.ok) toast.success("Attività creata in «Da fare»");
-      else toast.error(result?.error ?? "Attività non creata: riprova.");
+      if (result?.ok) toast.success(t("reader.taskCreated"));
+      else toast.error(result?.error ?? t("reader.taskFailed"));
     });
 
   const account = accounts.find((a) => a.id === thread.account.id) ?? null;
-  const subject = thread.subject || "(senza oggetto)";
+  const subject = thread.subject || t("noSubject");
   const context = <ContextPanel customer={customer} address={customerAddress} recent={recent} now={now} />;
   const contextTitle = customer
-    ? `Cliente: ${customer.customer.companyName || customer.customer.name}`
-    : "Cliente e contesto";
+    ? t("reader.customerTitle", { name: customer.customer.companyName || customer.customer.name })
+    : t("reader.contextTitle");
 
   return (
-    <section role="region" aria-label={`Email: ${subject}`} className="@container/reader flex h-full min-h-0 flex-col">
+    <section role="region" aria-label={t("reader.regionAria", { subject })} className="@container/reader flex h-full min-h-0 flex-col">
       <div className="border-b p-1 md:@min-[640px]/mail:hidden">
         <Button variant="ghost" className="h-11" onClick={onBack}>
-          <ArrowLeft aria-hidden /> Indietro
+          <ArrowLeft aria-hidden /> {t("reader.back")}
         </Button>
       </div>
       <div className="order-last border-t md:@min-[640px]/mail:order-first md:@min-[640px]/mail:border-t-0 md:@min-[640px]/mail:border-b">
@@ -166,11 +176,12 @@ function Conversation({ data, row, accounts, aiConfigured, now, thread: open, on
               focus.id,
               {
                 subject,
-                from: `${personName(focus.from)} <${focus.from.address}>`,
+                from: `${personName(focus.from, locale)} <${focus.from.address}>`,
                 to: focus.to.map((a) => a.address).join(", "),
                 date: focus.receivedAt,
               },
-              () => toast.error("Non riesco a preparare la stampa: riprova."),
+              () => toast.error(t("reader.printFailed")),
+              locale,
             )
           }
           onTask={createTask}
@@ -224,7 +235,7 @@ function Conversation({ data, row, accounts, aiConfigured, now, thread: open, on
           </div>
         </div>
         <aside
-          aria-label="Contesto del cliente"
+          aria-label={t("reader.contextAria")}
           className="hidden w-70 shrink-0 overflow-y-auto border-l p-4 @min-[1360px]/mail:block"
         >
           {context}
@@ -234,12 +245,12 @@ function Conversation({ data, row, accounts, aiConfigured, now, thread: open, on
       <Dialog open={!!headers} onOpenChange={(o) => !o && setHeaders(null)}>
         <DialogContent className="max-h-[85dvh] sm:max-w-3xl">
           <DialogHeader>
-            <DialogTitle>Intestazioni del messaggio</DialogTitle>
-            <DialogDescription>I dati tecnici che accompagnano l&apos;email.</DialogDescription>
+            <DialogTitle>{t("reader.headersTitle")}</DialogTitle>
+            <DialogDescription>{t("reader.headersDescription")}</DialogDescription>
           </DialogHeader>
           {headers?.text === null ? (
             <p role="status" className="text-sm text-muted-foreground">
-              Carico…
+              {t("loading")}
             </p>
           ) : (
             <pre tabIndex={0} className="max-h-[60dvh] overflow-auto rounded-md bg-muted p-3 text-xs break-all whitespace-pre-wrap">

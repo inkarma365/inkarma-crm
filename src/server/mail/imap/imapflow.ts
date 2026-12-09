@@ -8,6 +8,8 @@ import { normalizeAddressList } from "@/domain/mail/addresses";
 import type { MailHeaders } from "@/domain/mail/heuristics";
 import { normalizeMessageId } from "@/domain/mail/thread";
 import type { AttachmentMeta } from "@/domain/mail/types";
+import mailErrors from "@/i18n/messages/mailsrv-errors";
+import { ref } from "@/i18n/ref";
 import type { AccountCredentials } from "@/server/mail/accounts";
 import { assignSpecialUses } from "./common";
 import {
@@ -54,7 +56,7 @@ export function toImapError(e: unknown): ImapError {
   const message = typeof err.message === "string" ? err.message : "";
   if (err.authenticationFailed) return new ImapError("auth");
   if (CERTIFICATE.test(code) || /certificate|self.signed|altnames/i.test(message)) return new ImapError("certificate");
-  if (TIMEOUT.test(code)) return new ImapError("unreachable", "Connessione scaduta");
+  if (TIMEOUT.test(code)) return new ImapError("unreachable", "Connessione scaduta", ref(mailErrors, "imap.timeout"));
   if (UNREACHABLE.test(code) || err.tlsFailed) return new ImapError("unreachable");
   return new ImapError("altro");
 }
@@ -194,7 +196,7 @@ export async function openImapflow(
           decodeText: false,
           ...(maxBytes ? { maxBytes } : {}),
         });
-        if (!found.content) throw new ImapError("altro", "Il messaggio non è più sul server");
+        if (!found.content) throw new ImapError("altro", "Il messaggio non è più sul server", ref(mailErrors, "imap.messageGone"));
         const content = found.content;
         const out = limitBytes(maxBytes ?? Number.POSITIVE_INFINITY);
         let released = false;
@@ -335,7 +337,7 @@ export async function openImapflow(
       if (!uids.length) return new Map();
       return inFolder(path, async () => {
         const result = await client.messageMove(uids.join(","), destination, { uid: true });
-        if (!result) throw new ImapError("altro", "Il server non ha spostato il messaggio");
+        if (!result) throw new ImapError("altro", "Il server non ha spostato il messaggio", ref(mailErrors, "imap.notMoved"));
         return result.uidMap && result.uidMap.size ? result.uidMap : null;
       });
     },
@@ -348,7 +350,7 @@ export async function openImapflow(
     append: (path, raw, flags) =>
       guard(async () => {
         const result = await client.append(path, raw, flags);
-        if (!result) throw new ImapError("altro", "Il server non ha salvato il messaggio");
+        if (!result) throw new ImapError("altro", "Il server non ha salvato il messaggio", ref(mailErrors, "imap.notSaved"));
         return { uid: result.uid ?? null };
       }),
 

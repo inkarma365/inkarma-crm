@@ -1,18 +1,21 @@
-// Expiry choices of a share ("1, 3, 7, 14, 30 giorni, 3 mesi, data a scelta, nessuna").
+// Expiry choices of a share (ids only: the labels come from the files-share-form catalog).
 // Shared by the share form (to preview the date) and the server actions (the real computation:
 // the browser only sends the choice, never an instant). A share expires at the END of the chosen
 // Rome calendar day, so "7 giorni" shown on Monday means "fino a lunedì prossimo, 23:59".
 import { addDaysKey, isDateKey, romeDateKey, romeToUtc, splitKey } from "@/domain/rome-time";
+import { tFor } from "@/i18n/translate";
+import type { Locale } from "@/i18n/locales";
+import filesShareForm from "@/i18n/messages/files-share-form";
 
 export const EXPIRY_PRESETS = [
-  { id: "1g", label: "1 giorno" },
-  { id: "3g", label: "3 giorni" },
-  { id: "7g", label: "7 giorni" },
-  { id: "14g", label: "14 giorni" },
-  { id: "30g", label: "30 giorni" },
-  { id: "3m", label: "3 mesi" },
-  { id: "data", label: "Data a scelta" },
-  { id: "mai", label: "Nessuna scadenza" },
+  { id: "1g" },
+  { id: "3g" },
+  { id: "7g" },
+  { id: "14g" },
+  { id: "30g" },
+  { id: "3m" },
+  { id: "data" },
+  { id: "mai" },
 ] as const;
 
 export type ExpiryPreset = (typeof EXPIRY_PRESETS)[number]["id"];
@@ -45,22 +48,23 @@ export type ExpiryResult = { ok: true; expiresAt: Date | null } | { ok: false; e
  * The instant a choice stands for (null = never). `choice` may come from the browser: anything
  * that is not exactly a known preset (or a real, future, not absurdly far day) is an error.
  */
-export function resolveExpiry(choice: unknown, now: Date): ExpiryResult {
-  if (typeof choice !== "object" || choice === null) return { ok: false, error: "Scegli una scadenza" };
+export function resolveExpiry(choice: unknown, now: Date, locale: Locale = "it"): ExpiryResult {
+  const t = tFor(filesShareForm, locale);
+  if (typeof choice !== "object" || choice === null) return { ok: false, error: t("expiry.chooseExpiry") };
   const { preset, date } = choice as { preset?: unknown; date?: unknown };
-  if (!isExpiryPreset(preset)) return { ok: false, error: "Scadenza non valida" };
+  if (!isExpiryPreset(preset)) return { ok: false, error: t("expiry.invalid") };
   if (preset === "mai") return { ok: true, expiresAt: null };
   const today = romeDateKey(now);
   let key: string;
   if (preset === "3m") key = addMonthsClamped(today, 3);
   else if (preset === "data") {
-    if (!isDateKey(date)) return { ok: false, error: "Scegli la data di scadenza" };
+    if (!isDateKey(date)) return { ok: false, error: t("expiry.chooseDate") };
     key = date;
   } else key = addDaysKey(today, DAYS[preset] ?? 7);
-  if (key < today) return { ok: false, error: "La scadenza deve essere una data futura" };
-  if (key > addMonthsClamped(today, MAX_YEARS * 12)) return { ok: false, error: "Scegli una scadenza entro 10 anni" };
+  if (key < today) return { ok: false, error: t("expiry.future") };
+  if (key > addMonthsClamped(today, MAX_YEARS * 12)) return { ok: false, error: t("expiry.tenYears") };
   const expiresAt = romeToUtc(key, "23:59");
-  if (expiresAt.getTime() <= now.getTime()) return { ok: false, error: "La scadenza deve essere una data futura" };
+  if (expiresAt.getTime() <= now.getTime()) return { ok: false, error: t("expiry.future") };
   return { ok: true, expiresAt };
 }
 

@@ -4,7 +4,10 @@ import { useId } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { CATEGORIES, CATEGORY_LABELS, hasAmount, hasStatus, STATUS_LABELS, STATUSES, type DocCategory, type DocQuoteStatus } from "./document-labels";
+import { useT } from "@/i18n/client";
+import labels from "@/i18n/messages/labels";
+import customersDocuments from "@/i18n/messages/customers-documents";
+import { CATEGORIES, hasAmount, hasStatus, STATUSES, type DocCategory, type DocQuoteStatus } from "./document-labels";
 
 export type DocumentFormValues = {
   category: DocCategory;
@@ -31,27 +34,29 @@ export function DocumentFields({
   titleError?: boolean;
 }) {
   const uid = useId();
-  const set = <K extends keyof DocumentFormValues>(k: K, v: DocumentFormValues[K]) => onChange({ ...value, [k]: v });
+  const t = useT(customersDocuments);
+  const tl = useT(labels);
+  const set =<K extends keyof DocumentFormValues>(k: K, v: DocumentFormValues[K]) => onChange({ ...value, [k]: v });
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="grid gap-2">
-          <Label htmlFor={`${uid}-cat`}>Tipo di documento</Label>
+          <Label htmlFor={`${uid}-cat`}>{t("fields.category")}</Label>
           <select id={`${uid}-cat`} className={selectClass} value={value.category} onChange={(e) => set("category", e.target.value as DocCategory)} disabled={disabled}>
             {CATEGORIES.map((c) => (
               <option key={c} value={c}>
-                {CATEGORY_LABELS[c]}
+                {tl(`documents.category.${c}`)}
               </option>
             ))}
           </select>
         </div>
         <div className="grid gap-2">
-          <Label htmlFor={`${uid}-date`}>Data del documento</Label>
+          <Label htmlFor={`${uid}-date`}>{t("fields.date")}</Label>
           <Input id={`${uid}-date`} type="date" value={value.docDate} onChange={(e) => set("docDate", e.target.value)} className="h-11 md:h-9" disabled={disabled} />
         </div>
       </div>
       <div className="grid gap-2">
-        <Label htmlFor={`${uid}-title`}>Titolo</Label>
+        <Label htmlFor={`${uid}-title`}>{t("fields.title")}</Label>
         <Input
           id={`${uid}-title`}
           value={value.title}
@@ -66,13 +71,13 @@ export function DocumentFields({
         <div className="grid gap-4 sm:grid-cols-2">
           {hasAmount(value.category) && (
             <div className="grid gap-2">
-              <Label htmlFor={`${uid}-amount`}>Importo (IVA esclusa, €)</Label>
+              <Label htmlFor={`${uid}-amount`}>{t("fields.amount")}</Label>
               <Input
                 id={`${uid}-amount`}
                 value={value.amount}
                 onChange={(e) => set("amount", e.target.value)}
                 inputMode="decimal"
-                placeholder="es. 1.250,00"
+                placeholder={t("fields.amountPlaceholder")}
                 className="h-11 md:h-9"
                 disabled={disabled}
               />
@@ -80,11 +85,11 @@ export function DocumentFields({
           )}
           {hasStatus(value.category) && (
             <div className="grid gap-2">
-              <Label htmlFor={`${uid}-status`}>Stato</Label>
+              <Label htmlFor={`${uid}-status`}>{t("fields.status")}</Label>
               <select id={`${uid}-status`} className={selectClass} value={value.quoteStatus} onChange={(e) => set("quoteStatus", e.target.value as DocQuoteStatus)} disabled={disabled}>
                 {STATUSES.map((s) => (
                   <option key={s} value={s}>
-                    {STATUS_LABELS[s]}
+                    {tl(`documents.status.${s}`)}
                   </option>
                 ))}
               </select>
@@ -93,7 +98,7 @@ export function DocumentFields({
         </div>
       )}
       <div className="grid gap-2">
-        <Label htmlFor={`${uid}-notes`}>Note</Label>
+        <Label htmlFor={`${uid}-notes`}>{t("fields.notes")}</Label>
         <Textarea id={`${uid}-notes`} rows={3} value={value.notes} onChange={(e) => set("notes", e.target.value)} maxLength={2000} disabled={disabled} />
       </div>
     </>

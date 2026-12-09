@@ -9,13 +9,16 @@ import { isTerminal, STATUS_LABELS, STATUSES, type Status } from "@/domain/statu
 import { renderTemplate } from "@/domain/templates";
 import { formatQuoteAmount } from "@/domain/quote-totals";
 import type { Deps, MailAttachment } from "@/server/deps";
-import { UserError } from "@/server/errors";
+import { UserError, userError } from "@/server/errors";
 import { brandWithLogo } from "@/server/email/brand";
 import { projectMessageEmail, statusButtonLabel } from "@/server/email/content";
 import { sendCustomerEmail } from "@/server/email/send";
 import { loadJobCatalogs, type JobCatalog } from "@/server/categories";
 import { removeFutureJobEvents } from "@/server/event-cleanup";
 import { getSettings } from "@/server/settings";
+import msg from "@/i18n/messages/server-core";
+import { ref, renderRef } from "@/i18n/ref";
+import { vmsg } from "@/i18n/zod";
 
 export type EmailStatus = (typeof EMAIL_STATUSES)[number];
 export type StatusEvent = typeof statusEvent.$inferSelect;
@@ -52,7 +55,7 @@ export type ChangeStatusInput = {
   emailOverride?: { subject: string; body: string };
   /**
    * Records an event even when the job is already in `to` (a revised quote:
-   * proposta_inviata → proposta_inviata). Otherwise that throws "Il progetto è già in questo stato".
+   * proposta_inviata → proposta_inviata). Otherwise that throws vmsg(msg, "status.alreadyThere").
    */
   allowSame?: boolean;
   /**
@@ -71,7 +74,7 @@ const STATUS_KEYS = STATUSES.map((s) => s.key) as [Status, ...Status[]];
 
 const inputSchema = z.object({
   jobId: z.string().min(1),
-  to: z.enum(STATUS_KEYS, { error: "Stato non valido" }),
+  to: z.enum(STATUS_KEYS, { error: vmsg(msg, "status.invalid") }),
   byUserId: z.string().nullable(),
   byCustomer: z.boolean().optional(),
   sendEmail: z.boolean(),
@@ -83,7 +86,9 @@ const inputSchema = z.object({
 /** Author of system notes written for a customer-made change (same value as signature.ts CUSTOMER_ACTOR). */
 const CUSTOMER_NOTE_AUTHOR = "cliente";
 
-export const STALE_STATUS = "Il progetto è stato aggiornato da un altro utente: ricarica la pagina";
+export const STALE_STATUS = renderRef(ref(msg, "status.stale"), "it");
+/** The same message as a reference, for `new UserError(STALE_STATUS, STALE_STATUS_REF)` in other modules. */
+export const STALE_STATUS_REF = ref(msg, "status.stale");
 
 export type JobMessageContext = {
   job: typeof job.$inferSelect;
@@ -191,11 +196,11 @@ export async function changeStatus(db: Db, rawInput: ChangeStatusInput, deps: De
       .innerJoin(customer, eq(customer.id, job.customerId))
       .where(eq(job.id, input.jobId))
       .get();
-    if (!row) throw new UserError("Progetto non trovato");
+    if (!row) throw userError(msg, "notFound.project");
     const current = { status: row.job.status, email: row.email };
-    if (input.expectedFrom && current.status !== input.expectedFrom) throw new UserError(STALE_STATUS);
+    if (input.expectedFrom && current.status !== input.expectedFrom) throw userError(msg, "status.stale");
     const extras = hook?.(tx as unknown as Db, row.job) ?? {};
-    if (current.status === input.to && !input.allowSame) throw new UserError("Il progetto è già in questo stato");
+    if (current.status === input.to && !input.allowSame) throw userError(msg, "status.alreadyThere");
     const to = current.email?.trim() || null;
     const willSend = !!to && input.sendEmail && emailEnabled;
     // "errore" until the send succeeds: a crash mid-send never claims the email went out
@@ -245,6 +250,13 @@ export async function changeStatus(db: Db, rawInput: ChangeStatusInput, deps: De
         to: email,
         ...mail,
         brand: brandWithLogo(db, settings),
+        meta: {
+          kind: input.to === "proposta_inviata" ? "preventivo" : "stato_progetto",
+          customerId: ctx.customer.id,
+          jobId: input.jobId,
+          ref: `status_event:${event.id}`,
+          byUserId: input.byUserId,
+        },
         ...(attachments.length ? { attachments } : {}),
       });
       sent = "inviata";
@@ -271,7 +283,7 @@ export function markWhatsAppClicked(db: Db, eventId: string, now: Date = new Dat
     .from(statusEvent)
     .where(eq(statusEvent.id, eventId))
     .get();
-  if (!ev) throw new UserError("Evento non trovato");
+  if (!ev) throw userError(msg, "notFound.event");
   if (!ev.at) db.update(statusEvent).set({ whatsappClickedAt: now }).where(eq(statusEvent.id, eventId)).run();
   return { jobId: ev.jobId };
 }
