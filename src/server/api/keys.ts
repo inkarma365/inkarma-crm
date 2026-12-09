@@ -2,7 +2,8 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { and, eq } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { API_QUOTA_BUCKETS, apiAction, apiKey, user, type ApiQuotas } from "@/db/schema";
-import { UserError } from "@/server/errors";
+import messages from "@/i18n/messages/api-settings";
+import { UserError, userError } from "@/server/errors";
 import { normalizeCidr } from "./cidr";
 import { DEFAULT_QUOTAS } from "./quota";
 import { API_SCOPES, isApiScope, needsSeparationWarning, type ApiScope } from "./scopes";
@@ -75,9 +76,9 @@ export function verifySecret(secret: string, storedHash: string, version: number
 
 // ── management ───────────────────────────────────────────────────────────────────────────────
 
-export const KEY_ADMIN_ONLY = "Solo un amministratore gestisce le chiavi API";
-export const KEY_NOT_FOUND = "Chiave API non trovata";
-export const KEY_REVOKED = "La chiave è revocata";
+export const KEY_ADMIN_ONLY = messages.it.error.keyAdminOnly;
+export const KEY_NOT_FOUND = messages.it.error.keyNotFound;
+export const KEY_REVOKED = messages.it.error.keyRevoked;
 
 export const DEFAULT_EXPIRY_DAYS = 90;
 export const MAX_EXPIRY_DAYS = 365;
@@ -94,14 +95,14 @@ function info(r: typeof apiKey.$inferSelect): ApiKeyInfo {
 
 function assertAdmin(db: Db, id: string) {
   const a = db.select({ role: user.role, isService: user.isService }).from(user).where(eq(user.id, id)).get();
-  if (!a || a.role !== "admin" || a.isService) throw new UserError(KEY_ADMIN_ONLY);
+  if (!a || a.role !== "admin" || a.isService) throw userError(messages, "error.keyAdminOnly");
 }
 
 function validateScopes(scopes: readonly string[]): ApiScope[] {
   const bad = scopes.find((s) => !isApiScope(s));
-  if (bad !== undefined) throw new UserError(`Scope sconosciuto: ${bad}`);
+  if (bad !== undefined) throw userError(messages, "error.unknownScope", { scope: String(bad) });
   const list = [...new Set(scopes)] as ApiScope[];
-  if (list.length === 0) throw new UserError("Seleziona almeno uno scope");
+  if (list.length === 0) throw userError(messages, "error.noScope");
   return list.sort((a, b) => API_SCOPES.findIndex((s) => s.scope === a) - API_SCOPES.findIndex((s) => s.scope === b));
 }
 
@@ -109,7 +110,7 @@ function validateCidrs(cidrs: readonly string[] | null | undefined): string[] | 
   if (!cidrs || cidrs.length === 0) return null;
   return cidrs.map((c) => {
     const n = normalizeCidr(c);
-    if (!n) throw new UserError(`Indirizzo o CIDR non valido: ${c}`);
+    if (!n) throw userError(messages, "error.badCidr", { value: c });
     return n;
   });
 }
@@ -117,10 +118,10 @@ function validateCidrs(cidrs: readonly string[] | null | undefined): string[] | 
 function validateQuotas(patch: Partial<ApiQuotas> | undefined, max: ApiQuotas): ApiQuotas {
   const out = { ...max };
   for (const [k, v] of Object.entries(patch ?? {})) {
-    if (!(API_QUOTA_BUCKETS as readonly string[]).includes(k)) throw new UserError(`Limite sconosciuto: ${k}`);
+    if (!(API_QUOTA_BUCKETS as readonly string[]).includes(k)) throw userError(messages, "error.unknownLimit", { limit: k });
     if (v === undefined) continue;
-    if (!Number.isInteger(v) || v < 0) throw new UserError(`Limite non valido per ${k}`);
-    if (v > max[k as keyof ApiQuotas]) throw new UserError(`Il limite ${k} non può superare ${max[k as keyof ApiQuotas]}`);
+    if (!Number.isInteger(v) || v < 0) throw userError(messages, "error.badLimit", { limit: k });
+    if (v > max[k as keyof ApiQuotas]) throw userError(messages, "error.limitTooHigh", { limit: k, max: max[k as keyof ApiQuotas] });
     out[k as keyof ApiQuotas] = v;
   }
   return out;
@@ -128,13 +129,13 @@ function validateQuotas(patch: Partial<ApiQuotas> | undefined, max: ApiQuotas): 
 
 function validateName(name: string): string {
   const n = name.trim();
-  if (n.length < 1 || n.length > 80) throw new UserError("Il nome deve avere da 1 a 80 caratteri");
+  if (n.length < 1 || n.length > 80) throw userError(messages, "error.nameLength");
   return n;
 }
 
 function validateNote(note: string | undefined): string {
   const n = (note ?? "").trim();
-  if (n.length > 500) throw new UserError("La nota può avere al massimo 500 caratteri");
+  if (n.length > 500) throw userError(messages, "error.noteLength");
   return n;
 }
 
@@ -165,16 +166,16 @@ export function createApiKey(
 ): { key: ApiKeyInfo; plaintext: string } {
   assertAdmin(db, byAdminId);
   const acct = db.select({ banned: user.banned }).from(user).where(and(eq(user.id, input.userId), eq(user.isService, true))).get();
-  if (!acct) throw new UserError("Account di servizio non trovato");
-  if (acct.banned) throw new UserError("L'account di servizio è disattivato");
+  if (!acct) throw userError(messages, "error.accountNotFound");
+  if (acct.banned) throw userError(messages, "error.accountInactive");
   const name = validateName(input.name);
   const note = validateNote(input.note);
   const scopes = validateScopes(input.scopes);
   if (needsSeparationWarning(scopes) && !input.confirmSeparation) {
-    throw new UserError("Leggere la posta e poter contattare terzi nella stessa chiave espone a prompt injection: conferma esplicitamente");
+    throw userError(messages, "error.promptInjection");
   }
   const days = input.expiresInDays ?? DEFAULT_EXPIRY_DAYS;
-  if (!Number.isInteger(days) || days < 1 || days > MAX_EXPIRY_DAYS) throw new UserError(`La scadenza deve essere da 1 a ${MAX_EXPIRY_DAYS} giorni`);
+  if (!Number.isInteger(days) || days < 1 || days > MAX_EXPIRY_DAYS) throw userError(messages, "error.expiryRange", { max: MAX_EXPIRY_DAYS });
   const allowedCidrs = validateCidrs(input.allowedCidrs);
   const quotas = validateQuotas(input.quotas, DEFAULT_QUOTAS);
 
@@ -208,7 +209,7 @@ export function createApiKey(
 
 function loadKey(db: Db, id: string) {
   const r = db.select().from(apiKey).where(eq(apiKey.id, id)).get();
-  if (!r) throw new UserError(KEY_NOT_FOUND);
+  if (!r) throw userError(messages, "error.keyNotFound");
   return r;
 }
 
@@ -241,14 +242,14 @@ export type UpdateApiKeyInput = {
 export function updateApiKey(db: Db, id: string, patch: UpdateApiKeyInput, byAdminId: string): ApiKeyInfo {
   assertAdmin(db, byAdminId);
   const k = loadKey(db, id);
-  if (k.revokedAt) throw new UserError(KEY_REVOKED);
+  if (k.revokedAt) throw userError(messages, "error.keyRevoked");
   const set: Partial<typeof apiKey.$inferInsert> = {};
   if (patch.name !== undefined) set.name = validateName(patch.name);
   if (patch.note !== undefined) set.note = validateNote(patch.note);
   if (patch.scopes !== undefined) {
     const scopes = validateScopes(patch.scopes);
     const widened = scopes.filter((s) => !k.scopes.includes(s));
-    if (widened.length > 0) throw new UserError("Gli scope si possono solo ridurre: per allargarli crea una nuova chiave");
+    if (widened.length > 0) throw userError(messages, "error.scopesOnlyShrink");
     set.scopes = scopes;
   }
   if (patch.allowedCidrs !== undefined) set.allowedCidrs = validateCidrs(patch.allowedCidrs);
@@ -257,7 +258,7 @@ export function updateApiKey(db: Db, id: string, patch: UpdateApiKeyInput, byAdm
       set.quotas = validateQuotas(patch.quotas, { ...DEFAULT_QUOTAS, ...k.quotas });
     } catch (e) {
       if (e instanceof UserError && e.message.includes("non può superare")) {
-        throw new UserError("I limiti si possono solo ridurre: per alzarli crea una nuova chiave");
+        throw userError(messages, "error.limitsOnlyShrink");
       }
       throw e;
     }

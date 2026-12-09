@@ -29,6 +29,11 @@ export const EXCLUSIONS = [
   "src/server/receipt-email.ts", // Customer email.
   "src/i18n/", // Translation catalogs.
   "src/db/", // Database internals.
+  "src/server/api/ops/", // External API operation docs and protocol errors: read by agents and developers only (the audit log shows the operationId).
+  "src/server/api/openapi.ts", // OpenAPI document of the external API.
+  "src/server/api/mcp.ts", // MCP tool descriptions and errors, read by external agents.
+  "src/server/api/dto/", // Placeholders inside external API responses.
+  "src/lib/public-paths.ts", // Protocol errors of the external API (body size checks).
 ];
 type Finding = { file: string; line: number; text: string };
 

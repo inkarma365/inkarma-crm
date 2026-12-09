@@ -4,6 +4,7 @@
 
 export const REMINDER_DAYS_LIMITS = { min: 0, max: 365, count: 5 } as const;
 
+// i18n: data (translated in the catalogs services-extra and server-core)
 export const REMINDER_DAYS_ERROR = `Scrivi da 1 a ${REMINDER_DAYS_LIMITS.count} numeri diversi tra ${REMINDER_DAYS_LIMITS.min} e ${REMINDER_DAYS_LIMITS.max}, separati da virgola`;
 
 /** A valid own list: 1–5 distinct integers 0–365. */

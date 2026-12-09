@@ -17,14 +17,14 @@ import {
   PERIOD_MONTHS,
   SERVICE_KINDS,
 } from "@/domain/billing-period";
-import { PAYMENT_METHOD_LABELS } from "@/domain/payment";
 import { romeDateKey } from "@/domain/rome-time";
 import { getFormat, getT } from "@/i18n/server";
 import type { Translator } from "@/i18n/translate";
 import common from "@/i18n/messages/common";
 import customersCards from "@/i18n/messages/customers-cards";
 import labels from "@/i18n/messages/labels";
-import { SERVICE_STATE_LABELS, serviceLeadDays, serviceState, type ServiceState } from "@/domain/service-state";
+import servicesExtra from "@/i18n/messages/services-extra";
+import { serviceLeadDays, serviceState, type ServiceState } from "@/domain/service-state";
 import { formatEuro } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { customerServicesSummary, unpaidServiceIds, type Service } from "@/server/services";
@@ -69,10 +69,10 @@ const STATE_TONES: Record<ServiceState, string> = {
   cessato: "text-muted-foreground",
 };
 
-function StateBadge({ state }: { state: ServiceState }) {
+function StateBadge({ state, tx }: { state: ServiceState; tx: Translator<typeof servicesExtra.it> }) {
   return (
     <Badge variant="outline" className={cn("whitespace-nowrap", STATE_TONES[state])}>
-      {SERVICE_STATE_LABELS[state]}
+      {tx(`state.${state}`)}
     </Badge>
   );
 }
@@ -116,6 +116,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
   const tl = await getT(labels);
   const tc = await getT(common);
   const fmt = await getFormat();
+  const tx = await getT(servicesExtra);
   const db = getDb();
   const sum = customerServicesSummary(db, customerId);
   const todayKey = romeDateKey(new Date());
@@ -149,7 +150,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
       kind: tl(`services.kind.${s.kind}`),
       domain,
       small: [
-        s.paymentMethod ? `pagamento: ${PAYMENT_METHOD_LABELS[s.paymentMethod]}` : null,
+        s.paymentMethod ? tx("card.paymentBy", { method: tx(`method.${s.paymentMethod}`) }) : null,
         s.provider,
         s.costCents != null ? t("services.cost", { cost: fmt.euro(s.costCents) }) : null,
       ]
@@ -176,7 +177,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
           kind: "dominio",
           id: d.id,
           customerId,
-          label: `Dominio ${d.name}`,
+          label: t("domains.domain", { name: d.name }),
           from: d.dueDate,
           to: nextRenewalKey(d.dueDate, "annuale"),
           amountCents: d.renewalPriceCents,
@@ -236,7 +237,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
                     <tr key={r.s.id}>
                       <td className={cn("px-4 py-2.5 align-top", r.addon && "pl-10")}>
                         <p className="font-medium">
-                          {r.s.description} {r.addon && <Badge variant="secondary">aggiuntivo</Badge>}
+                          {r.s.description} {r.addon && <Badge variant="secondary">{tx("card.addon")}</Badge>}
                         </p>
                         <p className="text-xs text-muted-foreground">{[r.kind, r.domain, r.small].filter(Boolean).join(" · ")}</p>
                         {r.s.agentEditedAt && <AgentEditNotice kind="servizio" id={r.s.id} customerId={customerId} />}
@@ -247,7 +248,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
                       <td className="px-2 py-2.5 align-top">
                         <div className="flex flex-col items-start gap-1">
                           <DueBadge dueKey={r.s.nextRenewalAt} todayKey={todayKey} t={t} fmt={fmt} />
-                          <StateBadge state={r.state} />
+                          <StateBadge state={r.state} tx={tx} />
                         </div>
                       </td>
                       <td className="px-2 py-1 align-top">{r.actions}</td>
@@ -280,7 +281,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
                 <li key={r.s.id} className={cn("flex items-start gap-2 px-4 py-3", r.addon && "pl-9")}>
                   <div className="min-w-0 flex-1 space-y-1">
                     <p className="font-medium break-words">
-                      {r.s.description} {r.addon && <Badge variant="secondary">aggiuntivo</Badge>}
+                      {r.s.description} {r.addon && <Badge variant="secondary">{tx("card.addon")}</Badge>}
                     </p>
                     <p className="text-xs text-muted-foreground">{[r.kind, r.domain, r.small].filter(Boolean).join(" · ")}</p>
                     {r.s.agentEditedAt && <AgentEditNotice kind="servizio" id={r.s.id} customerId={customerId} />}
@@ -290,7 +291,7 @@ export async function CustomerServicesCard({ customerId }: { customerId: string 
                     </p>
                     <div className="flex flex-wrap gap-1">
                       <DueBadge dueKey={r.s.nextRenewalAt} todayKey={todayKey} t={t} fmt={fmt} />
-                      <StateBadge state={r.state} />
+                      <StateBadge state={r.state} tx={tx} />
                     </div>
                   </div>
                   {r.actions}

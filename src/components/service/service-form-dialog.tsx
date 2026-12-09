@@ -16,9 +16,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { centsToInput, parseEuro } from "@/domain/money";
 import { useT } from "@/i18n/client";
 import calendarService from "@/i18n/messages/calendar-service";
+import servicesExtra from "@/i18n/messages/services-extra";
 import common from "@/i18n/messages/common";
-import { PAYMENT_METHOD_OPTIONS, type PaymentMethod } from "@/domain/payment";
-import { parseReminderDays, REMINDER_DAYS_ERROR } from "@/domain/reminder-days";
+import { PAYMENT_METHODS, type PaymentMethod } from "@/domain/payment";
+import { parseReminderDays } from "@/domain/reminder-days";
 
 /** Value of the "nothing chosen" option of the optional selects (Radix forbids an empty value). */
 const NONE = "none";
@@ -134,6 +135,7 @@ function ServiceForm({
   const id = (k: string) => `${uid}-${k}`;
   const t = useT(calendarService);
   const tc = useT(common);
+  const tx = useT(servicesExtra);
   const monthsOf = (p: string) => options.periods.find((x) => x.value === p)?.months ?? 12;
   const [kind, setKind] = useState(service?.kind ?? preset?.kind ?? "hosting");
   const [description, setDescription] = useState(service?.description ?? "");
@@ -181,7 +183,7 @@ function ServiceForm({
     if (cost.trim() && costCents === null) return fail("costCents", t("validation.cost"));
     if (!nextRenewalAt) return fail("nextRenewalAt", t("validation.nextRenewal"));
     const days = customDays ? parseReminderDays(reminderDays) : null;
-    if (customDays && !days) return fail("reminderDays", REMINDER_DAYS_ERROR);
+    if (customDays && !days) return fail("reminderDays", tx("form.daysError"));
     const payload = {
       kind,
       description,
@@ -219,7 +221,7 @@ function ServiceForm({
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>{service ? t("form.titleEdit") : preset?.parentServiceId ? "Nuovo servizio aggiuntivo" : t("form.titleNew")}</DialogTitle>
+        <DialogTitle>{service ? t("form.titleEdit") : preset?.parentServiceId ? tx("form.addonTitle") : t("form.titleNew")}</DialogTitle>
         <DialogDescription>{t("form.intro")}</DialogDescription>
       </DialogHeader>
 
@@ -281,11 +283,11 @@ function ServiceForm({
       </div>
 
       {hasChildren ? (
-        <p className="text-sm text-muted-foreground">Questo è un servizio principale: ha {service!.childCount === 1 ? "un servizio aggiuntivo" : `${service!.childCount} servizi aggiuntivi`}.</p>
+        <p className="text-sm text-muted-foreground">{service!.childCount === 1 ? tx("form.hasAddonsOne") : tx("form.hasAddonsMany", { count: service!.childCount ?? 0 })}</p>
       ) : (
         parents.length > 0 && (
           <div className="grid gap-2">
-            <Label htmlFor={id("parent")}>Servizio principale (facoltativo)</Label>
+            <Label htmlFor={id("parent")}>{tx("form.parent")}</Label>
             <Select
               value={parentId}
               onValueChange={(v) => {
@@ -298,7 +300,7 @@ function ServiceForm({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value={NONE}>Nessuno</SelectItem>
+                <SelectItem value={NONE}>{tx("form.noParent")}</SelectItem>
                 {parents.map((x) => (
                   <SelectItem key={x.id} value={x.id}>
                     {x.description}
@@ -379,16 +381,16 @@ function ServiceForm({
           />
         </div>
         <div className="grid content-start gap-2">
-          <Label htmlFor={id("paymentMethod")}>Metodo di pagamento</Label>
+          <Label htmlFor={id("paymentMethod")}>{tx("form.paymentMethod")}</Label>
           <Select value={paymentMethod} onValueChange={setPaymentMethod} disabled={pending}>
             <SelectTrigger id={id("paymentMethod")} className="h-11! w-full md:h-9!">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value={NONE}>Non indicato</SelectItem>
-              {PAYMENT_METHOD_OPTIONS.map((m) => (
-                <SelectItem key={m.value} value={m.value}>
-                  {m.label}
+              <SelectItem value={NONE}>{tx("form.notIndicated")}</SelectItem>
+              {PAYMENT_METHODS.map((m) => (
+                <SelectItem key={m} value={m}>
+                  {tx(`method.${m}`)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -445,13 +447,13 @@ function ServiceForm({
             }}
           >
             <CalendarSync aria-hidden />
-            Allinea alla scadenza del principale
+            {tx("form.align")}
           </Button>
           <p role="status" className="text-sm text-muted-foreground">
             {!canAlign
-              ? "La scadenza del principale non è successiva alla data di inizio."
+              ? tx("form.alignImpossible")
               : aligned && nextRenewalAt === parent.nextRenewalAt
-                ? "Il primo periodo è più corto: adegua il prezzo se serve."
+                ? tx("form.shortPeriod")
                 : ""}
           </p>
         </div>
@@ -479,24 +481,24 @@ function ServiceForm({
       </div>
 
       <fieldset className="grid gap-2" disabled={pending}>
-        <legend className="mb-1 text-sm font-medium">Avvisi di scadenza</legend>
+        <legend className="mb-1 text-sm font-medium">{tx("form.notices")}</legend>
         <RadioGroup value={customDays ? "custom" : "default"} onValueChange={(v) => setCustomDays(v === "custom")} className="gap-1">
           <div className="flex min-h-11 items-center gap-3 md:min-h-6">
             <RadioGroupItem value="default" id={id("days-default")} />
             <Label htmlFor={id("days-default")} className="flex-1 cursor-pointer font-normal">
-              Come da impostazioni ({leadDays.join(", ")} {leadDays.length === 1 && leadDays[0] === 1 ? "giorno" : "giorni"} prima)
+              {tx(leadDays.length === 1 && leadDays[0] === 1 ? "form.defaultDayOne" : "form.defaultDays", { days: leadDays.join(", ") })}
             </Label>
           </div>
           <div className="flex min-h-11 items-center gap-3 md:min-h-6">
             <RadioGroupItem value="custom" id={id("days-custom")} />
             <Label htmlFor={id("days-custom")} className="flex-1 cursor-pointer font-normal">
-              Personalizzati
+              {tx("form.customDays")}
             </Label>
           </div>
         </RadioGroup>
         {customDays && (
           <div className="grid gap-2">
-            <Label htmlFor={id("reminderDays")}>Giorni di preavviso, separati da virgola</Label>
+            <Label htmlFor={id("reminderDays")}>{tx("form.daysLabel")}</Label>
             <Input
               id={id("reminderDays")}
               value={reminderDays}

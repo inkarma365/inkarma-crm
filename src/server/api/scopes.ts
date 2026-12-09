@@ -46,8 +46,10 @@ const READ_ONLY: ApiScope[] = API_SCOPES.map((s) => s.scope).filter((s) => s.end
 
 /** Immutable presets of the admin UI (not scopes themselves). "Personalizzato" is any other selection. */
 export const PRESETS = {
+  // i18n: data (preset names: translated in the apiSettings catalog)
   readOnly: { label: "Sola lettura", scopes: READ_ONLY as readonly ApiScope[] },
   operational: {
+    // i18n: data (preset names: translated in the apiSettings catalog)
     label: "Operativo",
     scopes: [
       ...READ_ONLY,

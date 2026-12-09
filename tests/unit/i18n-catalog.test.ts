@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PLURAL } from "@/i18n/define";
-export const SAME_OK = new Set(["inKarma", "CRM", "Email", "OK", "PDF", "ICS", "URL", "IMAP", "SMTP", "AI", "Marketing", "Online", "Status", "Brief", "Newsletter", "Google Calendar", "Phishing", "SSL/TLS", "STARTTLS", "OAuth", "Spam", "Web", "SMS", "Hosting", "Server", "Domain", "DNS", "SSL", "API", "SEO", "PEC", "SDI", "Google", "Gmail", "Hetzner Storage Box", "REA"]);
+export const SAME_OK = new Set(["inKarma", "CRM", "Email", "OK", "PDF", "ICS", "URL", "IMAP", "SMTP", "AI", "Marketing", "Online", "Status", "Brief", "Newsletter", "Google Calendar", "Phishing", "SSL/TLS", "STARTTLS", "OAuth", "Spam", "Web", "SMS", "Hosting", "Server", "Domain", "DNS", "SSL", "API", "SEO", "PEC", "SDI", "IP", "PayPal", "Google", "Gmail", "Hetzner Storage Box", "REA"]);
 const placeholders = (s: string) => [...s.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1]).sort();
 describe("translation catalogs", () => {
   const catalogs = import.meta.glob<{ default: { it: unknown; hr: unknown } }>("../../src/i18n/messages/*.ts");

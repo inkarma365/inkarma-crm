@@ -1,10 +1,13 @@
 import { inArray, sql } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { apiKey, customer, job } from "@/db/schema";
-import { STATUS_LABELS } from "@/domain/status";
+import type { Locale } from "@/i18n/locales";
+import messages from "@/i18n/messages/approvals";
+import labelMessages from "@/i18n/messages/labels";
+import { tFor } from "@/i18n/translate";
 import { formatDateTime, formatEuro } from "@/lib/format";
-import { STORAGE_LABELS } from "@/server/files/types";
-import { ACTION_EXPIRY_MS, CONTACT_WARNING_MS, KIND_LABELS, recipientSource, type ActionRow, type RecipientSource, type QuotePayload, type SharePayload, type StatusPayload } from "./approvals";
+import { localizeStoredError } from "@/server/stored-errors";
+import { ACTION_EXPIRY_MS, CONTACT_WARNING_MS, kindLabel, recipientSource, type ActionRow, type RecipientSource, type QuotePayload, type SharePayload, type StatusPayload } from "./approvals";
 
 /*
  * What /approvazioni shows for a request: the content the agent asked for, who would receive it,
@@ -42,37 +45,40 @@ export type ActionView = {
   expiresAt: Date;
 };
 
-function previewOf(a: ActionRow): ActionView["preview"] {
+function previewOf(a: ActionRow, locale: Locale): ActionView["preview"] {
+  const t = tFor(messages, locale);
+  const labels = tFor(labelMessages, locale);
+  const action = t("preview.action");
   if (a.kind === "quote.send") {
     const p = a.payload as QuotePayload;
     return [
-      { label: "Importo", value: formatEuro(p.amountCents) },
-      { label: "Descrizione", value: p.description },
-      { label: "PDF allegato", value: p.attachPdf ? "Sì" : "No" },
-      { label: "Azione", value: "Il progetto passa a «Proposta inviata» e il cliente riceve l'email con il link al preventivo" },
+      { label: t("preview.amount"), value: formatEuro(p.amountCents, locale) },
+      { label: t("preview.description"), value: p.description },
+      { label: t("preview.pdf"), value: p.attachPdf ? t("preview.yes") : t("preview.no") },
+      { label: action, value: t("preview.quoteAction") },
     ];
   }
-  if (a.kind === "receipt.send") return [{ label: "Azione", value: "Il cliente riceve per email la scheda progetto in PDF" }];
+  if (a.kind === "receipt.send") return [{ label: action, value: t("preview.receiptAction") }];
   if (a.kind === "status.notify") {
     const p = a.payload as StatusPayload;
     return [
-      { label: "Stato", value: `${STATUS_LABELS[p.expectedFrom]} → ${STATUS_LABELS[p.to]}` },
-      { label: "Azione", value: "Cambia lo stato e avvisa il cliente con l'email dello stato; se c'è un telefono, ti mostro il link WhatsApp da aprire tu" },
+      { label: t("preview.status"), value: `${labels(`status.${p.expectedFrom}`)} → ${labels(`status.${p.to}`)}` },
+      { label: action, value: t("preview.statusAction") },
     ];
   }
   const p = a.payload as SharePayload;
   return [
-    { label: "Titolo", value: p.title },
-    ...(p.message ? [{ label: "Messaggio", value: p.message }] : []),
-    { label: "File", value: p.paths.join(", ") },
-    { label: "Archivio", value: STORAGE_LABELS[p.storage] },
-    { label: "Scadenza", value: formatDateTime(new Date(p.expiresAt)) },
-    { label: "Azione", value: "Crea il link pubblico e invia a ogni destinatario il suo link personale per email" },
+    { label: t("preview.title"), value: p.title },
+    ...(p.message ? [{ label: t("preview.message"), value: p.message }] : []),
+    { label: t("preview.files"), value: p.paths.join(", ") },
+    { label: t("preview.storage"), value: labels(`storage.${p.storage}`) },
+    { label: t("preview.expiry"), value: formatDateTime(new Date(p.expiresAt), locale) },
+    { label: action, value: t("preview.shareAction") },
   ];
 }
 
 /** The views of some requests, with the project, customer and key names loaded in three queries. */
-export function describeActions(db: Db, rows: ActionRow[], now: Date): ActionView[] {
+export function describeActions(db: Db, rows: ActionRow[], now: Date, locale: Locale = "it"): ActionView[] {
   const jobIds = rows.filter((r) => r.targetType === "job").map((r) => r.targetId);
   const jobs = new Map(
     (jobIds.length ? db.select({ id: job.id, code: job.code, title: job.title, customerId: job.customerId }).from(job).where(inArray(job.id, jobIds)).all() : []).map((j) => [j.id, j]),
@@ -134,13 +140,13 @@ export function describeActions(db: Db, rows: ActionRow[], now: Date): ActionVie
     return {
       id: a.id,
       kind: a.kind,
-      kindLabel: KIND_LABELS[a.kind],
+      kindLabel: kindLabel(a.kind, locale),
       status: a.status,
       createdAt: a.createdAt,
       decidedAt: a.decidedAt,
-      error: a.error,
+      error: a.error && localizeStoredError(a.error, locale),
       result: a.result as ActionView["result"],
-      keyName: keys.get(a.apiKeyId) ?? "chiave eliminata",
+      keyName: keys.get(a.apiKeyId) ?? tFor(messages, locale)("card.deletedKey"),
       job: j ? { id: j.id, code: j.code, title: j.title } : null,
       customer: c ? { id: c.id, name: c.kind === "azienda" && c.companyName ? c.companyName : c.name, email: c.email, phone: c.phone } : null,
       recipients: a.recipients,
@@ -149,13 +155,13 @@ export function describeActions(db: Db, rows: ActionRow[], now: Date): ActionVie
       // what the agent saw when it asked, or what the customer's contact is right now
       contactWarning:
         a.contactChangedWarning || (!!c?.changedAt && c.changedAt.getTime() > since) || (a.kind === "share.create" && a.recipients.some((r) => changedOwners.has(r))),
-      preview: previewOf(a),
+      preview: previewOf(a, locale),
       expiresAt: new Date(a.createdAt.getTime() + ACTION_EXPIRY_MS),
     };
   });
 }
 
 /** One request, used by the detail page. */
-export function describeAction(db: Db, row: ActionRow, now: Date): ActionView {
-  return describeActions(db, [row], now)[0];
+export function describeAction(db: Db, row: ActionRow, now: Date, locale: Locale = "it"): ActionView {
+  return describeActions(db, [row], now, locale)[0];
 }

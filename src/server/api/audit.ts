@@ -3,6 +3,9 @@ import { and, eq, gt, inArray, isNull, like, lt, lte, or, sql } from "drizzle-or
 import type { Db } from "@/db/client";
 import { API_AUDIT_AGG_KINDS, apiAction, apiAudit, apiAuditAgg, apiIdempotency, apiKey, user } from "@/db/schema";
 import type { NotifyPayload } from "@/server/deps";
+import apiMessages from "@/i18n/messages/api-settings";
+import approvalsMessages from "@/i18n/messages/approvals";
+import { tFor } from "@/i18n/translate";
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
@@ -116,8 +119,7 @@ export type CleanupResult = {
 
 /** An approved request still not finished after this long lost its process (crash, restart) mid-way. */
 export const INTERRUPTED_ACTION_AFTER_MS = 15 * MINUTE_MS;
-export const INTERRUPTED_ACTION_ERROR =
-  "Esecuzione interrotta: l'esito è incerto. Controlla se il messaggio è partito prima di riprovare";
+export const INTERRUPTED_ACTION_ERROR = approvalsMessages.it.error.interrupted;
 
 /**
  * `approved` is the short state between the person's click and the end of the send. A row stuck in
@@ -178,8 +180,10 @@ export async function notifyAnomalies(db: Db, now: Date, deps: { notify: (p: Not
     try {
       await deps.notify({
         userIds,
-        title: "Molti errori sulla chiave API",
-        body: `La chiave «${k.name}» ha avuto più di ${ANOMALY_THRESHOLD} richieste rifiutate nell'ultima ora (401, 403 o 429): controlla il registro.`,
+        text: (locale) => {
+          const t = tFor(apiMessages, locale);
+          return { title: t("notify.anomalyTitle"), body: t("notify.anomalyBody", { name: k.name, threshold: ANOMALY_THRESHOLD }) };
+        },
         url: "/impostazioni/api",
         tag: `api-anomaly-${keyId}`,
       });
@@ -243,8 +247,10 @@ async function warnExpiringKeys(db: Db, now: Date, deps: { notify: (p: NotifyPay
     try {
       await deps.notify({
         userIds: admins,
-        title: "Chiave API in scadenza",
-        body: `La chiave «${k.name}» scade tra ${days} ${days === 1 ? "giorno" : "giorni"}: creane una nuova prima della scadenza.`,
+        text: (locale) => {
+          const t = tFor(apiMessages, locale);
+          return { title: t("notify.expiryTitle"), body: t.plural("notify.expiryBody", days, { name: k.name }) };
+        },
         url: "/impostazioni/api",
         tag: `api-key-expiry-${k.id}`,
       });

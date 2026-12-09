@@ -15,6 +15,7 @@ import type { Locale } from "@/i18n/locales";
 import { getLocale, getT } from "@/i18n/server";
 import filesFormat from "@/i18n/messages/files-format";
 import filesShares from "@/i18n/messages/files-shares";
+import servicesExtra from "@/i18n/messages/services-extra";
 import labels from "@/i18n/messages/labels";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { requireUser } from "@/lib/session";
@@ -50,6 +51,7 @@ function Section({ title, children, count }: { title: string; children: React.Re
 export default async function ShareDetailPage({ params }: { params: Promise<{ id: string }> }) {
   await requireUser();
   const t = await getT(filesShares);
+  const tx = await getT(servicesExtra);
   const tf = await getT(filesFormat);
   const tl = await getT(labels);
   const locale: Locale = await getLocale();
@@ -87,7 +89,7 @@ export default async function ShareDetailPage({ params }: { params: Promise<{ id
         <ShareKindBadge kind={share.kind} />
         {share.proposedByActionId && (
           <Badge variant="outline" className="font-normal">
-            Proposta dall&apos;agente
+            {tx("agent.proposed")}
           </Badge>
         )}
         {share.passwordHash && (

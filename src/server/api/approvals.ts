@@ -2,8 +2,11 @@ import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql, type SQL } from "
 import type { Db } from "@/db/client";
 import { apiAction, apiKey, customer, job, jobAssignee, mailMessage, user, type API_ACTION_KINDS, type API_ACTION_STATUSES, type StorageId } from "@/db/schema";
 import { isTerminal, type Status } from "@/domain/status";
+import type { Locale } from "@/i18n/locales";
+import messages from "@/i18n/messages/approvals";
+import { tFor } from "@/i18n/translate";
 import type { Deps } from "@/server/deps";
-import { UserError } from "@/server/errors";
+import { UserError, userError } from "@/server/errors";
 import { createShare, parseRecipientEmails } from "@/server/files/shares";
 import { isCleanPath } from "@/server/files/shares-access";
 import { getDriver, normalizeDrivePath } from "@/server/files/storage";
@@ -35,12 +38,17 @@ export const SHARE_MAX_DAYS = 30;
 export const SHARE_MAX_RECIPIENTS = 5;
 export const SHARE_MAX_PATHS = 20;
 
-export const KIND_LABELS: Record<ApiActionKind, string> = {
-  "quote.send": "Invio del preventivo",
-  "receipt.send": "Invio della scheda progetto",
-  "status.notify": "Cambio di stato con avviso al cliente",
-  "share.create": "Condivisione pubblica di file",
-};
+const KIND_KEYS = {
+  "quote.send": "kind.quoteSend",
+  "receipt.send": "kind.receiptSend",
+  "status.notify": "kind.statusNotify",
+  "share.create": "kind.shareCreate",
+} as const satisfies Record<ApiActionKind, string>;
+
+export const kindLabel = (kind: ApiActionKind, locale: Locale = "it") => tFor(messages, locale)(KIND_KEYS[kind]);
+
+/** The Italian texts stored in `api_action.error`. */
+const stored = tFor(messages, "it");
 
 // ── payloads (stored as JSON, validated at proposal) ─────────────────────────────────────────
 
@@ -316,8 +324,11 @@ export async function proposeAction<K extends ApiActionKind>(
     await deps
       .notify({
         userIds,
-        title: "Richiesta dell'agente da approvare",
-        body: `${KIND_LABELS[kind]}${code ? ` · progetto ${code}` : ""} (chiave «${principal.apiKey.name}»)`,
+        text: (locale) => {
+          const t = tFor(messages, locale);
+          const params = { kind: kindLabel(kind, locale), code: code ?? "", key: principal.apiKey.name };
+          return { title: t("notify.title"), body: code ? t("notify.bodyProject", params) : t("notify.body", params) };
+        },
         url: "/approvazioni",
         tag: "approvazioni",
       })
@@ -328,9 +339,9 @@ export async function proposeAction<K extends ApiActionKind>(
 
 // ── decision ─────────────────────────────────────────────────────────────────────────────────
 
-export const ACTION_NOT_FOUND = "Richiesta non trovata";
-export const ACTION_NOT_ALLOWED = "Non puoi decidere questa richiesta";
-export const ACTION_ALREADY_DECIDED = "Questa richiesta è già stata gestita o è scaduta";
+export const ACTION_NOT_FOUND = messages.it.error.notFound;
+export const ACTION_NOT_ALLOWED = messages.it.error.notAllowed;
+export const ACTION_ALREADY_DECIDED = messages.it.error.alreadyDecided;
 
 export type ActionResult = Record<string, string | number | boolean | null>;
 export type ApprovalOutcome = {
@@ -341,8 +352,6 @@ export type ApprovalOutcome = {
   whatsappUrl: string | null;
 };
 
-const CUSTOMER_CHANGED = "I dati di contatto del cliente sono cambiati dopo la richiesta: nulla è stato inviato";
-
 function sameContact(c: { email: string | null; phone: string | null }, snap: ContactSnapshot, withPhone: boolean): boolean {
   return normEmail(c.email) === snap.customerEmail && (!withPhone || normPhone(c.phone) === snap.customerPhone);
 }
@@ -351,9 +360,9 @@ function sameContact(c: { email: string | null; phone: string | null }, snap: Co
 function recheckJob(db: Db, a: ActionRow, snap: ContactSnapshot, withPhone: boolean) {
   const jobId = (a.payload as { jobId: string }).jobId;
   const row = loadJobWithCustomer(db, jobId);
-  if (!row) throw new UserError("Il progetto non esiste più: nulla è stato inviato");
-  if (isTerminal(row.job.status)) throw new UserError("Il progetto è stato chiuso dopo la richiesta: nulla è stato inviato");
-  if (!sameContact(row.customer, snap, withPhone)) throw new UserError(CUSTOMER_CHANGED);
+  if (!row) throw userError(messages, "error.projectGone");
+  if (isTerminal(row.job.status)) throw userError(messages, "error.projectClosed");
+  if (!sameContact(row.customer, snap, withPhone)) throw userError(messages, "error.customerChanged");
   return row;
 }
 
@@ -361,14 +370,14 @@ async function execute(db: Db, a: ActionRow, human: Person, deps: Deps): Promise
   if (a.kind === "quote.send") {
     const p = a.payload as QuotePayload;
     const row = recheckJob(db, a, p, false);
-    if (row.job.quoteVersion !== p.expectedVersion) throw new UserError("Il preventivo è stato modificato dopo la richiesta: nulla è stato inviato");
+    if (row.job.quoteVersion !== p.expectedVersion) throw userError(messages, "error.quoteChanged");
     const r = await sendQuote(
       db,
       { jobId: p.jobId, amountCents: p.amountCents, description: p.description, byUserId: human.id, expectedVersion: p.expectedVersion, attachPdf: p.attachPdf },
       deps,
     );
     const result: ActionResult = { version: r.version, emailStatus: r.emailStatus };
-    if (r.emailStatus === "errore") return { result, error: `Il preventivo v${r.version} è registrato ma l'email non è partita: invialo di nuovo dal progetto` };
+    if (r.emailStatus === "errore") return { result, error: stored("error.quoteEmailFailed", { version: r.version }) };
     return { result };
   }
   if (a.kind === "receipt.send") {
@@ -380,17 +389,17 @@ async function execute(db: Db, a: ActionRow, human: Person, deps: Deps): Promise
   if (a.kind === "status.notify") {
     const p = a.payload as StatusPayload;
     const row = recheckJob(db, a, p, true);
-    if (row.job.status !== p.expectedFrom) throw new UserError("Lo stato del progetto è cambiato dopo la richiesta: nulla è stato inviato");
+    if (row.job.status !== p.expectedFrom) throw userError(messages, "error.statusChanged");
     const r = await changeStatusManually(db, { jobId: p.jobId, to: p.to, expectedFrom: p.expectedFrom, byUserId: human.id, sendEmail: true }, deps);
     const result: ActionResult = { status: p.to, emailStatus: r.emailStatus };
     const whatsappUrl = r.whatsappUrl ?? undefined;
-    if (r.emailStatus === "errore") return { result, whatsappUrl, error: "Lo stato è cambiato ma l'email al cliente non è partita" };
+    if (r.emailStatus === "errore") return { result, whatsappUrl, error: stored("error.statusEmailFailed") };
     return { result, whatsappUrl };
   }
   // share.create
   const p = a.payload as SharePayload;
   for (const r of a.recipients) {
-    if (!isKnownAddress(db, r)) throw new UserError(`L'indirizzo ${r} non è più noto al CRM: nulla è stato condiviso`);
+    if (!isKnownAddress(db, r)) throw userError(messages, "error.addressUnknown", { address: r });
   }
   const { share, recipients } = await createShare(
     db,
@@ -411,21 +420,21 @@ async function execute(db: Db, a: ActionRow, human: Person, deps: Deps): Promise
   );
   const failed = recipients.filter((r) => r.emailStatus === "errore").length;
   const result: ActionResult = { shareId: share.id, recipientsSent: recipients.length - failed, recipientsFailed: failed };
-  if (failed > 0) return { result, error: `${failed} email su ${recipients.length} non sono partite: apri la condivisione per reinviarle` };
+  if (failed > 0) return { result, error: stored("error.shareEmailsFailed", { failed, total: recipients.length }) };
   return { result };
 }
 
 /** The pending request, decided now by a person: one conditional UPDATE, so two clicks never both win. */
 function decide(db: Db, id: string, human: Person, to: "approved" | "rejected", now: Date): ActionRow {
   const a = db.select().from(apiAction).where(eq(apiAction.id, id)).get();
-  if (!a) throw new UserError(ACTION_NOT_FOUND);
-  if (!canApprove(db, human.id, a)) throw new UserError(ACTION_NOT_ALLOWED);
+  if (!a) throw userError(messages, "error.notFound");
+  if (!canApprove(db, human.id, a)) throw userError(messages, "error.notAllowed");
   const r = db
     .update(apiAction)
     .set({ status: to, decidedById: human.id, decidedAt: now })
     .where(and(eq(apiAction.id, id), eq(apiAction.status, "pending"), gt(apiAction.createdAt, new Date(now.getTime() - ACTION_EXPIRY_MS))))
     .run();
-  if (Number(r.changes) === 0) throw new UserError(ACTION_ALREADY_DECIDED);
+  if (Number(r.changes) === 0) throw userError(messages, "error.alreadyDecided");
   return { ...a, status: to, decidedById: human.id, decidedAt: now };
 }
 
@@ -438,7 +447,7 @@ function decide(db: Db, id: string, human: Person, to: "approved" | "rejected", 
  */
 export async function approveAction(db: Db, actionId: string, humanUser: { id: string }, deps: Deps): Promise<ApprovalOutcome> {
   const human = loadPerson(db, humanUser.id);
-  if (!human) throw new UserError(ACTION_NOT_ALLOWED); // a service account (or a deactivated user) never decides
+  if (!human) throw userError(messages, "error.notAllowed"); // a service account (or a deactivated user) never decides
   const approved = decide(db, actionId, human, "approved", deps.now());
 
   let outcome: ApprovalOutcome;
@@ -449,7 +458,7 @@ export async function approveAction(db: Db, actionId: string, humanUser: { id: s
     if (!(e instanceof UserError)) console.error("[approvals] execution failed", e instanceof Error ? e.message : e);
     outcome = {
       status: "failed",
-      error: e instanceof UserError ? e.message : "Errore imprevisto durante l'esecuzione: controlla il progetto prima di riprovare",
+      error: e instanceof UserError ? e.message : stored("error.unexpected"),
       result: null,
       whatsappUrl: null,
     };
@@ -463,7 +472,7 @@ export async function approveAction(db: Db, actionId: string, humanUser: { id: s
 
 export function rejectAction(db: Db, actionId: string, humanUser: { id: string }, now: Date = new Date()): void {
   const human = loadPerson(db, humanUser.id);
-  if (!human) throw new UserError(ACTION_NOT_ALLOWED);
+  if (!human) throw userError(messages, "error.notAllowed");
   decide(db, actionId, human, "rejected", now);
 }
 

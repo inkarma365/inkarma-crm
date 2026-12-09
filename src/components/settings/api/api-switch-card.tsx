@@ -6,11 +6,14 @@ import { setApiEnabledAction } from "@/app/(app)/impostazioni/api/actions";
 import { Badge } from "@/components/ui/badge";
 import { FieldLabel } from "@/components/ui/field";
 import { Switch } from "@/components/ui/switch";
+import { useT } from "@/i18n/client";
+import messages from "@/i18n/messages/api-settings";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { SettingsCard } from "../section";
 
 /** Kill switch: setting "API esterna attiva" and the state of the `API_DISABLED` env (which always wins). */
 export function ApiSwitchCard({ enabled, envDisabled }: { enabled: boolean; envDisabled: boolean }) {
+  const t = useT(messages);
   const hydrated = useHydrated();
   const [value, setValue] = useState(enabled);
   const [busy, start] = useTransition();
@@ -23,15 +26,15 @@ export function ApiSwitchCard({ enabled, envDisabled }: { enabled: boolean; envD
         return;
       }
       setValue(next);
-      toast.success(next ? "API esterna attiva" : "API esterna spenta");
+      toast.success(next ? t("switch.on") : t("switch.off"));
     });
   }
 
   return (
     <SettingsCard
       id="api-interruttore"
-      title="Interruttore"
-      description="Spenta, ogni richiesta a /api/v1 e /api/mcp riceve 503: nessuna chiave funziona, anche se valida."
+      title={t("switch.title")}
+      description={t("switch.description")}
     >
       <div className="grid gap-3">
         <FieldLabel htmlFor="api-enabled" className="min-h-11">
@@ -42,14 +45,14 @@ export function ApiSwitchCard({ enabled, envDisabled }: { enabled: boolean; envD
             data-hydrated={hydrated}
             onCheckedChange={change}
           />
-          API esterna attiva
+          {t("switch.label")}
         </FieldLabel>
         <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-          Variabile <code className="font-mono text-xs">API_DISABLED</code>:
+          {t("switch.variable")} <code className="font-mono text-xs">API_DISABLED</code>:
           {envDisabled ? (
-            <Badge variant="secondary">impostata a 1, le API restano spente qualunque sia l&apos;interruttore</Badge>
+            <Badge variant="secondary">{t("switch.envSet")}</Badge>
           ) : (
-            <Badge variant="outline">non impostata</Badge>
+            <Badge variant="outline">{t("switch.envUnset")}</Badge>
           )}
         </p>
       </div>

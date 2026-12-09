@@ -25,7 +25,10 @@ Regole:
 - **API e servizi aggiuntivi**: la modifica via API conserva principale, metodo di pagamento e preavvisi, che l'API non espone.
   Il rinnovo via API non registra il pagamento (non compare in «Da incassare»); l'annullamento via API lascia attivi gli aggiuntivi.
 - **Solleciti**: la sospensione per modifiche dell'agente o contatti cambiati vale anche per loro.
-- **Da tradurre**: i testi nuovi di servizi aggiuntivi e API esterna sono ancora solo in italiano.
+- **Croato**: tradotte le schermate nuove di servizi aggiuntivi, pagamenti, solleciti, registro email, approvazioni e
+  Impostazioni › API (cataloghi `services-extra`, `email-log`, `approvals`, `api-settings`). Le notifiche agli utenti del CRM
+  seguono la lingua di chi le riceve; email, pagine e PDF per i clienti restano in italiano. OpenAPI, descrizioni MCP ed errori di
+  protocollo dell'API restano come sono (esclusi dallo scanner, con il motivo in `scripts/i18n-scan.ts`).
 - **Corretto**: su telefono, rinominando una categoria in Impostazioni il pulsante di conferma finiva sotto il numero dei progetti
   (`categories-editor.tsx`: il modulo di modifica ora va a capo quando non ha spazio).
 

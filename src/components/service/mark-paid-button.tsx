@@ -6,6 +6,9 @@ import { toast } from "sonner";
 import { markRenewalPaidAction } from "@/components/service/actions";
 import { PaymentFields, todayKey, type PaymentDraft } from "@/components/service/payment-fields";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n/client";
+import common from "@/i18n/messages/common";
+import servicesExtra from "@/i18n/messages/services-extra";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { PaymentMethod } from "@/domain/payment";
 
@@ -14,11 +17,12 @@ type Props = { logId: string; customerId: string; label: string; paymentMethod: 
 /** «Segna pagato» of a renewal still to collect. */
 export function MarkPaidButton(props: Props) {
   const [open, setOpen] = useState(false);
+  const tx = useT(servicesExtra);
   return (
     <>
       <Button type="button" variant="outline" size="sm" className="h-11 md:h-8" onClick={() => setOpen(true)}>
         <Check aria-hidden />
-        Segna pagato
+        {tx("payment.markPaid")}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
@@ -33,6 +37,8 @@ function MarkPaidForm({ logId, customerId, label, paymentMethod, paymentNote, on
   const [draft, setDraft] = useState<PaymentDraft>({ method: paymentMethod ?? "", paidAt: todayKey(), note: paymentNote ?? "" });
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const tx = useT(servicesExtra);
+  const tc = useT(common);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -40,7 +46,7 @@ function MarkPaidForm({ logId, customerId, label, paymentMethod, paymentNote, on
     start(async () => {
       const r = await markRenewalPaidAction(logId, customerId, draft);
       if (!r.ok) return setError(r.error);
-      toast.success("Pagamento registrato");
+      toast.success(tx("payment.recorded"));
       onDone();
     });
   }
@@ -48,8 +54,8 @@ function MarkPaidForm({ logId, customerId, label, paymentMethod, paymentNote, on
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>Segna pagato</DialogTitle>
-        <DialogDescription>Registra l&apos;incasso del rinnovo di «{label}».</DialogDescription>
+        <DialogTitle>{tx("payment.markPaid")}</DialogTitle>
+        <DialogDescription>{tx("payment.description", { label })}</DialogDescription>
       </DialogHeader>
       <PaymentFields value={draft} onChange={setDraft} withDate disabled={pending} />
       {error && (
@@ -60,12 +66,12 @@ function MarkPaidForm({ logId, customerId, label, paymentMethod, paymentNote, on
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className="h-11 md:h-9" disabled={pending}>
-            Annulla
+            {tc("cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className="h-11 md:h-9" disabled={pending}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          Segna pagato
+          {tx("payment.markPaid")}
         </Button>
       </DialogFooter>
     </form>

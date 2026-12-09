@@ -18,14 +18,16 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { useFormat, useT } from "@/i18n/client";
+import messages from "@/i18n/messages/api-settings";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { SettingsCard } from "../section";
 import type { AccountView } from "./accounts-card";
 import { EditKeyDialog, type EditableKey } from "./edit-key-dialog";
 import { NewKeyDialog } from "./new-key-dialog";
-import { BUCKETS, bucketLabel, formatQuota, type QuotaValues } from "./quota-fields";
+import { BUCKETS, formatQuota, type QuotaValues } from "./quota-fields";
+import { presetOf } from "./scope-picker";
 
 /** What the client gets per key: never the secret hash. Dates arrive as `Date` (serialized by RSC). */
 export type KeyView = {
@@ -51,10 +53,10 @@ export type KeyView = {
   errors24h: number;
 };
 
-const STATUS: Record<KeyView["status"], { label: string; className: string }> = {
-  active: { label: "Attiva", className: "border-emerald-600/30 text-emerald-700 dark:text-emerald-400" },
-  expired: { label: "Scaduta", className: "" },
-  revoked: { label: "Revocata", className: "" },
+const STATUS_CLASS: Record<KeyView["status"], string> = {
+  active: "border-emerald-600/30 text-emerald-700 dark:text-emerald-400",
+  expired: "",
+  revoked: "",
 };
 
 /** Key list, "Nuova chiave", edit (downwards only) and revoke with confirmation. */
@@ -71,6 +73,8 @@ export function KeysCard({
   defaultDays: number;
   maxDays: number;
 }) {
+  const t = useT(messages);
+  const format = useFormat();
   const hydrated = useHydrated();
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<EditableKey | null>(null);
@@ -87,19 +91,19 @@ export function KeysCard({
         return;
       }
       setRevoking(null);
-      toast.success(`Chiave «${k.name}» revocata`);
+      toast.success(t("keys.revokedToast", { name: k.name }));
     });
   }
 
   return (
     <SettingsCard
       id="api-chiavi"
-      title="Chiavi API"
+      title={t("keys.title")}
       description={
         <>
-          Una chiave si mostra una sola volta, alla creazione. Le richieste e gli errori sono nel{" "}
+          {t("keys.description")}{" "}
           <Link href="/impostazioni/api/registro" className="underline underline-offset-2">
-            registro
+            {t("keys.logLink")}
           </Link>
           .
         </>
@@ -107,12 +111,12 @@ export function KeysCard({
       action={
         <Button className="h-11 md:h-8" onClick={() => setCreating(true)} disabled={!hydrated} data-hydrated={hydrated}>
           <Plus aria-hidden />
-          Nuova chiave
+          {t("keys.new")}
         </Button>
       }
     >
       {keys.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nessuna chiave creata.</p>
+        <p className="text-sm text-muted-foreground">{t("keys.empty")}</p>
       ) : (
         <ul className="-mx-2 divide-y">
           {keys.map((k) => (
@@ -122,17 +126,17 @@ export function KeysCard({
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 font-medium">
                     <span className="truncate">{k.name}</span>
-                    <Badge variant="outline" className={STATUS[k.status].className} data-testid="api-key-status">
-                      {STATUS[k.status].label}
+                    <Badge variant="outline" className={STATUS_CLASS[k.status]} data-testid="api-key-status">
+                      {t(`keys.status.${k.status}`)}
                     </Badge>
-                    <Badge variant="secondary">{k.preset}</Badge>
+                    <Badge variant="secondary">{t(`preset.${presetOf(k.scopes)}`)}</Badge>
                   </p>
                   <p className="font-mono text-xs">inkcrm_{k.keyId}_…</p>
                 </div>
                 {k.status === "active" && (
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" className="size-11 shrink-0 md:size-8" aria-label={`Azioni per ${k.name}`} disabled={!hydrated || busy}>
+                      <Button variant="ghost" className="size-11 shrink-0 md:size-8" aria-label={t("keys.actionsFor", { name: k.name })} disabled={!hydrated || busy}>
                         <MoreHorizontal aria-hidden />
                       </Button>
                     </DropdownMenuTrigger>
@@ -143,29 +147,29 @@ export function KeysCard({
                           setEditing({ id: k.id, name: k.name, note: k.note, scopes: k.scopes, allowedCidrs: k.allowedCidrs, quotas: k.quotas })
                         }
                       >
-                        <Pencil aria-hidden /> Modifica
+                        <Pencil aria-hidden /> {t("keys.edit")}
                       </DropdownMenuItem>
                       <DropdownMenuItem className="min-h-11 md:min-h-8" variant="destructive" onSelect={() => setRevoking(k)}>
-                        <Ban aria-hidden /> Revoca
+                        <Ban aria-hidden /> {t("keys.revoke")}
                       </DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
                 )}
               </div>
               <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-                <Row label="Account" value={k.accountName} />
-                <Row label="Creata" value={`${formatDate(k.createdAt)} da ${k.createdByName}`} />
-                <Row label="Scade" value={formatDate(k.expiresAt)} />
-                <Row label="Ultimo uso" value={k.lastUsedAt ? `${formatDateTime(k.lastUsedAt)}${k.lastUsedIp ? ` · ${k.lastUsedIp}` : ""}` : "mai"} />
-                <Row label="Scope" value={`${k.scopes.length}`} />
-                <Row label="Ultime 24 ore" value={`${k.calls24h} richieste, ${k.errors24h} errori`} />
-                {k.allowedCidrs && <Row label="IP consentiti" value={k.allowedCidrs.join(", ")} />}
-                {k.revokedAt && <Row label="Revocata" value={`${formatDate(k.revokedAt)} da ${k.revokedByName ?? "—"}`} />}
+                <Row label={t("keys.account")} value={k.accountName} />
+                <Row label={t("keys.created")} value={t("keys.byName", { date: format.date(k.createdAt), name: k.createdByName })} />
+                <Row label={t("keys.expires")} value={format.date(k.expiresAt)} />
+                <Row label={t("keys.lastUse")} value={k.lastUsedAt ? `${format.dateTime(k.lastUsedAt)}${k.lastUsedIp ? ` · ${k.lastUsedIp}` : ""}` : t("keys.never")} />
+                <Row label={t("keys.scope")} value={`${k.scopes.length}`} />
+                <Row label={t("keys.last24h")} value={t("keys.usage24h", { calls: k.calls24h, errors: k.errors24h })} />
+                {k.allowedCidrs && <Row label={t("keys.allowedIps")} value={k.allowedCidrs.join(", ")} />}
+                {k.revokedAt && <Row label={t("keys.revoked")} value={t("keys.byName", { date: format.date(k.revokedAt), name: k.revokedByName ?? "—" })} />}
               </dl>
               {k.status === "active" && (
                 <p className="text-xs text-muted-foreground">
-                  Oggi:{" "}
-                  {BUCKETS.map((b) => `${bucketLabel(b)} ${formatQuota(b, k.usage[b])} / ${formatQuota(b, k.quotas[b])}`).join(" · ")}
+                  {t("keys.today")}{" "}
+                  {BUCKETS.map((b) => `${t(`quota.${b}`)} ${formatQuota(b, k.usage[b], format.number)} / ${formatQuota(b, k.quotas[b], format.number)}`).join(" · ")}
                 </p>
               )}
             </li>
@@ -179,14 +183,14 @@ export function KeysCard({
       <AlertDialog open={revoking !== null} onOpenChange={(o) => !o && !busy && setRevoking(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Revocare «{revoking?.name}»?</AlertDialogTitle>
+            <AlertDialogTitle>{t("keys.revokeTitle", { name: revoking?.name ?? "" })}</AlertDialogTitle>
             <AlertDialogDescription>
-              La chiave smette di funzionare subito e non si può riattivare. Le richieste di approvazione che ha in attesa vengono annullate.
+              {t("keys.revokeText")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="h-11 md:h-8" disabled={busy}>
-              Annulla
+              {t("keys.cancel")}
             </AlertDialogCancel>
             <AlertDialogAction
               className="h-11 md:h-8"
@@ -198,7 +202,7 @@ export function KeysCard({
               }}
             >
               {busy && <Loader2 className="animate-spin" aria-hidden />}
-              Revoca la chiave
+              {t("keys.revokeConfirm")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

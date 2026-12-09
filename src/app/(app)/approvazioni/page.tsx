@@ -4,11 +4,16 @@ import { ActionCard } from "@/components/approvals/action-card";
 import { PageHeader } from "@/components/shell/page-header";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { getDb } from "@/db/client";
+import messages from "@/i18n/messages/approvals";
+import { getLocale, getT } from "@/i18n/server";
+import { tFor } from "@/i18n/translate";
 import { requireUser } from "@/lib/session";
 import { listActionsFor } from "@/server/api/approvals";
 import { describeActions } from "@/server/api/approvals-view";
 
-export const metadata: Metadata = { title: "Approvazioni · inKarma CRM" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getT(messages))("meta.list") };
+}
 
 /**
  * What an agent asked to send to third parties and a person must approve first: quotes, project
@@ -17,15 +22,17 @@ export const metadata: Metadata = { title: "Approvazioni · inKarma CRM" };
  */
 export default async function ApprovalsPage() {
   const me = await requireUser();
+  const locale = await getLocale();
+  const t = tFor(messages, locale);
   const db = getDb();
   const now = new Date();
   const { pending, recent } = listActionsFor(db, me.id, now);
-  const views = describeActions(db, [...pending, ...recent], now);
+  const views = describeActions(db, [...pending, ...recent], now, locale);
   return (
     <div className="mx-auto w-full max-w-3xl">
       <PageHeader
-        title="Approvazioni"
-        description={pending.length ? `${pending.length} ${pending.length === 1 ? "richiesta aspetta" : "richieste aspettano"} una decisione` : "Niente da approvare"}
+        title={t("title")}
+        description={pending.length ? t.plural("waiting", pending.length) : t("nothing")}
       />
       {views.length === 0 ? (
         <Empty className="border">
@@ -33,12 +40,12 @@ export default async function ApprovalsPage() {
             <EmptyMedia variant="icon">
               <Inbox aria-hidden />
             </EmptyMedia>
-            <EmptyTitle>Nessuna richiesta</EmptyTitle>
-            <EmptyDescription>Qui compaiono preventivi, schede, avvisi di stato e condivisioni che un agente chiede di inviare ai clienti.</EmptyDescription>
+            <EmptyTitle>{t("emptyTitle")}</EmptyTitle>
+            <EmptyDescription>{t("emptyText")}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (
-        <ul className="grid gap-4" aria-label="Richieste">
+        <ul className="grid gap-4" aria-label={t("listLabel")}>
           {views.map((v) => (
             <ActionCard key={v.id} view={v} canDecide />
           ))}

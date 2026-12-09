@@ -29,6 +29,7 @@ import {
 import { STATUSES } from "@/domain/status";
 import { userError } from "@/server/errors";
 import msg from "@/i18n/messages/server-core";
+import { vmsg } from "@/i18n/zod";
 
 export type { Settings, DeepPartial };
 
@@ -51,7 +52,7 @@ const patchSchema = z
     quoteTemplate: z.object({ subject, body }).partial().strict(),
     staleDays: daysField("staleDays"),
     // overdueFrom is not part of the form: only the server writes it (saveRenewalsForm)
-    renewals: renewalSettingsSchema.partial().extend({ overdueFrom: z.string().refine(isDateKey, "Data non valida").nullable().optional() }),
+    renewals: renewalSettingsSchema.partial().extend({ overdueFrom: z.string().refine(isDateKey, vmsg(msg, "validation.dateInvalid")).nullable().optional() }),
     payments: paymentSettingsSchema.partial(),
     monitoring: monitoringSettingsSchema.partial(),
     health: healthSettingsSchema.partial(),

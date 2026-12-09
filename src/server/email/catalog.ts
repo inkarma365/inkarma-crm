@@ -194,10 +194,10 @@ export const EMAIL_KINDS: readonly EmailKind[] = [
   },
   {
     key: "overdue",
-    label: "Sollecito di pagamento",
+    label: notifyEmail.it.kind.overdue.label,
     audience: "cliente",
     editable: true,
-    description: "Servizi scaduti e non ancora rinnovati.",
+    description: notifyEmail.it.kind.overdue.description,
     build(settings, { draft, logo }) {
       const { overdueSubject, overdueBody } = settings.renewals;
       const tpl = { subject: draft?.subject ?? overdueSubject, body: draft?.body ?? overdueBody };
@@ -218,10 +218,9 @@ export function emailKindsFor(locale: Locale = "it"): readonly EmailKind[] {
   const t = tFor(notifyEmail, locale);
   const tl = tFor(labels, locale);
   return EMAIL_KINDS.map((k): EmailKind => {
-    if (k.key === "quote" || k.key === "receipt" || k.key === "sign" || k.key === "share" || k.key === "team" || k.key === "renewal") {
+    if (k.key === "quote" || k.key === "receipt" || k.key === "sign" || k.key === "share" || k.key === "team" || k.key === "renewal" || k.key === "overdue") {
       return { ...k, label: t(`kind.${k.key}.label`), description: t(`kind.${k.key}.description`) };
     }
-    if (k.key === "overdue") return k; // Italian until translated
     return { ...k, label: tl(`status.${k.key}`), description: t("kind.statusDescription") };
   });
 }

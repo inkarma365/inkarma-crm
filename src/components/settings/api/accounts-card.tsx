@@ -28,6 +28,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { useT } from "@/i18n/client";
+import messages from "@/i18n/messages/api-settings";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { cn } from "@/lib/utils";
 import { SettingsCard } from "../section";
@@ -39,6 +41,7 @@ type Dlg = { kind: "new" } | { kind: "rename"; account: AccountView } | { kind: 
 
 /** Service accounts (the identity a key acts as): create, rename, deactivate and the mailboxes they may use. */
 export function AccountsCard({ accounts, mailboxes }: { accounts: AccountView[]; mailboxes: MailboxView[] }) {
+  const t = useT(messages);
   const hydrated = useHydrated();
   const [dlg, setDlg] = useState<Dlg>(null);
   const [busy, start] = useTransition();
@@ -47,24 +50,24 @@ export function AccountsCard({ accounts, mailboxes }: { accounts: AccountView[];
     start(async () => {
       const r = await setServiceAccountActiveAction(a.id, !a.active);
       if (!r.ok) toast.error(r.error);
-      else toast.success(a.active ? `${a.name} disattivato: le sue chiavi non funzionano più` : `${a.name} riattivato`);
+      else toast.success(t(a.active ? "accounts.deactivated" : "accounts.reactivated", { name: a.name }));
     });
   }
 
   return (
     <SettingsCard
       id="api-account"
-      title="Account di servizio"
-      description="L'identità con cui agisce una chiave: non ha password, non fa login e non approva mai nulla. Disattivarlo ferma tutte le sue chiavi."
+      title={t("accounts.title")}
+      description={t("accounts.description")}
       action={
         <Button className="h-11 md:h-8" onClick={() => setDlg({ kind: "new" })} disabled={!hydrated} data-hydrated={hydrated}>
           <Plus aria-hidden />
-          Nuovo account
+          {t("accounts.new")}
         </Button>
       }
     >
       {accounts.length === 0 ? (
-        <p className="text-sm text-muted-foreground">Nessun account di servizio: creane uno prima di generare una chiave.</p>
+        <p className="text-sm text-muted-foreground">{t("accounts.empty")}</p>
       ) : (
         <ul className="-mx-2 divide-y">
           {accounts.map((a) => (
@@ -73,29 +76,28 @@ export function AccountsCard({ accounts, mailboxes }: { accounts: AccountView[];
               <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-2 font-medium">
                   <span className="truncate">{a.name}</span>
-                  {!a.active && <Badge variant="secondary">Disattivato</Badge>}
+                  {!a.active && <Badge variant="secondary">{t("accounts.inactive")}</Badge>}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  {a.keys} {a.keys === 1 ? "chiave" : "chiavi"} · {a.mailboxIds.length}{" "}
-                  {a.mailboxIds.length === 1 ? "casella" : "caselle"} di posta
+                  {t.plural("accounts.keys", a.keys)} · {t.plural("accounts.mailboxes", a.mailboxIds.length)}
                 </p>
               </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" className="size-11 shrink-0 md:size-8" aria-label={`Azioni per ${a.name}`} disabled={!hydrated || busy}>
+                  <Button variant="ghost" className="size-11 shrink-0 md:size-8" aria-label={t("accounts.actionsFor", { name: a.name })} disabled={!hydrated || busy}>
                     <MoreHorizontal aria-hidden />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem className="min-h-11 md:min-h-8" onSelect={() => setDlg({ kind: "rename", account: a })}>
-                    <Pencil aria-hidden /> Rinomina
+                    <Pencil aria-hidden /> {t("accounts.rename")}
                   </DropdownMenuItem>
                   <DropdownMenuItem className="min-h-11 md:min-h-8" onSelect={() => setDlg({ kind: "mail", account: a })}>
-                    <Mail aria-hidden /> Caselle di posta
+                    <Mail aria-hidden /> {t("accounts.mail")}
                   </DropdownMenuItem>
                   <DropdownMenuItem className="min-h-11 md:min-h-8" variant={a.active ? "destructive" : "default"} onSelect={() => toggleActive(a)}>
                     {a.active ? <PowerOff aria-hidden /> : <Power aria-hidden />}
-                    {a.active ? "Disattiva" : "Riattiva"}
+                    {a.active ? t("accounts.deactivate") : t("accounts.reactivate")}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -122,6 +124,7 @@ function NameDialog({ dlg, onClose }: { dlg: Dlg; onClose: () => void }) {
 }
 
 function NameForm({ dlg, onClose }: { dlg: NonNullable<Dlg>; onClose: () => void }) {
+  const t = useT(messages);
   const rename = dlg.kind === "rename" ? dlg.account : null;
   const [name, setName] = useState(rename?.name ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -135,7 +138,7 @@ function NameForm({ dlg, onClose }: { dlg: NonNullable<Dlg>; onClose: () => void
         setError(r.error);
         return;
       }
-      toast.success(rename ? "Account rinominato" : "Account di servizio creato");
+      toast.success(rename ? t("accounts.renamed") : t("accounts.created"));
       onClose();
     });
   }
@@ -143,22 +146,22 @@ function NameForm({ dlg, onClose }: { dlg: NonNullable<Dlg>; onClose: () => void
   return (
     <form onSubmit={submit} className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>{rename ? "Rinomina account" : "Nuovo account di servizio"}</DialogTitle>
-        <DialogDescription>Il nome compare nelle azioni dell&apos;agente (note, attività, modifiche).</DialogDescription>
+        <DialogTitle>{rename ? t("accounts.renameTitle") : t("accounts.newTitle")}</DialogTitle>
+        <DialogDescription>{t("accounts.nameHint")}</DialogDescription>
       </DialogHeader>
-      <FormField label="Nome">
+      <FormField label={t("accounts.name")}>
         {(id) => <Input id={id} className={CONTROL} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoFocus required />}
       </FormField>
       <FormError error={error} />
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className="h-11 md:h-8" disabled={busy}>
-            Annulla
+            {t("accounts.cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className="h-11 md:h-8" disabled={busy || !name.trim()}>
           {busy && <Loader2 className="animate-spin" aria-hidden />}
-          {rename ? "Salva" : "Crea account"}
+          {rename ? t("accounts.save") : t("accounts.create")}
         </Button>
       </DialogFooter>
     </form>
@@ -170,6 +173,7 @@ function NameForm({ dlg, onClose }: { dlg: NonNullable<Dlg>; onClose: () => void
  * the Posta editor lists people only, service accounts are left out of it on purpose.
  */
 function MailDialog({ dlg, mailboxes, onClose }: { dlg: Dlg; mailboxes: MailboxView[]; onClose: () => void }) {
+  const t = useT(messages);
   const account = dlg?.kind === "mail" ? dlg.account : null;
   const [granted, setGranted] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -202,13 +206,13 @@ function MailDialog({ dlg, mailboxes, onClose }: { dlg: Dlg; mailboxes: MailboxV
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Caselle di posta di {account?.name}</DialogTitle>
+          <DialogTitle>{t("accounts.mailTitle", { name: account?.name ?? "" })}</DialogTitle>
           <DialogDescription>
-            Servono insieme agli scope «mail:*» della chiave: vale il più stretto dei due. Ogni modifica è subito attiva.
+            {t("accounts.mailDescription")}
           </DialogDescription>
         </DialogHeader>
         {mailboxes.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nessuna casella configurata in Posta.</p>
+          <p className="text-sm text-muted-foreground">{t("accounts.noMailbox")}</p>
         ) : (
           <div className="grid">
             {mailboxes.map((m) => (
@@ -227,7 +231,7 @@ function MailDialog({ dlg, mailboxes, onClose }: { dlg: Dlg; mailboxes: MailboxV
         <DialogFooter>
           <DialogClose asChild>
             <Button type="button" className="h-11 md:h-8">
-              Chiudi
+              {t("accounts.close")}
             </Button>
           </DialogClose>
         </DialogFooter>

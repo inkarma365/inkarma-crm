@@ -52,6 +52,7 @@ export const RENEWAL_VARS = [
   { key: "elenco", label: "Voci in scadenza e relativi importi" },
   // i18n: data (variable labels: translated in the settings catalogs)
   { key: "totale", label: "Totale degli importi noti" },
+  // i18n: data (variable labels: translated in the settings catalogs)
   { key: "pagamento", label: "Istruzioni di pagamento dei metodi usati dalle voci" },
 ] as const;
 
@@ -178,13 +179,13 @@ export const renewalTemplateSchema = z.strictObject({
 export const OVERDUE_LIMITS = { min: 1, max: 90, count: 3 } as const;
 
 export const renewalSettingsSchema = renewalTemplateSchema.extend({
-  overdueEnabled: z.boolean({ error: "Indica se inviare i solleciti" }),
-  overdueDays: z.array(integerBetween(OVERDUE_LIMITS.min, OVERDUE_LIMITS.max), { error: "Inserisci i giorni dei solleciti" })
-    .min(1, "Inserisci almeno un sollecito")
-    .max(OVERDUE_LIMITS.count, "Inserisci al massimo tre solleciti")
-    .refine((days) => new Set(days).size === days.length, "Inserisci giorni dei solleciti diversi tra loro"),
-  overdueSubject: templateText(RENEWAL_KEYS, SUBJECT_MAX).refine((text) => text.trim() !== "", "Inserisci l'oggetto del sollecito"),
-  overdueBody: templateText(RENEWAL_KEYS, BODY_MAX).refine((text) => text.trim() !== "", "Inserisci il testo del sollecito"),
+  overdueEnabled: z.boolean({ error: m("renewal.overdueEnabled") }),
+  overdueDays: z.array(integerBetween(OVERDUE_LIMITS.min, OVERDUE_LIMITS.max), { error: m("renewal.overdueDays") })
+    .min(1, m("renewal.overdueMin"))
+    .max(OVERDUE_LIMITS.count, m("renewal.overdueMax"))
+    .refine((days) => new Set(days).size === days.length, m("renewal.overdueDistinct")),
+  overdueSubject: templateText(RENEWAL_KEYS, SUBJECT_MAX).refine((text) => text.trim() !== "", m("renewal.overdueSubject")),
+  overdueBody: templateText(RENEWAL_KEYS, BODY_MAX).refine((text) => text.trim() !== "", m("renewal.overdueBody")),
   enabled: z.boolean({ error: m("renewal.enabled") }),
   leadDays: z.array(integerBetween(1, 120), { error: m("renewal.leadDays") })
     .min(1, m("renewal.leadMin"))
@@ -195,7 +196,7 @@ export const renewalSettingsSchema = renewalTemplateSchema.extend({
   bccCompany: z.boolean({ error: m("renewal.bcc") }),
 });
 
-const instruction = z.string().max(PAYMENT_INSTRUCTIONS_MAX, `Al massimo ${PAYMENT_INSTRUCTIONS_MAX} caratteri per metodo`).optional();
+const instruction = z.string().max(PAYMENT_INSTRUCTIONS_MAX, m("renewal.instructionsMax", { max: PAYMENT_INSTRUCTIONS_MAX })).optional();
 
 /** An empty string clears the instructions of a method (a missing key keeps the stored one). */
 export const paymentSettingsSchema = z.strictObject({
@@ -342,7 +343,7 @@ export const quoteSettingsSchema = z.strictObject({
 
 /** The `api` block (Impostazioni › API): the kill switch of the external API (env API_DISABLED=1 always wins). */
 export const apiSettingsSchema = z.strictObject({
-  enabled: z.boolean({ error: "Indica se attivare l'API esterna" }),
+  enabled: z.boolean({ error: m("renewal.apiEnabled") }),
 });
 
 // ── Assistenza (Impostazioni › Assistenza) ───────────────────────────────────────────────────

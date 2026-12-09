@@ -93,6 +93,7 @@ export default defineMessages(
       giorni: "Giorni mancanti alla scadenza",
       elenco: "Voci in scadenza e relativi importi",
       totale: "Totale degli importi noti",
+      pagamento: "Istruzioni di pagamento dei metodi usati dalle voci",
     },
   },
   {
@@ -182,6 +183,7 @@ export default defineMessages(
       giorni: "Preostalo dana do isteka",
       elenco: "Stavke koje ističu i njihovi iznosi",
       totale: "Zbroj poznatih iznosa",
+      pagamento: "Upute za plaćanje za načine navedenih stavki",
     },
   },
 );

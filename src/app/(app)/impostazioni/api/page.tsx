@@ -4,6 +4,8 @@ import { AccountsCard } from "@/components/settings/api/accounts-card";
 import { ApiSwitchCard } from "@/components/settings/api/api-switch-card";
 import { KeysCard, type KeyView } from "@/components/settings/api/keys-card";
 import { getDb } from "@/db/client";
+import messages from "@/i18n/messages/api-settings";
+import { getT } from "@/i18n/server";
 import { requireAdmin } from "@/lib/session";
 import { listApiKeys, listMailboxes, serviceMailAccess } from "@/server/api/admin";
 import { DEFAULT_EXPIRY_DAYS, MAX_EXPIRY_DAYS } from "@/server/api/keys";
@@ -11,10 +13,13 @@ import { DEFAULT_QUOTAS } from "@/server/api/quota";
 import { listServiceAccounts } from "@/server/api/service-accounts";
 import { getSettings } from "@/server/settings";
 
-export const metadata: Metadata = { title: "API esterna · inKarma CRM" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getT(messages))("meta.page") };
+}
 
 export default async function ApiSettingsPage() {
   await requireAdmin();
+  const t = await getT(messages);
   const db = getDb();
   const keys = listApiKeys(db, new Date());
   const access = serviceMailAccess(db);
@@ -56,7 +61,7 @@ export default async function ApiSettingsPage() {
       <KeysCard keys={views} accounts={accounts} defaults={DEFAULT_QUOTAS} defaultDays={DEFAULT_EXPIRY_DAYS} maxDays={MAX_EXPIRY_DAYS} />
       <p className="text-sm text-muted-foreground">
         <Link href="/impostazioni/api/registro" className="underline underline-offset-2">
-          Registro delle richieste
+          {t("log.allRequests")}
         </Link>
       </p>
     </div>

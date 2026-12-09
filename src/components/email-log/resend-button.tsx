@@ -5,8 +5,11 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { resendEmailAction } from "@/app/(app)/email/actions";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n/client";
+import messages from "@/i18n/messages/email-log";
 
 export function ResendEmailButton({ id }: { id: string }) {
+  const t = useT(messages);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   return (
@@ -20,12 +23,12 @@ export function ResendEmailButton({ id }: { id: string }) {
           start(async () => {
             const r = await resendEmailAction(id);
             if (!r.ok) return setError(r.error);
-            toast.success("Email reinviata");
+            toast.success(t("resend.done"));
           });
         }}
       >
         {pending ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
-        Reinvia
+        {t("resend.button")}
       </Button>
       {error && (
         <p role="alert" className="text-sm text-destructive">

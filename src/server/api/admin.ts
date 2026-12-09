@@ -8,7 +8,10 @@ import type { Db } from "@/db/client";
 import { apiAudit, apiKey, mailAccount, mailAccountAccess, user } from "@/db/schema";
 import { addDaysKey, isDateKey, romeToUtc } from "@/domain/rome-time";
 import type { NotifyPayload } from "@/server/deps";
-import { UserError } from "@/server/errors";
+import type { Locale } from "@/i18n/locales";
+import messages from "@/i18n/messages/api-settings";
+import { tFor } from "@/i18n/translate";
+import { userError } from "@/server/errors";
 import { assertMailAdmin, type MailUser } from "@/server/mail/access";
 import { getAccountAccess, setAccountAccess } from "@/server/mail/accounts";
 import { quotaDay, quotaUsage } from "./quota";
@@ -37,7 +40,7 @@ export function presetLabel(scopes: readonly string[]): string {
   const same = (a: readonly string[]) => a.length === scopes.length && a.every((s) => scopes.includes(s));
   if (same(PRESETS.readOnly.scopes)) return PRESETS.readOnly.label;
   if (same(PRESETS.operational.scopes)) return PRESETS.operational.label;
-  return "Personalizzato";
+  return messages.it.preset.custom; // the badge translates from the scopes, not from this
 }
 
 export function keyStatus(k: Pick<ApiKeyInfo, "revokedAt" | "expiresAt">, now: Date): KeyStatus {
@@ -100,10 +103,10 @@ export function adminIds(db: Db): string[] {
 export async function notifyAdmins(
   db: Db,
   notify: (p: NotifyPayload) => Promise<void>,
-  p: { title: string; body: string; tag: string },
+  p: { text: (locale: Locale) => { title: string; body: string }; tag: string },
 ): Promise<void> {
   try {
-    await notify({ userIds: adminIds(db), title: p.title, body: p.body, url: "/impostazioni/api", tag: p.tag });
+    await notify({ userIds: adminIds(db), text: p.text, url: "/impostazioni/api", tag: p.tag });
   } catch (e) {
     console.error("[api] admin notification not sent", e instanceof Error ? e.message : e);
   }
@@ -142,7 +145,7 @@ export function serviceMailAccess(db: Db): Map<string, string[]> {
 export function setServiceMailAccess(db: Db, admin: MailUser, serviceUserId: string, mailAccountId: string, allowed: boolean): void {
   assertMailAdmin(admin);
   const svc = db.select({ id: user.id }).from(user).where(and(eq(user.id, serviceUserId), eq(user.isService, true))).get();
-  if (!svc) throw new UserError("Account di servizio non trovato");
+  if (!svc) throw userError(messages, "error.accountNotFound");
   const rows = getAccountAccess(db, admin, mailAccountId).filter((r) => r.userId !== serviceUserId);
   if (allowed) rows.push({ userId: serviceUserId, notify: false });
   setAccountAccess(
@@ -236,8 +239,9 @@ export function csvCell(v: string | number | null | undefined): string {
 
 export const CSV_MAX_ROWS = 50_000;
 
-export function auditCsv(db: Db, f: AuditFilters): string {
-  const head = ["Data", "Chiave", "Metodo", "Operazione", "Risorsa", "Id risorsa", "Stato", "Errore", "IP", "User agent", "Durata ms"];
+export function auditCsv(db: Db, f: AuditFilters, locale: Locale = "it"): string {
+  const t = tFor(messages, locale);
+  const head = (["date", "key", "method", "operation", "resource", "resourceId", "status", "error", "ip", "userAgent", "duration"] as const).map((c) => t(`csv.${c}`));
   const lines = [head.map(csvCell).join(",")];
   for (const r of queryAudit(db, f, { limit: CSV_MAX_ROWS })) {
     lines.push(

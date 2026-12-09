@@ -66,7 +66,7 @@ export async function confirmCustomerContactAction(customerId: string): Promise<
   try {
     confirmCustomerContact(getDb(), customerId, user);
   } catch (e) {
-    return { ok: false, error: userMessage(e, "confirmCustomerContact") };
+    return { ok: false, error: userMessage(e, "confirmCustomerContact", await getLocale()) };
   }
   revalidatePath(`/clienti/${customerId}`);
   revalidatePath("/rinnovi");

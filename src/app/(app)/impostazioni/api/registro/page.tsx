@@ -6,29 +6,26 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getDb } from "@/db/client";
+import messages from "@/i18n/messages/api-settings";
+import { getLocale, getT } from "@/i18n/server";
+import { tFor } from "@/i18n/translate";
 import { formatDateTime } from "@/lib/format";
 import { requireAdmin } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { AUDIT_STATUS_FILTERS, listApiKeys, queryAudit } from "@/server/api/admin";
 import { auditFiltersFrom } from "./filters";
 
-export const metadata: Metadata = { title: "Registro API · inKarma CRM" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getT(messages))("meta.log") };
+}
 
 const PAGE_SIZE = 50;
-const STATUS_LABEL: Record<(typeof AUDIT_STATUS_FILTERS)[number], string> = {
-  ok: "Riuscite (< 400)",
-  "401": "401 Non autenticata",
-  "403": "403 Permesso negato",
-  "404": "404 Non trovata",
-  "422": "422 Dati non validi",
-  "429": "429 Troppe richieste",
-  "5xx": "Errori del server (5xx)",
-};
-
 const field = "h-11 w-full rounded-md border border-input bg-transparent px-2 text-sm md:h-9";
 
 export default async function ApiAuditPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdmin();
+  const locale = await getLocale();
+  const t = tFor(messages, locale);
   const sp = await searchParams;
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : null);
   const filters = auditFiltersFrom({ get: one });
@@ -53,20 +50,20 @@ export default async function ApiAuditPage({ searchParams }: { searchParams: Pro
     <div className="grid gap-5">
       <SettingsCard
         id="api-registro"
-        title="Registro delle richieste"
-        description="Una riga per ogni richiesta autenticata, conservata 90 giorni. Mai corpi, query o credenziali."
+        title={t("log.allRequests")}
+        description={t("log.description")}
         action={
           <a href={`/impostazioni/api/registro/export${qs({})}`} className={cn(buttonVariants({ variant: "outline" }), "h-11 md:h-8")} download>
             <Download aria-hidden />
-            Esporta CSV
+            {t("log.export")}
           </a>
         }
       >
-        <form method="get" className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5" aria-label="Filtri del registro">
+        <form method="get" className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5" aria-label={t("log.filters")}>
           <label className="grid gap-1.5 text-sm font-medium">
-            Chiave
+            {t("log.key")}
             <select name="chiave" className={field} defaultValue={filters.keyId ?? ""}>
-              <option value="">Tutte</option>
+              <option value="">{t("log.allKeys")}</option>
               {keys.map((k) => (
                 <option key={k.id} value={k.id}>
                   {k.name}
@@ -75,50 +72,50 @@ export default async function ApiAuditPage({ searchParams }: { searchParams: Pro
             </select>
           </label>
           <label className="grid gap-1.5 text-sm font-medium">
-            Stato
+            {t("log.status")}
             <select name="stato" className={field} defaultValue={filters.status ?? ""}>
-              <option value="">Tutti</option>
+              <option value="">{t("log.allStatuses")}</option>
               {AUDIT_STATUS_FILTERS.map((s) => (
                 <option key={s} value={s}>
-                  {STATUS_LABEL[s]}
+                  {t(`log.statusFilter.${s}`)}
                 </option>
               ))}
             </select>
           </label>
           <label className="grid gap-1.5 text-sm font-medium">
-            Operazione
+            {t("log.operation")}
             <input name="operazione" className={field} defaultValue={filters.operation ?? ""} placeholder="customers.get" />
           </label>
           <label className="grid gap-1.5 text-sm font-medium">
-            Dal
+            {t("log.from")}
             <input name="dal" type="date" className={field} defaultValue={filters.from ?? ""} />
           </label>
           <label className="grid gap-1.5 text-sm font-medium">
-            Al
+            {t("log.to")}
             <input name="al" type="date" className={field} defaultValue={filters.to ?? ""} />
           </label>
           <div className="flex gap-2 sm:col-span-2 lg:col-span-5">
             <button type="submit" className={cn(buttonVariants(), "h-11 md:h-8")}>
-              Filtra
+              {t("log.filter")}
             </button>
             <Link href="/impostazioni/api/registro" className={cn(buttonVariants({ variant: "outline" }), "h-11 md:h-8")}>
-              Azzera
+              {t("log.reset")}
             </Link>
           </div>
         </form>
 
         {shown.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nessuna richiesta con questi filtri.</p>
+          <p className="text-sm text-muted-foreground">{t("log.empty")}</p>
         ) : (
           <div className="-mx-2 overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Quando</TableHead>
-                  <TableHead>Chiave</TableHead>
-                  <TableHead>Operazione</TableHead>
-                  <TableHead>Risorsa</TableHead>
-                  <TableHead>Stato</TableHead>
+                  <TableHead>{t("log.when")}</TableHead>
+                  <TableHead>{t("log.key")}</TableHead>
+                  <TableHead>{t("log.operation")}</TableHead>
+                  <TableHead>{t("log.resource")}</TableHead>
+                  <TableHead>{t("log.status")}</TableHead>
                   <TableHead>IP</TableHead>
                   <TableHead className="text-right">ms</TableHead>
                 </TableRow>
@@ -126,7 +123,7 @@ export default async function ApiAuditPage({ searchParams }: { searchParams: Pro
               <TableBody>
                 {shown.map((r) => (
                   <TableRow key={r.id}>
-                    <TableCell className="whitespace-nowrap">{formatDateTime(r.at)}</TableCell>
+                    <TableCell className="whitespace-nowrap">{formatDateTime(r.at, locale)}</TableCell>
                     <TableCell>{r.keyName}</TableCell>
                     <TableCell>
                       <span className="font-mono text-xs">{r.method}</span> {r.operationId ?? "—"}
@@ -145,18 +142,18 @@ export default async function ApiAuditPage({ searchParams }: { searchParams: Pro
           </div>
         )}
 
-        <nav aria-label="Pagine del registro" className="mt-4 flex items-center justify-between gap-2 text-sm">
+        <nav aria-label={t("log.pages")} className="mt-4 flex items-center justify-between gap-2 text-sm">
           {page > 1 ? (
             <Link href={`/impostazioni/api/registro${qs({ pagina: page - 1 })}`} className={cn(buttonVariants({ variant: "outline" }), "h-11 md:h-8")}>
-              Più recenti
+              {t("log.newer")}
             </Link>
           ) : (
             <span />
           )}
-          <span className="text-muted-foreground">Pagina {page}</span>
+          <span className="text-muted-foreground">{t("log.page", { page })}</span>
           {more ? (
             <Link href={`/impostazioni/api/registro${qs({ pagina: page + 1 })}`} className={cn(buttonVariants({ variant: "outline" }), "h-11 md:h-8")}>
-              Più vecchie
+              {t("log.older")}
             </Link>
           ) : (
             <span />
@@ -165,7 +162,7 @@ export default async function ApiAuditPage({ searchParams }: { searchParams: Pro
       </SettingsCard>
       <p className="text-sm text-muted-foreground">
         <Link href="/impostazioni/api" className="underline underline-offset-2">
-          Torna a chiavi e account
+          {t("log.back")}
         </Link>
       </p>
     </div>

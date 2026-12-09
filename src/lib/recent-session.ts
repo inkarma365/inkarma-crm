@@ -1,11 +1,12 @@
 import { headers } from "next/headers";
+import messages from "@/i18n/messages/api-settings";
 import { auth } from "./auth";
 
 /** Writes on API keys need a login younger than this (docs/api/DESIGN.md §3). */
 export const RECENT_SESSION_MS = 15 * 60_000;
 
-export const RECENT_LOGIN_MESSAGE = "Per modificare le chiavi API accedi di nuovo: la sessione deve avere meno di 15 minuti.";
-export const IMPERSONATION_MESSAGE = "Durante l'impersonificazione non puoi gestire le chiavi API: esci e accedi con il tuo account.";
+export const RECENT_LOGIN_MESSAGE = messages.it.error.recentLogin;
+export const IMPERSONATION_MESSAGE = messages.it.error.impersonation;
 
 type SessionLike = { createdAt: Date | string | number; impersonatedBy?: string | null };
 

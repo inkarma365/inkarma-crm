@@ -18,7 +18,9 @@ import { addDaysKey, isDateKey, romeToUtc } from "@/domain/rome-time";
 import type { Mailer, MailMessage, SendResult } from "@/server/deps";
 import { brandWithLogo, LOGO_CID } from "@/server/email/brand";
 import { logoAttachments } from "@/server/email/send";
-import { UserError } from "@/server/errors";
+import messages from "@/i18n/messages/email-log";
+import { tFor } from "@/i18n/translate";
+import { userError } from "@/server/errors";
 import { getSettings } from "@/server/settings";
 
 /**
@@ -29,7 +31,7 @@ import { getSettings } from "@/server/settings";
 
 export type EmailLogRow = typeof emailLog.$inferSelect;
 
-export const EMAIL_INTERRUPTED = "Invio interrotto: non si sa se l'email è partita";
+export const EMAIL_INTERRUPTED = messages.it.error.interrupted;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -129,7 +131,7 @@ export function withEmailLog(inner: Mailer, db: Db | (() => Db), now: () => Date
       const refused = recipientRefused(msg.to, result);
       record(id, {
         status: refused ? "errore" : "inviata",
-        error: refused ? cleanError(`rifiutata dal server: ${result.rejected.join(", ")}`) : null,
+        error: refused ? cleanError(tFor(messages, "it")("error.refusedByServer", { addresses: result.rejected.join(", ") })) : null,
         sentAt: refused ? null : now(),
         messageId: result.messageId,
         accepted: result.accepted,
@@ -305,14 +307,7 @@ export function emailSummary(db: Db, fromKey: string): EmailSummary {
 /** Why a row cannot be sent again; null = it can. */
 export type ResendBlock = "stato" | "reinviata" | "promemoria" | "allegati" | "scaduta" | "troncata";
 
-export const RESEND_BLOCK_MESSAGES: Record<ResendBlock, string> = {
-  stato: "Si possono reinviare solo le email non partite",
-  reinviata: "Questa email è già stata reinviata: se anche il nuovo tentativo non è partito, reinvia quello",
-  promemoria: "Questo è un promemoria di rinnovo: reinvialo dalla scheda del cliente",
-  allegati: "Contiene allegati: reinvia dalla pagina del progetto",
-  scaduta: "Non può essere reinviata: il testo non è più conservato",
-  troncata: "Il testo salvato è incompleto: non può essere reinviata",
-};
+export const RESEND_BLOCK_MESSAGES: Record<ResendBlock, string> = messages.it.block;
 
 export function resendBlock(row: EmailLogRow): ResendBlock | null {
   if (row.status !== "errore" && row.status !== "sconosciuto") return "stato";
@@ -335,11 +330,11 @@ export async function resendEmail(
   deps: { mailer: Mailer; now: () => Date },
   by: { id: string; role?: string | null },
 ): Promise<void> {
-  if (by.role !== "admin") throw new UserError("Solo un amministratore può reinviare un'email");
+  if (by.role !== "admin") throw userError(messages, "error.adminOnly");
   const row = db.select().from(emailLog).where(eq(emailLog.id, id)).get();
-  if (!row) throw new UserError("Email non trovata");
+  if (!row) throw userError(messages, "error.notFound");
   const block = resendBlock(row);
-  if (block) throw new UserError(RESEND_BLOCK_MESSAGES[block]);
+  if (block) throw userError(messages, `block.${block}`);
   // the claim: of two concurrent requests only one changes the row
   const claimed = Number(
     db.update(emailLog)
@@ -347,7 +342,7 @@ export async function resendEmail(
       .where(and(eq(emailLog.id, id), inArray(emailLog.status, ["errore", "sconosciuto"]), isNull(emailLog.resentAt)))
       .run().changes,
   );
-  if (claimed !== 1) throw new UserError(RESEND_BLOCK_MESSAGES.reinviata);
+  if (claimed !== 1) throw userError(messages, "block.reinviata");
 
   // the register keeps no bytes: an HTML that points at the inline logo gets the current one again
   const logo = row.html?.includes(`cid:${LOGO_CID}`) ? logoAttachments(brandWithLogo(db, getSettings(db))) : [];
@@ -373,9 +368,9 @@ export async function resendEmail(
     });
   } catch (e) {
     console.error("[email-log] reinvio non riuscito", cleanError(e));
-    throw new UserError("Reinvio non riuscito: controlla l'errore nel registro e riprova più tardi");
+    throw userError(messages, "error.resendFailed");
   }
-  if (recipientRefused(row.to, result)) throw new UserError("Il server ha rifiutato il destinatario: controlla l'indirizzo");
+  if (recipientRefused(row.to, result)) throw userError(messages, "error.recipientRefused");
 }
 
 export type EmailDetail = EmailLogRow & {

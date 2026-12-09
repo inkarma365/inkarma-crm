@@ -6,6 +6,7 @@ import { auditCsv, csvCell, listApiKeys, presetLabel, queryAudit, serviceMailAcc
 import { createApiKey } from "@/server/api/keys";
 import { PRESETS } from "@/server/api/scopes";
 import { createServiceAccount } from "@/server/api/service-accounts";
+import type { NotifyPayload } from "@/server/deps";
 import { getAccountAccess, setAccountAccess } from "@/server/mail/accounts";
 import { getSettings } from "@/server/settings";
 import { createTestDb } from "../helpers/db";
@@ -24,7 +25,7 @@ vi.mock("@/lib/session", () => ({
   },
 }));
 vi.mock("@/lib/auth", () => ({ auth: { api: { getSession: async () => (state.session ? { session: state.session } : null) } } }));
-vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/server/deps", () => ({ getDeps: () => ({ notify: state.notify }) }));
 
@@ -40,6 +41,8 @@ import {
 import { sessionWriteProblem } from "@/lib/recent-session";
 
 let db: Db;
+/** Italian title of every notification sent: admin notices are built per recipient language. */
+const titles = () => state.notify.mock.calls.map(([p]) => (p as NotifyPayload).text!("it").title);
 const fresh = () => ({ createdAt: new Date(Date.now() - 60_000) });
 
 beforeEach(() => {
@@ -135,13 +138,14 @@ describe("admin actions", () => {
     expect(k.plaintext).toMatch(/^inkcrm_[a-z2-7]{12}_/);
     expect(state.notify).toHaveBeenCalledTimes(1);
     expect(state.notify).toHaveBeenLastCalledWith(
-      expect.objectContaining({ title: "Nuova chiave API", url: "/impostazioni/api", userIds: expect.arrayContaining(["admin1", "admin2"]) }),
+      expect.objectContaining({ url: "/impostazioni/api", userIds: expect.arrayContaining(["admin1", "admin2"]) }),
     );
+    expect(titles().at(-1)).toBe("Nuova chiave API");
     const row = listApiKeys(db, new Date())[0];
     expect(row).toMatchObject({ keyId: k.keyId, accountName: "Agente CRM", createdByName: "Admin", status: "active" });
     expect(JSON.stringify(row)).not.toContain("secretHash");
     expect((await revokeKeyAction(row.id)).ok).toBe(true);
-    expect(state.notify).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Chiave API revocata" }));
+    expect(titles().at(-1)).toBe("Chiave API revocata");
     expect(listApiKeys(db, new Date())[0].status).toBe("revoked");
   });
 
@@ -154,7 +158,7 @@ describe("admin actions", () => {
     expect((await updateKeyAction(id, { name: "Nuovo nome" })).ok).toBe(true);
     expect(state.notify).not.toHaveBeenCalled();
     expect((await updateKeyAction(id, { scopes: ["customers:read"] })).ok).toBe(true);
-    expect(state.notify).toHaveBeenCalledWith(expect.objectContaining({ title: "Scope di una chiave API ridotti" }));
+    expect(titles()).toContain("Scope di una chiave API ridotti");
     expect(await updateKeyAction(id, { scopes: ["customers:read", "tasks:read"] })).toMatchObject({
       ok: false,
       error: expect.stringContaining("solo ridurre"),

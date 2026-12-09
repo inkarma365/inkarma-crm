@@ -524,6 +524,21 @@ admin. Il valore va quindi anche nei backup del `.env`. Si cambia deliberatament
 terzi (vedi «Chiave compromessa» in [api/README.md](api/README.md#12-chiave-compromessa-cosa-fare)); per una chiave sola basta
 la revoca. Una versione nuova del pepper richiederebbe una modifica al codice (`getPepper`, colonna `pepperVersion`).
 
+### Primo rilascio: API presente ma spenta
+
+Decisione per il primo rilascio dell'API esterna:
+
+- nel `.env` del server si aggiunge `API_KEY_PEPPER`, generata **sul server** con `openssl rand -base64 32`. Non va stampata in
+  log o chat né messa nel repository, e va conservata al sicuro: cambiarla invalida tutte le chiavi;
+- `API_DISABLED` **non** si imposta;
+- l'API resta comunque spenta perché l'interruttore «API esterna attiva» (Impostazioni → API) è spento in partenza.
+
+Prima che un amministratore la accenda:
+
+1. aggiungere al vhost il blocco `location` descritto sotto, in [nginx](#nginx-per-lapi);
+2. lasciare pm2 in **fork mode con 1 istanza** (vedi sotto);
+3. provare l'API con un client MCP vero.
+
 ### Un solo processo (pm2 in fork mode)
 
 Rate limit, blocco dopo i fallimenti di autenticazione, aggregati dei fallimenti e le notifiche di anomalia stanno **in memoria
@@ -544,7 +559,7 @@ Servizi e domini scritti dall'API non fanno partire i promemoria automatici ai c
 (migrazione `agente_modifica_rinnovi`, colonna `agentEditedAt`). Dopo il deploy i servizi e i domini già presenti non hanno il
 segnalino: i loro promemoria continuano come prima.
 
-### nginx
+### nginx per l'API
 
 Le regole sono le stesse del vhost del punto 6, con questi punti in più per `/api/v1/` e `/api/mcp`:
 

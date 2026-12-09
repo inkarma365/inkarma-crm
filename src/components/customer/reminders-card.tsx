@@ -9,6 +9,7 @@ import { customer, renewalReminder } from "@/db/schema";
 import { addDaysKey, romeDateKey } from "@/domain/rome-time";
 import { getFormat, getLocale, getT, getUiLocale } from "@/i18n/server";
 import customersCards from "@/i18n/messages/customers-cards";
+import servicesExtra from "@/i18n/messages/services-extra";
 import { localizeZodIssue, vmsg } from "@/i18n/zod";
 import { requireUser } from "@/lib/session";
 import { getDeps } from "@/server/deps";
@@ -44,6 +45,7 @@ async function resend(customerId: string, reminderId: string) {
 export async function CustomerRemindersCard({ customerId }: { customerId: string }) {
   const t = await getT(customersCards);
   const fmt = await getFormat();
+  const tx = await getT(servicesExtra);
   const locale = await getUiLocale();
   const db = getDb();
   const record = db.select({ email: customer.email }).from(customer).where(eq(customer.id, customerId)).get();
@@ -81,7 +83,7 @@ export async function CustomerRemindersCard({ customerId }: { customerId: string
         )}
         {upcoming && (
           <p className="text-sm">
-            <span className="font-medium">{nextIsOverdue ? "Prossimo sollecito:" : t("reminders.next")}</span>{" "}
+            <span className="font-medium">{nextIsOverdue ? tx("card.nextOverdue") : t("reminders.next")}</span>{" "}
             {fmt.date(upcoming.date)} ({upcoming.items.map((item) => item.label).join(", ")})
           </p>
         )}
@@ -96,7 +98,7 @@ export async function CustomerRemindersCard({ customerId }: { customerId: string
                       <Badge variant={row.status === "errore" ? "destructive" : row.status === "inviata" ? "default" : "secondary"}>
                         {t(`reminders.status.${row.status}`)}
                       </Badge>
-                      {row.leadDays < 0 && <Badge variant="outline">Sollecito</Badge>}
+                      {row.leadDays < 0 && <Badge variant="outline">{tx("card.overdueBadge")}</Badge>}
                       <span>{t("reminders.due", { date: fmt.date(row.dueDate) })}</span>
                       {row.status === "inviata" && row.sentAt && (
                         <span className="text-muted-foreground">{t("reminders.sentAt", { date: fmt.dateTime(row.sentAt) })}</span>

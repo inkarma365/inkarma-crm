@@ -8,6 +8,7 @@ import { PaymentFields, todayKey, type PaymentDraft } from "@/components/service
 import { formatKey } from "@/components/service/types";
 import { useLocale, useT } from "@/i18n/client";
 import calendarService from "@/i18n/messages/calendar-service";
+import servicesExtra from "@/i18n/messages/services-extra";
 import common from "@/i18n/messages/common";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -53,18 +54,19 @@ function RenewForm({ item, onDone }: { item: RenewalTarget; onDone: () => void }
   const t = useT(calendarService);
   const tc = useT(common);
   const locale = useLocale();
+  const tx = useT(servicesExtra);
   const [pending, start] = useTransition();
   const choices: [Paid, string][] = [
-    ["si", "Sì, pagato"],
-    ["no", "No, da incassare"],
-    ...(domain ? ([["nd", "Non indicare"]] as [Paid, string][]) : []),
+    ["si", tx("renew.paidYes")],
+    ["no", tx("renew.paidNo")],
+    ...(domain ? ([["nd", tx("renew.paidUnknown")]] as [Paid, string][]) : []),
   ];
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     const amountCents = amount.trim() ? parseEuro(amount.trim()) : null;
-    if (amount.trim() && amountCents === null) return setError("Importo non valido (esempio: 120,00)");
+    if (amount.trim() && amountCents === null) return setError(tx("renew.amountInvalid"));
     start(async () => {
       const r = await registerRenewalAction(item.kind, item.id, item.customerId, {
         amountCents,
@@ -83,15 +85,15 @@ function RenewForm({ item, onDone }: { item: RenewalTarget; onDone: () => void }
   return (
     <form onSubmit={submit} noValidate className="grid gap-4">
       <DialogHeader>
-        <DialogTitle>Registra rinnovo</DialogTitle>
+        <DialogTitle>{tx("renew.title")}</DialogTitle>
         <DialogDescription>
-          «{item.label}»: la scadenza passa dal {formatKey(item.from, locale)} al {formatKey(item.to, locale)}.
-          {domain && " Registra solo un rinnovo già fatto presso il registrar."}
+          {tx("renew.description", { label: item.label, from: formatKey(item.from, locale), to: formatKey(item.to, locale) })}
+          {domain && tx("renew.domainHint")}
         </DialogDescription>
       </DialogHeader>
 
       <div className="grid gap-2">
-        <Label htmlFor={`${uid}-amount`}>Importo (€, IVA esclusa)</Label>
+        <Label htmlFor={`${uid}-amount`}>{tx("renew.amount")}</Label>
         <Input
           id={`${uid}-amount`}
           value={amount}
@@ -104,7 +106,7 @@ function RenewForm({ item, onDone }: { item: RenewalTarget; onDone: () => void }
       </div>
 
       <fieldset className="grid gap-1" disabled={pending}>
-        <legend className="mb-1 text-sm font-medium">Pagato</legend>
+        <legend className="mb-1 text-sm font-medium">{tx("renew.paid")}</legend>
         <RadioGroup value={paid} onValueChange={(v) => setPaid(v as Paid)} className="gap-1">
           {choices.map(([value, label]) => (
             <div key={value} className="flex min-h-11 items-center gap-3 md:min-h-6">
@@ -132,7 +134,7 @@ function RenewForm({ item, onDone }: { item: RenewalTarget; onDone: () => void }
         </DialogClose>
         <Button type="submit" className="h-11 md:h-9" disabled={pending}>
           {pending && <Loader2 className="animate-spin" aria-hidden />}
-          Registra rinnovo
+          {tx("renew.title")}
         </Button>
       </DialogFooter>
     </form>
@@ -142,6 +144,7 @@ function RenewForm({ item, onDone }: { item: RenewalTarget; onDone: () => void }
 /** The «Registra rinnovo» button of the renewal lists; `compact` shows only the icon. */
 export function RenewButton({ item, compact }: { item: RenewalTarget; compact?: boolean }) {
   const [open, setOpen] = useState(false);
+  const tx = useT(servicesExtra);
   return (
     <>
       <Button
@@ -149,12 +152,12 @@ export function RenewButton({ item, compact }: { item: RenewalTarget; compact?: 
         variant={compact ? "ghost" : "outline"}
         size={compact ? "icon" : "sm"}
         className={compact ? "size-11 md:size-8" : "h-11 md:h-8"}
-        aria-label={compact ? `Registra rinnovo di ${item.label}` : undefined}
-        title={compact ? "Registra rinnovo" : undefined}
+        aria-label={compact ? tx("renew.buttonFor", { label: item.label }) : undefined}
+        title={compact ? tx("renew.title") : undefined}
         onClick={() => setOpen(true)}
       >
         <RefreshCw aria-hidden />
-        {!compact && "Registra rinnovo"}
+        {!compact && tx("renew.title")}
       </Button>
       <RenewDialog open={open} onOpenChange={setOpen} item={item} />
     </>

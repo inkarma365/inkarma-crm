@@ -11,14 +11,19 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getDb } from "@/db/client";
-import { EMAIL_LOG_KIND_LABELS, EMAIL_LOG_KINDS, EMAIL_OUTCOME_LABELS, type EmailOutcome } from "@/domain/email-log";
+import { EMAIL_LOG_KINDS, EMAIL_OUTCOME_LABELS, type EmailOutcome } from "@/domain/email-log";
 import { addDaysKey, romeDateKey } from "@/domain/rome-time";
+import messages from "@/i18n/messages/email-log";
+import { getLocale, getT } from "@/i18n/server";
+import { tFor } from "@/i18n/translate";
 import { formatDateTime } from "@/lib/format";
 import { requireAdmin } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { emailSummary, getEmail, listEmails, parseEmailFilter } from "@/server/email-log";
 
-export const metadata: Metadata = { title: "Email inviate · inKarma CRM" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getT(messages))("meta") };
+}
 
 const FILTER_KEYS = ["stato", "tipo", "q", "cliente", "dal", "al"] as const;
 
@@ -29,16 +34,13 @@ function href(params: Record<string, string | undefined>): string {
   return q.size ? `/email?${q}` : "/email";
 }
 
-const SUMMARY: { key: Exclude<EmailOutcome, "in_invio">; label: string }[] = [
-  { key: "inviata", label: "Inviate" },
-  { key: "errore", label: "Errori" },
-  { key: "sconosciuta", label: "Sconosciute" },
-  { key: "outbox", label: "Outbox (non inviate)" },
-];
+const SUMMARY: Exclude<EmailOutcome, "in_invio">[] = ["inviata", "errore", "sconosciuta", "outbox"];
 
 /** The register of the automatic emails of the CRM, administrators only. */
 export default async function EmailPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await requireAdmin();
+  const locale = await getLocale();
+  const t = tFor(messages, locale);
   const sp = await searchParams;
   const db = getDb();
   const filter = parseEmailFilter(sp);
@@ -53,12 +55,12 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <PageHeader title="Email inviate" description="Le email automatiche del CRM degli ultimi 12 mesi, con il testo per i primi 90 giorni (la Posta non è compresa)." />
+      <PageHeader title={t("title")} description={t("description")} />
 
-      <section aria-label="Ultimi 7 giorni" className="mb-6">
-        <h2 className="mb-2 text-sm font-medium text-muted-foreground">Ultimi 7 giorni</h2>
+      <section aria-label={t("last7")} className="mb-6">
+        <h2 className="mb-2 text-sm font-medium text-muted-foreground">{t("last7")}</h2>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          {SUMMARY.map(({ key, label }) => (
+          {SUMMARY.map((key) => (
             <Link
               key={key}
               href={href({ stato: key, dal: from })}
@@ -67,7 +69,7 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
                 key === "errore" && summary.errore > 0 && "border-red-600/40 bg-red-500/5",
               )}
             >
-              <span className="block text-xs text-muted-foreground">{label}</span>
+              <span className="block text-xs text-muted-foreground">{t(`summary.${key}`)}</span>
               <span className="block text-xl font-semibold tracking-tight">{summary[key]}</span>
             </Link>
           ))}
@@ -78,46 +80,46 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
       <Form key={JSON.stringify(current)} action="/email" className="mb-6 grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_1fr_1fr_auto]">
         {filter.cliente && <input type="hidden" name="cliente" value={filter.cliente} />}
         <label className="grid gap-1 text-sm">
-          Destinatario o oggetto
+          {t("filter.search")}
           <Input name="q" defaultValue={filter.q ?? ""} maxLength={200} className="h-11 md:h-9" />
         </label>
         <label className="grid gap-1 text-sm">
-          Esito
+          {t("filter.outcome")}
           <select name="stato" defaultValue={filter.stato ?? ""} className={select}>
-            <option value="">Tutti</option>
-            {Object.entries(EMAIL_OUTCOME_LABELS).map(([value, label]) => (
+            <option value="">{t("filter.all")}</option>
+            {(Object.keys(EMAIL_OUTCOME_LABELS) as EmailOutcome[]).map((value) => (
               <option key={value} value={value}>
-                {label}
+                {t(`outcome.${value}`)}
               </option>
             ))}
           </select>
         </label>
         <label className="grid gap-1 text-sm">
-          Tipo
+          {t("filter.kind")}
           <select name="tipo" defaultValue={filter.tipo ?? ""} className={select}>
-            <option value="">Tutti</option>
+            <option value="">{t("filter.all")}</option>
             {EMAIL_LOG_KINDS.map((k) => (
               <option key={k} value={k}>
-                {EMAIL_LOG_KIND_LABELS[k]}
+                {t(`kind.${k}`)}
               </option>
             ))}
           </select>
         </label>
         <label className="grid gap-1 text-sm">
-          Dal
+          {t("filter.from")}
           <Input name="dal" type="date" defaultValue={filter.dal ?? ""} className="h-11 md:h-9" />
         </label>
         <label className="grid gap-1 text-sm">
-          Al
+          {t("filter.to")}
           <Input name="al" type="date" defaultValue={filter.al ?? ""} className="h-11 md:h-9" />
         </label>
         <div className="flex gap-2">
           <Button type="submit" className="h-11 md:h-9">
-            Filtra
+            {t("filter.submit")}
           </Button>
           {filtered && (
             <Button asChild variant="ghost" className="h-11 md:h-9">
-              <Link href="/email">Azzera</Link>
+              <Link href="/email">{t("filter.reset")}</Link>
             </Button>
           )}
         </div>
@@ -125,7 +127,7 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
 
       {filter.cliente && (
         <p className="mb-3 text-sm text-muted-foreground">
-          Solo le email di {rows[0]?.customerLabel ?? "questo cliente"}.
+          {t("filter.onlyOf", { name: rows[0]?.customerLabel ?? t("filter.thisCustomer") })}
         </p>
       )}
 
@@ -134,22 +136,22 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
           <span className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <MailCheck className="size-6" aria-hidden />
           </span>
-          <p className="font-medium">{filtered || prima ? "Nessuna email con questi filtri" : "Nessuna email ancora"}</p>
+          <p className="font-medium">{filtered || prima ? t("emptyFiltered") : t("empty")}</p>
         </div>
       ) : (
         <>
-          <ul className="divide-y rounded-lg border md:hidden" aria-label="Email">
+          <ul className="divide-y rounded-lg border md:hidden" aria-label={t("listLabel")}>
             {rows.map((r) => (
               <li key={r.id}>
                 <Link href={detailHref(r.id)} scroll={false} className="block space-y-1 px-3 py-3 active:bg-muted/60">
                   <span className="flex items-center justify-between gap-2">
-                    <span className="text-xs text-muted-foreground tabular-nums">{formatDateTime(r.createdAt)}</span>
-                    <OutcomeBadge status={r.status} transport={r.transport} />
+                    <span className="text-xs text-muted-foreground tabular-nums">{formatDateTime(r.createdAt, locale)}</span>
+                    <OutcomeBadge status={r.status} transport={r.transport} locale={locale} />
                   </span>
                   <span className="block truncate text-sm font-medium">{r.subject}</span>
                   <span className="block truncate text-sm text-muted-foreground">{r.to}</span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {[EMAIL_LOG_KIND_LABELS[r.kind], r.customerLabel].filter(Boolean).join(" · ")}
+                    {[t(`kind.${r.kind}`), r.customerLabel].filter(Boolean).join(" · ")}
                   </span>
                 </Link>
               </li>
@@ -159,20 +161,20 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
             <Table>
               <TableHeader>
                 <TableRow className="bg-muted/40 hover:bg-muted/40">
-                  <TableHead>Data e ora</TableHead>
-                  <TableHead>Tipo</TableHead>
-                  <TableHead>Destinatario</TableHead>
-                  <TableHead>Oggetto</TableHead>
-                  <TableHead>Esito</TableHead>
-                  <TableHead>Cliente</TableHead>
+                  <TableHead>{t("colDate")}</TableHead>
+                  <TableHead>{t("colKind")}</TableHead>
+                  <TableHead>{t("colTo")}</TableHead>
+                  <TableHead>{t("colSubject")}</TableHead>
+                  <TableHead>{t("colOutcome")}</TableHead>
+                  <TableHead>{t("colCustomer")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {rows.map((r) => (
                   <TableRow key={r.id} className="relative">
-                    <TableCell className="whitespace-nowrap tabular-nums">{formatDateTime(r.createdAt)}</TableCell>
+                    <TableCell className="whitespace-nowrap tabular-nums">{formatDateTime(r.createdAt, locale)}</TableCell>
                     <TableCell>
-                      <Badge variant="secondary">{EMAIL_LOG_KIND_LABELS[r.kind]}</Badge>
+                      <Badge variant="secondary">{t(`kind.${r.kind}`)}</Badge>
                     </TableCell>
                     <TableCell className="max-w-56 truncate">{r.to}</TableCell>
                     <TableCell className="max-w-72 truncate">
@@ -181,7 +183,7 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
                       </Link>
                     </TableCell>
                     <TableCell>
-                      <OutcomeBadge status={r.status} transport={r.transport} />
+                      <OutcomeBadge status={r.status} transport={r.transport} locale={locale} />
                     </TableCell>
                     <TableCell className="max-w-48 truncate text-muted-foreground">{r.customerLabel ?? "—"}</TableCell>
                   </TableRow>
@@ -195,19 +197,19 @@ export default async function EmailPage({ searchParams }: { searchParams: Promis
       <div className="mt-4 flex flex-wrap gap-2">
         {prima && (
           <Button asChild variant="ghost" className="h-11 md:h-9">
-            <Link href={href(current)}>Torna alle più recenti</Link>
+            <Link href={href(current)}>{t("newest")}</Link>
           </Button>
         )}
         {next && (
           <Button asChild variant="outline" className="h-11 md:h-9">
-            <Link href={href({ ...current, prima: next })}>Più vecchie</Link>
+            <Link href={href({ ...current, prima: next })}>{t("older")}</Link>
           </Button>
         )}
       </div>
 
       {open && (
-        <EmailDetailDialog title={open.subject} description={`A ${open.to}`} closeHref={href({ ...current, prima })}>
-          <EmailDetailBody email={open} />
+        <EmailDetailDialog title={open.subject} description={t("toAddress", { address: open.to })} closeHref={href({ ...current, prima })}>
+          <EmailDetailBody email={open} locale={locale} />
         </EmailDetailDialog>
       )}
     </>

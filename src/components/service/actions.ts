@@ -144,7 +144,7 @@ export async function markRenewalPaidAction(logId: string, customerId: string, r
  */
 export async function confirmAgentEditAction(kind: "servizio" | "dominio", id: string, customerId?: string): Promise<ServiceActionResult> {
   if ((kind !== "servizio" && kind !== "dominio") || !isId(id) || (customerId !== undefined && !isId(customerId))) {
-    return { ok: false, error: "Richiesta non valida" };
+    return invalid();
   }
   const user = await requireUser();
   try {
@@ -157,6 +157,6 @@ export async function confirmAgentEditAction(kind: "servizio" | "dominio", id: s
     }
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: userMessage(e, "confirmAgentEdit") };
+    return { ok: false, error: userMessage(e, "confirmAgentEdit", await getLocale()) };
   }
 }

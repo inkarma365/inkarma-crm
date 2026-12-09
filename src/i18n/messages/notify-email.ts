@@ -34,6 +34,10 @@ export default defineMessages(
         label: "Promemoria di rinnovo",
         description: "Servizi e domini in scadenza, con totale e IVA.",
       },
+      overdue: {
+        label: "Sollecito di pagamento",
+        description: "Servizi scaduti e non ancora rinnovati.",
+      },
     },
     testPrefix: "[Prova] ",
     sampleTeamTitle: "Nuovo progetto {code}",
@@ -65,6 +69,10 @@ export default defineMessages(
       renewal: {
         label: "Podsjetnik za obnovu",
         description: "Usluge i domene koje uskoro ističu, s ukupnim iznosom i PDV-om.",
+      },
+      overdue: {
+        label: "Opomena za plaćanje",
+        description: "Istekle usluge koje još nisu obnovljene.",
       },
     },
     testPrefix: "[Test] ",

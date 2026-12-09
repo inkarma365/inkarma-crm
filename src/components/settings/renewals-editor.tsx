@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import type { MonitoringSettings, RenewalSettings, Settings } from "@/domain/defaults";
-import { PAYMENT_INSTRUCTIONS_MAX, PAYMENT_METHOD_OPTIONS, PAYMENT_METHODS, type PaymentMethod } from "@/domain/payment";
+import { PAYMENT_INSTRUCTIONS_MAX, PAYMENT_METHODS, type PaymentMethod } from "@/domain/payment";
 import {
   BODY_MAX,
   monitoringSettingsSchema,
@@ -25,6 +25,7 @@ import { renderTemplate } from "@/domain/templates";
 import { useLocale, useT } from "@/i18n/client";
 import messages from "@/i18n/messages/settings-monitoring";
 import shared from "@/i18n/messages/settings-shared";
+import servicesExtra from "@/i18n/messages/services-extra";
 import { localizeZodIssue } from "@/i18n/zod";
 import { EmailPreviewDialog } from "./email-preview-dialog";
 import { insertPlaceholder, PlaceholderChips, PlaceholderHelp, PlaceholderWarning } from "./placeholders";
@@ -60,11 +61,12 @@ const withPayment = (body: string) =>
 
 /** Non-blocking: payment instructions are written but this text never shows them. */
 function PaymentWarning({ onInsert }: { onInsert: () => void }) {
+  const tx = useT(servicesExtra);
   return (
     <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-amber-800 dark:text-amber-400">
-      <span>Hai scritto istruzioni di pagamento, ma questo testo non le mostra: manca {"{{pagamento}}"}.</span>
+      <span>{tx("settings.warning")}</span>
       <Button type="button" variant="outline" size="sm" className="h-11 md:h-8" onClick={onInsert}>
-        Inserisci {"{{pagamento}}"}
+        {tx("settings.insert")}
       </Button>
     </div>
   );
@@ -83,6 +85,7 @@ export function RenewalsEditor({
 }) {
   const t = useT(messages);
   const ts = useT(shared);
+  const tx = useT(servicesExtra);
   const locale = useLocale();
   const [saved, setSaved] = useState(() => toDraft(initial));
   const [draft, setDraft] = useState(saved);
@@ -127,7 +130,7 @@ export function RenewalsEditor({
     }
     const instructions = paymentSettingsSchema.safeParse({ instructions: payments });
     if (!instructions.success) {
-      toast.error(instructions.error.issues[0]?.message ?? "Controlla le istruzioni di pagamento");
+      toast.error(instructions.error.issues[0] ? localizeZodIssue(instructions.error.issues[0], locale) : tx("settings.checkInstructions"));
       return;
     }
     const values = { renewals: email.data, payments: instructions.data, monitoring: alerts.data };
@@ -230,32 +233,31 @@ export function RenewalsEditor({
         </section>
       </SettingsCard>
 
-      <SettingsCard id="renewals-overdue" title="Sollecito dopo la scadenza">
+      <SettingsCard id="renewals-overdue" title={tx("settings.overdueTitle")}>
         <fieldset className="min-w-0 space-y-5" disabled={saving}>
           <FieldLabel htmlFor="overdue-enabled" className="min-h-11">
             <Switch id="overdue-enabled" checked={renewals.overdueEnabled} onCheckedChange={(v) => setRenewal("overdueEnabled", v)} />
-            Invia un sollecito per i servizi scaduti e non rinnovati
+            {tx("settings.overdueEnabled")}
           </FieldLabel>
           <p className="text-sm text-muted-foreground">
-            I solleciti riguardano i servizi che scadono da oggi in poi: quelli già scaduti restano nell&apos;elenco «scaduto · da
-            pagare» in Rinnovi.
-            {overdueSince && ` Accesi per le scadenze dal ${overdueSince.split("-").reverse().join("/")}.`}
+            {tx("settings.overdueIntro")}
+            {overdueSince && tx("settings.overdueSince", { date: overdueSince.split("-").reverse().join(locale === "hr" ? ". " : "/") + (locale === "hr" ? "." : "") })}
           </p>
           <Field className="sm:max-w-72">
-            <FieldLabel htmlFor="overdue-days">Giorni dopo la scadenza</FieldLabel>
+            <FieldLabel htmlFor="overdue-days">{tx("settings.overdueDays")}</FieldLabel>
             <Input id="overdue-days" className="h-11 md:h-9" value={renewals.overdueDays}
               onChange={(e) => setRenewal("overdueDays", e.target.value)} />
-            <FieldDescription>Da uno a tre valori da 1 a 90, es. 3, 15. Vale per i servizi, non per i domini.</FieldDescription>
+            <FieldDescription>{tx("settings.overdueDaysHint")}</FieldDescription>
           </Field>
           <Field>
-            <FieldLabel htmlFor="overdue-subject">Oggetto del sollecito</FieldLabel>
+            <FieldLabel htmlFor="overdue-subject">{tx("settings.overdueSubject")}</FieldLabel>
             <Input id="overdue-subject" ref={overdueSubjectRef} className="h-11 md:h-9" maxLength={SUBJECT_MAX}
               value={renewals.overdueSubject} onFocus={() => setOverdueFocused("overdueSubject")}
               onChange={(e) => setRenewal("overdueSubject", e.target.value)} />
             <PlaceholderWarning text={renewals.overdueSubject} allowed={RENEWAL_KEYS} />
           </Field>
           <Field>
-            <FieldLabel htmlFor="overdue-body">Testo del sollecito</FieldLabel>
+            <FieldLabel htmlFor="overdue-body">{tx("settings.overdueBody")}</FieldLabel>
             <Textarea id="overdue-body" ref={overdueBodyRef} className="min-h-48 leading-relaxed" maxLength={BODY_MAX}
               value={renewals.overdueBody} onFocus={() => setOverdueFocused("overdueBody")}
               onChange={(e) => setRenewal("overdueBody", e.target.value)} />
@@ -264,7 +266,7 @@ export function RenewalsEditor({
               <PaymentWarning onInsert={() => setRenewal("overdueBody", withPayment(renewals.overdueBody))} />
             )}
           </Field>
-          <PlaceholderChips vars={RENEWAL_VARS} target={overdueFocused === "overdueSubject" ? "Oggetto del sollecito" : "Testo del sollecito"}
+          <PlaceholderChips vars={RENEWAL_VARS} target={overdueFocused === "overdueSubject" ? tx("settings.overdueSubject") : tx("settings.overdueBody")}
             onInsert={(key) => {
               const ref = overdueFocused === "overdueSubject" ? overdueSubjectRef : overdueBodyRef;
               insertPlaceholder(ref.current, renewals[overdueFocused], key, (text) => setRenewal(overdueFocused, text));
@@ -272,7 +274,7 @@ export function RenewalsEditor({
         </fieldset>
 
         <section aria-labelledby="overdue-preview" className="mt-6 space-y-3">
-          <h3 id="overdue-preview" className="text-sm font-semibold">Anteprima del sollecito con dati di esempio</h3>
+          <h3 id="overdue-preview" className="text-sm font-semibold">{tx("settings.overduePreview")}</h3>
           <div className="overflow-hidden rounded-xl border bg-card text-sm">
             <p className="border-b bg-muted/40 px-4 py-2.5 font-medium break-words">
               {renderTemplate(renewals.overdueSubject, overdueExample)}
@@ -282,26 +284,25 @@ export function RenewalsEditor({
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <EmailPreviewDialog kind="overdue" label="Sollecito di pagamento" draft={{ subject: renewals.overdueSubject, body: renewals.overdueBody }} />
+            <EmailPreviewDialog kind="overdue" label={tx("settings.overdueLabel")} draft={{ subject: renewals.overdueSubject, body: renewals.overdueBody }} />
             <Button type="button" variant="outline" className="min-h-11 md:min-h-8" disabled={saving || testing} onClick={() => onTest("overdue")}>
-              {testing ? "Invio della prova…" : "Invia una prova del sollecito"}
+              {testing ? tx("settings.testSending") : tx("settings.testSend")}
             </Button>
           </div>
         </section>
       </SettingsCard>
 
-      <SettingsCard id="payments" title="Pagamenti">
+      <SettingsCard id="payments" title={tx("settings.paymentsTitle")}>
         <fieldset className="min-w-0 space-y-4" disabled={saving}>
           <p className="text-sm text-muted-foreground">
-            Istruzioni per pagare, per esempio IBAN e intestatario. Entrano nelle email al posto di {"{{pagamento}}"}, solo per i
-            metodi usati dalle voci elencate.
+            {tx("settings.paymentsIntro")}
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
-            {PAYMENT_METHOD_OPTIONS.map((m) => (
-              <Field key={m.value}>
-                <FieldLabel htmlFor={`payments-${m.value}`}>{m.label}</FieldLabel>
-                <Textarea id={`payments-${m.value}`} rows={2} maxLength={PAYMENT_INSTRUCTIONS_MAX} value={payments[m.value]}
-                  onChange={(e) => setDraft((current) => ({ ...current, payments: { ...current.payments, [m.value]: e.target.value } }))} />
+            {PAYMENT_METHODS.map((m) => (
+              <Field key={m}>
+                <FieldLabel htmlFor={`payments-${m}`}>{tx(`method.${m}`)}</FieldLabel>
+                <Textarea id={`payments-${m}`} rows={2} maxLength={PAYMENT_INSTRUCTIONS_MAX} value={payments[m]}
+                  onChange={(e) => setDraft((current) => ({ ...current, payments: { ...current.payments, [m]: e.target.value } }))} />
               </Field>
             ))}
           </div>

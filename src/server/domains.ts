@@ -40,7 +40,7 @@ const httpUrl = z
     } catch {
       return true; // already reported by the check above
     }
-  }, "L'indirizzo da controllare non può contenere nome utente o password");
+  }, vmsg(msg, "domains.urlCredentials"));
 
 export const domainInput = z.object({
   name: z
@@ -180,7 +180,7 @@ export function updateDomain(
 /** A person confirms what an agent wrote: the renewal reminders of the domain resume. Service accounts are refused. */
 export function confirmDomainAgentEdit(db: Db, id: string, user: MailUser): void {
   assertPerson(db, user);
-  if (!db.select({ id: domainName.id }).from(domainName).where(eq(domainName.id, id)).get()) throw new UserError("Dominio non trovato");
+  if (!db.select({ id: domainName.id }).from(domainName).where(eq(domainName.id, id)).get()) throw userError(msg, "notFound.domain");
   db.update(domainName).set({ agentEditedAt: null }).where(eq(domainName.id, id)).run();
 }
 

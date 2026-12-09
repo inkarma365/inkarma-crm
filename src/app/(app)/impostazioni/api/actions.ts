@@ -5,7 +5,10 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getDb, type Db } from "@/db/client";
 import { API_QUOTA_BUCKETS, apiKey } from "@/db/schema";
-import { recentSessionProblem } from "@/lib/recent-session";
+import messages from "@/i18n/messages/api-settings";
+import { getLocale } from "@/i18n/server";
+import { tFor } from "@/i18n/translate";
+import { IMPERSONATION_MESSAGE, recentSessionProblem } from "@/lib/recent-session";
 import { requireAdmin, type SessionUser } from "@/lib/session";
 import { notifyAdmins, setServiceMailAccess } from "@/server/api/admin";
 import { createApiKey, revokeApiKey, updateApiKey } from "@/server/api/keys";
@@ -50,13 +53,14 @@ async function write<T extends object = object>(
 ): Promise<ApiActionResult<T>> {
   const admin = await requireAdmin();
   const problem = await recentSessionProblem();
-  if (problem) return { ok: false, error: problem };
+  const locale = await getLocale();
+  if (problem) return { ok: false, error: tFor(messages, locale)(problem === IMPERSONATION_MESSAGE ? "error.impersonation" : "error.recentLogin") };
   try {
     const data = await fn(admin, getDb());
     revalidatePath(PAGE, "layout");
     return { ok: true, ...data };
   } catch (e) {
-    return { ok: false, error: userMessage(e, context) };
+    return { ok: false, error: userMessage(e, context, locale) };
   }
 }
 
@@ -90,8 +94,10 @@ export async function createKeyAction(input: unknown): Promise<ApiActionResult<{
   return write("api:key-create", async (admin, db) => {
     const { key, plaintext } = createApiKey(db, createKeySchema.parse(input), admin.id);
     await notifyAdmins(db, getDeps().notify, {
-      title: "Nuova chiave API",
-      body: `${admin.name} ha creato la chiave «${key.name}» con ${key.scopes.length} scope.`,
+      text: (locale) => {
+        const t = tFor(messages, locale);
+        return { title: t("notify.createdTitle"), body: t("notify.createdBody", { admin: admin.name, name: key.name, scopes: key.scopes.length }) };
+      },
       tag: `api-key-created-${key.id}`,
     });
     return { plaintext, keyId: key.keyId };
@@ -106,8 +112,10 @@ export async function updateKeyAction(keyId: string, input: unknown): Promise<Ap
     const key = updateApiKey(db, kid, patch, admin.id);
     if (before && key.scopes.length < before.scopes.length) {
       await notifyAdmins(db, getDeps().notify, {
-        title: "Scope di una chiave API ridotti",
-        body: `${admin.name} ha ridotto gli scope della chiave «${key.name}» da ${before.scopes.length} a ${key.scopes.length}.`,
+        text: (locale) => {
+          const t = tFor(messages, locale);
+          return { title: t("notify.shrunkTitle"), body: t("notify.shrunkBody", { admin: admin.name, name: key.name, before: before.scopes.length, after: key.scopes.length }) };
+        },
         tag: `api-key-scopes-${key.id}`,
       });
     }
@@ -119,8 +127,10 @@ export async function revokeKeyAction(keyId: string): Promise<ApiActionResult> {
   return write("api:key-revoke", async (admin, db) => {
     const key = revokeApiKey(db, id.parse(keyId), admin.id);
     await notifyAdmins(db, getDeps().notify, {
-      title: "Chiave API revocata",
-      body: `${admin.name} ha revocato la chiave «${key.name}».`,
+      text: (locale) => {
+        const t = tFor(messages, locale);
+        return { title: t("notify.revokedTitle"), body: t("notify.revokedBody", { admin: admin.name, name: key.name }) };
+      },
       tag: `api-key-revoked-${key.id}`,
     });
     return {};

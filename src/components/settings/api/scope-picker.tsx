@@ -4,24 +4,16 @@ import { TriangleAlert } from "lucide-react";
 import { useId } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
+import { useT } from "@/i18n/client";
+import messages from "@/i18n/messages/api-settings";
 import { cn } from "@/lib/utils";
 import { API_SCOPES, PRESETS } from "@/server/api/scopes";
 
-const GROUPS: { prefix: string; label: string }[] = [
-  { prefix: "catalog", label: "Catalogo" },
-  { prefix: "customers", label: "Clienti" },
-  { prefix: "services", label: "Servizi e scadenze" },
-  { prefix: "jobs", label: "Progetti" },
-  { prefix: "tasks", label: "Attività" },
-  { prefix: "calendar", label: "Calendario" },
-  { prefix: "domains", label: "Domini" },
-  { prefix: "files", label: "File" },
-  { prefix: "mail", label: "Posta" },
-];
+const GROUPS = ["catalog", "customers", "services", "jobs", "tasks", "calendar", "domains", "files", "mail"] as const;
 
 export const PRESET_OPTIONS = [
-  { key: "readOnly", label: PRESETS.readOnly.label, scopes: PRESETS.readOnly.scopes },
-  { key: "operational", label: PRESETS.operational.label, scopes: PRESETS.operational.scopes },
+  { key: "readOnly", scopes: PRESETS.readOnly.scopes },
+  { key: "operational", scopes: PRESETS.operational.scopes },
 ] as const;
 
 export function presetOf(selected: readonly string[]): "readOnly" | "operational" | "custom" {
@@ -46,17 +38,18 @@ export function ScopePicker({
   allowed?: readonly string[];
   disabled?: boolean;
 }) {
+  const t = useT(messages);
   const uid = useId();
   const toggle = (scope: string, on: boolean) =>
     onChange(on ? [...selected, scope] : selected.filter((s) => s !== scope));
   return (
     <div className="grid gap-4">
-      {GROUPS.map((g) => {
-        const scopes = API_SCOPES.filter((s) => s.scope.startsWith(`${g.prefix}:`) && (!allowed || allowed.includes(s.scope)));
+      {GROUPS.map((prefix) => {
+        const scopes = API_SCOPES.filter((s) => s.scope.startsWith(`${prefix}:`) && (!allowed || allowed.includes(s.scope)));
         if (scopes.length === 0) return null;
         return (
-          <fieldset key={g.prefix} className="grid gap-1">
-            <legend className="mb-1 text-sm font-semibold">{g.label}</legend>
+          <fieldset key={prefix} className="grid gap-1">
+            <legend className="mb-1 text-sm font-semibold">{t(`scopes.group.${prefix}`)}</legend>
             {scopes.map((s) => {
               const id = `${uid}-${s.scope}`;
               return (
@@ -80,11 +73,11 @@ export function ScopePicker({
                       {s.highRisk && (
                         <Badge variant="outline" className="border-amber-600/40 text-amber-700 dark:text-amber-400">
                           <TriangleAlert aria-hidden className="size-3" />
-                          Rischio alto
+                          {t("scopes.highRisk")}
                         </Badge>
                       )}
                     </label>
-                    <p className="text-xs text-muted-foreground">{s.description}</p>
+                    <p className="text-xs text-muted-foreground">{t(`scope.${s.scope}`)}</p>
                   </div>
                 </div>
               );

@@ -21,6 +21,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useT } from "@/i18n/client";
 import calendarService from "@/i18n/messages/calendar-service";
+import servicesExtra from "@/i18n/messages/services-extra";
 import common from "@/i18n/messages/common";
 import { Label } from "@/components/ui/label";
 
@@ -45,6 +46,7 @@ export function ServiceRowActions({
   const [dialog, setDialog] = useState<Confirm>(null);
   const t = useT(calendarService);
   const tc = useT(common);
+  const tx = useT(servicesExtra);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -80,12 +82,12 @@ export function ServiceRowActions({
           </DropdownMenuItem>
           {!cancelled && (
             <DropdownMenuItem className="min-h-11 md:min-h-0" onSelect={() => setDialog("renew")}>
-              <RefreshCw aria-hidden /> Registra rinnovo
+              <RefreshCw aria-hidden /> {tx("renew.title")}
             </DropdownMenuItem>
           )}
           {!cancelled && !service.parentServiceId && (
             <DropdownMenuItem className="min-h-11 md:min-h-0" onSelect={() => setDialog("addon")}>
-              <Plus aria-hidden /> Aggiungi servizio aggiuntivo
+              <Plus aria-hidden /> {tx("row.addAddon")}
             </DropdownMenuItem>
           )}
           <DropdownMenuItem className="min-h-11 md:min-h-0" onSelect={() => (cancelled ? run(() => setServiceCancelledAction(service.id, customerId, false), t("row.resumed")) : setDialog("cancel"))}>
@@ -127,17 +129,13 @@ export function ServiceRowActions({
             <div className="flex min-h-11 items-center gap-3 md:min-h-0">
               <Checkbox id={`children-${service.id}`} checked={withChildren} onCheckedChange={(v) => setWithChildren(v === true)} disabled={pending} className="size-5" />
               <Label htmlFor={`children-${service.id}`} className="flex-1 cursor-pointer font-normal">
-                {service.activeChildCount === 1
-                  ? "Cessare anche il servizio aggiuntivo?"
-                  : `Cessare anche i ${service.activeChildCount} servizi aggiuntivi?`}
+                {service.activeChildCount === 1 ? tx("row.endAddonsOne") : tx("row.endAddonsMany", { count: service.activeChildCount })}
               </Label>
             </div>
           )}
           {isDelete && service.childCount > 0 && (
             <p className="text-sm font-medium text-amber-800 dark:text-amber-400">
-              {service.childCount === 1
-                ? "Il suo servizio aggiuntivo resta, come servizio a sé."
-                : `I suoi ${service.childCount} servizi aggiuntivi restano, come servizi a sé.`}
+              {service.childCount === 1 ? tx("row.addonsStayOne") : tx("row.addonsStayMany", { count: service.childCount })}
             </p>
           )}
           {error && (

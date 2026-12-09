@@ -24,7 +24,7 @@ export const NEWS_HR: Readonly<Record<number, NewsTranslation>> = {
       },
       {
         title: "Uska prava koja se mogu smanjiti",
-        text: "Biraš „Sola lettura“ (samo čitanje), „Operativo“ (operativni rad) ili pojedinačna prava: najosjetljivija (kontakt s klijentima, zatvaranje projekata, pošta) biraju se samo ručno i istaknuta su. Nakon stvaranja prava i dnevna ograničenja mogu se samo smanjiti; za proširenje treba novi ključ.",
+        text: "Biraš „Samo čitanje“, „Operativno“ ili pojedinačna prava: najosjetljivija (kontakt s klijentima, zatvaranje projekata, pošta) biraju se samo ručno i istaknuta su. Nakon stvaranja prava i dnevna ograničenja mogu se samo smanjiti; za proširenje treba novi ključ.",
       },
       {
         title: "Zapisnik, prekidač i opoziv",
@@ -37,11 +37,11 @@ export const NEWS_HR: Readonly<Record<number, NewsTranslation>> = {
     items: [
       {
         title: "Dodatne usluge",
-        text: "U kartici klijenta, u izborniku usluge odaberi „Aggiungi servizio aggiuntivo“: na primjer dodatni prostor za hosting. Prikazuje se ispod glavne usluge, a uz „Allinea alla scadenza del principale“ obje istječu isti dan.",
+        text: "U kartici klijenta, u izborniku usluge odaberi „Dodaj dodatnu uslugu“: na primjer dodatni prostor za hosting. Prikazuje se ispod glavne usluge, a uz „Uskladi s rokom glavne usluge“ obje istječu isti dan.",
       },
       {
         title: "Zabilježi obnovu",
-        text: "Gumb „Rinnovato“ sada se zove „Registra rinnovo“: upišeš iznos, način plaćanja i je li već plaćeno. Ono što još treba naplatiti nalazi se na stranici „Obnove“, pod „Da incassare“, uz gumb „Segna pagato“.",
+        text: "Gumb „Obnovljeno“ sada se zove „Zabilježi obnovu“: upišeš iznos, način plaćanja i je li već plaćeno. Ono što još treba naplatiti nalazi se na stranici „Obnove“, pod „Za naplatu“, uz gumb „Označi plaćeno“.",
       },
       {
         title: "Stanje svake usluge",

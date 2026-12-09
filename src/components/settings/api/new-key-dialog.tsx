@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useT } from "@/i18n/client";
+import messages from "@/i18n/messages/api-settings";
 import { needsSeparationWarning } from "@/server/api/scopes";
 import type { AccountView } from "./accounts-card";
 import { QuotaFields, quotaDiff, type QuotaValues } from "./quota-fields";
@@ -66,35 +68,36 @@ export function NewKeyDialog({
 }
 
 function SecretStep({ created, onDone }: { created: Created; onDone: () => void }) {
+  const t = useT(messages);
   async function copy() {
     try {
       await navigator.clipboard.writeText(created.plaintext);
-      toast.success("Chiave copiata");
+      toast.success(t("newKey.copiedToast"));
     } catch {
-      toast.error("Copia non riuscita: seleziona e copia a mano");
+      toast.error(t("newKey.copyFailed"));
     }
   }
   return (
     <div className="grid gap-4">
       <UnsavedGuard
         dirty
-        title="Chiave non ancora copiata?"
-        description="La chiave non verrà più mostrata. Se esci ora dovrai crearne un'altra."
+        title={t("newKey.guardTitle")}
+        description={t("newKey.guardText")}
       />
       <DialogHeader>
-        <DialogTitle>Chiave «{created.name}» creata</DialogTitle>
-        <DialogDescription>Copiala adesso e custodiscila: non potrai più rivederla, né recuperarla. Se la perdi, creane una nuova.</DialogDescription>
+        <DialogTitle>{t("newKey.createdTitle", { name: created.name })}</DialogTitle>
+        <DialogDescription>{t("newKey.createdText")}</DialogDescription>
       </DialogHeader>
       <div className="flex gap-2">
-        <Input readOnly aria-label="Chiave API" data-testid="new-api-key" className={cn(CONTROL, "font-mono text-xs")} value={created.plaintext} onFocus={(e) => e.currentTarget.select()} />
+        <Input readOnly aria-label={t("newKey.keyLabel")} data-testid="new-api-key" className={cn(CONTROL, "font-mono text-xs")} value={created.plaintext} onFocus={(e) => e.currentTarget.select()} />
         <Button type="button" variant="outline" className="h-11 shrink-0 md:h-9" onClick={copy}>
           <Copy aria-hidden />
-          Copia
+          {t("newKey.copy")}
         </Button>
       </div>
       <DialogFooter>
         <Button type="button" className="h-11 md:h-8" onClick={onDone}>
-          Ho copiato la chiave
+          {t("newKey.done")}
         </Button>
       </DialogFooter>
     </div>
@@ -114,6 +117,7 @@ function NewKeyForm({
   maxDays: number;
   onCreated: (c: Created) => void;
 }) {
+  const t = useT(messages);
   const active = accounts.filter((a) => a.active);
   const [name, setName] = useState("");
   const [note, setNote] = useState("");
@@ -154,21 +158,21 @@ function NewKeyForm({
   return (
     <form onSubmit={submit} className="grid gap-5">
       <DialogHeader>
-        <DialogTitle>Nuova chiave</DialogTitle>
+        <DialogTitle>{t("newKey.title")}</DialogTitle>
         <DialogDescription>
-          Agisce come l&apos;account di servizio scelto, con al massimo gli scope che selezioni. Non potrai allargarli dopo: per averne di più serve una chiave nuova.
+          {t("newKey.description")}
         </DialogDescription>
       </DialogHeader>
 
       {active.length === 0 ? (
-        <p className="text-sm text-destructive">Crea prima un account di servizio attivo.</p>
+        <p className="text-sm text-destructive">{t("newKey.noAccount")}</p>
       ) : (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Nome">
+            <FormField label={t("newKey.name")}>
               {(id) => <Input id={id} className={CONTROL} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required autoFocus />}
             </FormField>
-            <FormField label="Account di servizio">
+            <FormField label={t("newKey.account")}>
               {(id) => (
                 <NativeSelect id={id} value={userId} onChange={(e) => setUserId(e.target.value)}>
                   {active.map((a) => (
@@ -180,13 +184,13 @@ function NewKeyForm({
               )}
             </FormField>
           </div>
-          <FormField label="Nota (facoltativa)">
+          <FormField label={t("newKey.note")}>
             {(id) => <Textarea id={id} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} />}
           </FormField>
 
           <fieldset className="grid gap-3">
-            <legend className="text-sm font-semibold">Permessi</legend>
-            <div role="group" aria-label="Preset" className="flex flex-wrap gap-2">
+            <legend className="text-sm font-semibold">{t("newKey.permissions")}</legend>
+            <div role="group" aria-label={t("newKey.presetLabel")} className="flex flex-wrap gap-2">
               {PRESET_OPTIONS.map((p) => (
                 <Button
                   key={p.key}
@@ -196,15 +200,15 @@ function NewKeyForm({
                   className="h-11 md:h-8"
                   onClick={() => setScopes([...p.scopes])}
                 >
-                  {p.label}
+                  {t(`preset.${p.key}`)}
                 </Button>
               ))}
               <Button type="button" variant={preset === "custom" ? "default" : "outline"} aria-pressed={preset === "custom"} className="h-11 md:h-8" disabled>
-                Personalizzato
+                {t("preset.custom")}
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              Sola lettura: tutte le letture tranne posta e documenti dei clienti. Operativo: in più le scritture ordinarie. Gli scope a rischio alto si scelgono solo a mano.
+              {t("newKey.presetHint")}
             </p>
             <ScopePicker selected={scopes} onChange={setScopes} />
           </fieldset>
@@ -213,29 +217,29 @@ function NewKeyForm({
             <div role="alert" className="grid gap-2 rounded-lg border border-amber-600/40 bg-amber-500/10 p-3 text-sm">
               <p className="flex items-center gap-2 font-medium">
                 <TriangleAlert className="size-4 shrink-0" aria-hidden />
-                Posta e contatto con terzi nella stessa chiave
+                {t("newKey.riskTitle")}
               </p>
               <p>
-                Con <code className="font-mono text-xs">mail:read</code> insieme a <code className="font-mono text-xs">jobs:notify</code>,{" "}
-                <code className="font-mono text-xs">files:share</code> o <code className="font-mono text-xs">customers:contact</code>, un testo ostile in un&apos;email potrebbe spingere l&apos;agente a scrivere a qualcuno (prompt injection). Meglio due chiavi separate.
+                {t("newKey.riskWith")} <code className="font-mono text-xs">mail:read</code> {t("newKey.riskTogether")} <code className="font-mono text-xs">jobs:notify</code>,{" "}
+                <code className="font-mono text-xs">files:share</code> {t("newKey.riskOr")} <code className="font-mono text-xs">customers:contact</code>{t("newKey.riskText")}
               </p>
-              <CheckRow label="Ho capito il rischio e voglio creare comunque questa chiave" checked={confirmed} onChange={setConfirmed} />
+              <CheckRow label={t("newKey.riskConfirm")} checked={confirmed} onChange={setConfirmed} />
             </div>
           )}
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Scadenza (giorni)" hint={`Predefinita ${defaultDays}, massimo ${maxDays}`}>
+            <FormField label={t("newKey.expiry")} hint={t("newKey.expiryHint", { days: defaultDays, max: maxDays })}>
               {(id, d) => (
                 <Input id={id} aria-describedby={d} className={CONTROL} type="number" inputMode="numeric" min={1} max={maxDays} value={days} onChange={(e) => setDays(Number(e.target.value))} />
               )}
             </FormField>
-            <FormField label="Indirizzi IP consentiti (facoltativo)" hint="Uno per riga o separati da virgola: IPv4, IPv6 o CIDR. Vuoto = da qualsiasi indirizzo.">
+            <FormField label={t("newKey.ips")} hint={t("newKey.ipsHint")}>
               {(id, d) => <Textarea id={id} aria-describedby={d} value={cidrs} onChange={(e) => setCidrs(e.target.value)} rows={2} className="font-mono text-xs" />}
             </FormField>
           </div>
 
           <fieldset className="grid gap-3">
-            <legend className="text-sm font-semibold">Limiti giornalieri</legend>
+            <legend className="text-sm font-semibold">{t("newKey.limits")}</legend>
             <QuotaFields value={quotas} max={defaults} onChange={setQuotas} />
           </fieldset>
         </>
@@ -245,7 +249,7 @@ function NewKeyForm({
       <DialogFooter>
         <Button type="submit" className="h-11 md:h-8" disabled={busy || active.length === 0 || !name.trim() || scopes.length === 0 || (separation && !confirmed)}>
           {busy && <Loader2 className="animate-spin" aria-hidden />}
-          Crea chiave
+          {t("newKey.create")}
         </Button>
       </DialogFooter>
     </form>

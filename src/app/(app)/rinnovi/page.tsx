@@ -8,11 +8,11 @@ import { formatKey, monthLabel } from "@/components/service/types";
 import { PageHeader } from "@/components/shell/page-header";
 import { getDb } from "@/db/client";
 import { daysUntil, nextRenewalKey } from "@/domain/billing-period";
-import { PAYMENT_METHOD_LABELS } from "@/domain/payment";
 import { romeDateKey } from "@/domain/rome-time";
 import { getLocale, getT } from "@/i18n/server";
 import calendarRenewals from "@/i18n/messages/calendar-renewals";
 import labels from "@/i18n/messages/labels";
+import servicesExtra from "@/i18n/messages/services-extra";
 import { formatDate, formatEuro } from "@/lib/format";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -36,13 +36,14 @@ function Kpi({ label, value, hint, warn }: { label: string; value: string; hint?
 
 async function Flags({ r, late }: { r: RenewalRow; late: boolean }) {
   const t = await getT(calendarRenewals);
+  const tx = await getT(servicesExtra);
   const locale = await getLocale();
   const flag = "inline-flex items-center gap-1 text-xs";
   // a negative stage is an overdue reminder («sollecito»)
   const overdueReminder = !!r.reminder && r.reminder.leadDays < 0;
   return (
     <span className="flex flex-wrap gap-x-3 gap-y-0.5">
-      {late && r.kind === "servizio" && <span className={cn(flag, "font-medium text-red-700 dark:text-red-400")}>scaduto · da pagare</span>}
+      {late && r.kind === "servizio" && <span className={cn(flag, "font-medium text-red-700 dark:text-red-400")}>{tx("renewals.overdueUnpaid")}</span>}
       {r.agentEdited && <AgentEditNotice kind={r.kind} id={r.id} customerId={r.customerId} />}
       {!r.reminderEnabled && (
         <span className={cn(flag, "text-muted-foreground")}>
@@ -57,12 +58,12 @@ async function Flags({ r, late }: { r: RenewalRow; late: boolean }) {
       {r.reminder?.status === "inviata" && r.reminder.at && (
         <span className={cn(flag, "text-muted-foreground")}>
           <Send className="size-3" aria-hidden />{" "}
-          {overdueReminder ? `Sollecito inviato il ${formatDate(r.reminder.at, locale)}` : t("flag.sent", { date: formatDate(r.reminder.at, locale) })}
+          {overdueReminder ? tx("renewals.overdueSent", { date: formatDate(r.reminder.at, locale) }) : t("flag.sent", { date: formatDate(r.reminder.at, locale) })}
         </span>
       )}
       {r.reminder?.status === "errore" && (
         <span className={cn(flag, "text-destructive")}>
-          <AlertTriangle className="size-3" aria-hidden /> {overdueReminder ? "Sollecito non partito" : t("flag.failed")}
+          <AlertTriangle className="size-3" aria-hidden /> {overdueReminder ? tx("renewals.overdueFailed") : t("flag.failed")}
         </span>
       )}
     </span>
@@ -72,6 +73,7 @@ async function Flags({ r, late }: { r: RenewalRow; late: boolean }) {
 async function Row({ r, todayKey }: { r: RenewalRow; todayKey: string }) {
   const t = await getT(calendarRenewals);
   const tl = await getT(labels);
+  const tx = await getT(servicesExtra);
   const locale = await getLocale();
   const days = daysUntil(todayKey, r.dueDate);
   const late = days < 0;
@@ -94,7 +96,7 @@ async function Row({ r, todayKey }: { r: RenewalRow; todayKey: string }) {
           ) : (
             r.label
           )}
-          {r.parentDescription && <span className="text-sm text-muted-foreground"> (aggiuntivo di: {r.parentDescription})</span>}
+          {r.parentDescription && <span className="text-sm text-muted-foreground">{tx("renewals.addonOf", { parent: r.parentDescription })}</span>}
         </p>
         <Flags r={r} late={late} />
       </div>
@@ -121,22 +123,24 @@ async function Row({ r, todayKey }: { r: RenewalRow; todayKey: string }) {
 }
 
 /** Renewals recorded as «da incassare», whatever the period filter. */
-function Unpaid({ items }: { items: UnpaidRenewal[] }) {
+async function Unpaid({ items }: { items: UnpaidRenewal[] }) {
+  const tx = await getT(servicesExtra);
+  const locale = await getLocale();
   const total = items.reduce((n, i) => n + (i.amountCents ?? 0), 0);
   return (
     <section id="da-incassare" aria-labelledby="da-incassare-titolo" className="mb-6 scroll-mt-20">
       <h2 id="da-incassare-titolo" className="mb-2 font-semibold">
-        Da incassare{" "}
+        {tx("renewals.toCollect")}{" "}
         <span className="font-normal text-muted-foreground">
-          · {items.length} {items.length === 1 ? "voce" : "voci"} · {formatEuro(total)}
+          · {tx.plural("renewals.entries", items.length)} · {formatEuro(total, locale)}
         </span>
       </h2>
       <ul className="divide-y rounded-lg border border-amber-600/40 bg-amber-500/5">
         {items.map((i) => (
           <li key={i.id} className="grid gap-x-4 gap-y-1 px-4 py-3 md:grid-cols-[7rem_1fr_auto_auto] md:items-center">
             <p className="text-sm font-medium whitespace-nowrap">
-              {formatDate(i.at)}
-              <span className="block text-xs font-normal text-muted-foreground">rinnovato</span>
+              {formatDate(i.at, locale)}
+              <span className="block text-xs font-normal text-muted-foreground">{tx("renewals.renewed")}</span>
             </p>
             <div className="min-w-0 space-y-0.5">
               <p className="break-words">
@@ -147,11 +151,11 @@ function Unpaid({ items }: { items: UnpaidRenewal[] }) {
                 {i.label}
               </p>
               <p className="text-xs break-words text-muted-foreground">
-                {[`fino al ${formatKey(i.toDate)}`, i.paymentMethod ? PAYMENT_METHOD_LABELS[i.paymentMethod] : null, i.paymentNote].filter(Boolean).join(" · ")}
+                {[tx("renewals.until", { date: formatKey(i.toDate, locale) }), i.paymentMethod ? tx(`method.${i.paymentMethod}`) : null, i.paymentNote].filter(Boolean).join(" · ")}
               </p>
             </div>
             <p className="text-sm whitespace-nowrap md:text-right">
-              {i.amountCents != null ? <span className="font-medium">{formatEuro(i.amountCents)}</span> : <span className="text-muted-foreground">Importo non indicato</span>}
+              {i.amountCents != null ? <span className="font-medium">{formatEuro(i.amountCents, locale)}</span> : <span className="text-muted-foreground">{tx("renewals.noAmount")}</span>}
             </p>
             <div className="md:w-44 md:text-right">
               <MarkPaidButton logId={i.id} customerId={i.customerId} label={i.label} paymentMethod={i.paymentMethod} paymentNote={i.paymentNote} />
@@ -174,7 +178,7 @@ export default async function RinnoviPage({ searchParams }: { searchParams: Prom
   const todayKey = romeDateKey(new Date());
   const { overdue, months, kpi } = renewalsOverview(getDb(), { days, todayKey, locale });
   const upcomingCount = months.reduce((n, m) => n + m.items.length, 0);
-  const unpaid = listUnpaidRenewals(getDb());
+  const unpaid = listUnpaidRenewals(getDb(), locale);
 
   return (
     <>

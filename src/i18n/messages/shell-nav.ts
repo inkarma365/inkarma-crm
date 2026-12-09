@@ -73,7 +73,7 @@ export default defineMessages(
       today: "Danas",
       mail: "Pošta",
       approvals: "Odobrenja",
-      approvalsShort: "Odobr.",
+      approvalsShort: "Odobrenja",
       tickets: "Podrška",
       projects: "Projekti",
       calendar: "Kalendar",
@@ -83,7 +83,7 @@ export default defineMessages(
       files: "Datoteke i prijenosi",
       filesShort: "Datoteke",
       emailLog: "Poslane e-poruke",
-      emailLogShort: "E-pošta",
+      emailLogShort: "E-mail",
       settings: "Postavke",
     },
     aria: {

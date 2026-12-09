@@ -75,7 +75,7 @@ describe("grouped anomaly notifications", () => {
     expect(notify).toHaveBeenCalledTimes(1);
     const p = notify.mock.calls[0][0];
     expect([...p.userIds].sort()).toEqual(["admin1", "admin2"]);
-    expect(p.body).toContain("Agente prod");
+    expect(p.text!("it").body).toContain("Agente prod");
     expect(p.url).toBe("/impostazioni/api");
   });
 

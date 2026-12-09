@@ -3,6 +3,7 @@ import type { DraftKind, DraftOrigin } from "@/domain/mail/types";
 import { addDaysKey, romeDateKey, romeTime, romeToUtc, weekdayIndex } from "@/domain/rome-time";
 import { INTL_TAG, type Locale } from "@/i18n/locales";
 import mailCompose from "@/i18n/messages/mail-compose";
+import servicesExtra from "@/i18n/messages/services-extra";
 import { tFor } from "@/i18n/translate";
 
 /**
@@ -65,7 +66,7 @@ export function draftHeading(
   locale: Locale = "it",
 ): { title: string; detail: string | null; byAssistant: boolean } {
   const t = tFor(mailCompose, locale);
-  if (draft.origin === "api") return { title: "Proposta dall'agente", detail: null, byAssistant: true };
+  if (draft.origin === "api") return { title: tFor(servicesExtra, locale)("agent.proposed"), detail: null, byAssistant: true };
   if (draft.origin !== "ai") return { title: t(`kind.${draft.kind}`), detail: null, byAssistant: false };
   if (draft.edited) return { title: t("heading.edited"), detail: null, byAssistant: true };
   const detail = [draft.model ? modelName(draft.model) : null, costLabel(draft.costUsd, locale)].filter(Boolean).join(" · ");

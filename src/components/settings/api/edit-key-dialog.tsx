@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { useT } from "@/i18n/client";
+import messages from "@/i18n/messages/api-settings";
 import { splitCidrs } from "./new-key-dialog";
 import { QuotaFields, quotaDiff, type QuotaValues } from "./quota-fields";
 import { ScopePicker } from "./scope-picker";
@@ -34,6 +36,7 @@ export function EditKeyDialog({ keyRow, onClose }: { keyRow: EditableKey | null;
 }
 
 function EditForm({ k, onClose }: { k: EditableKey; onClose: () => void }) {
+  const t = useT(messages);
   const [name, setName] = useState(k.name);
   const [note, setNote] = useState(k.note);
   const [scopes, setScopes] = useState<string[]>(k.scopes);
@@ -64,7 +67,7 @@ function EditForm({ k, onClose }: { k: EditableKey; onClose: () => void }) {
         setError(r.error);
         return;
       }
-      toast.success("Chiave aggiornata");
+      toast.success(t("editKey.updated"));
       onClose();
     });
   }
@@ -72,38 +75,38 @@ function EditForm({ k, onClose }: { k: EditableKey; onClose: () => void }) {
   return (
     <form onSubmit={submit} className="grid gap-5">
       <DialogHeader>
-        <DialogTitle>Modifica «{k.name}»</DialogTitle>
-        <DialogDescription>Gli scope e i limiti si possono solo ridurre: per allargarli crea una chiave nuova.</DialogDescription>
+        <DialogTitle>{t("editKey.title", { name: k.name })}</DialogTitle>
+        <DialogDescription>{t("editKey.description")}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-3 sm:grid-cols-2">
-        <FormField label="Nome">
+        <FormField label={t("editKey.name")}>
           {(id) => <Input id={id} className={CONTROL} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required />}
         </FormField>
-        <FormField label="Indirizzi IP consentiti" hint="Uno per riga o separati da virgola. Vuoto = da qualsiasi indirizzo.">
+        <FormField label={t("editKey.ips")} hint={t("editKey.ipsHint")}>
           {(id, d) => <Textarea id={id} aria-describedby={d} value={cidrs} onChange={(e) => setCidrs(e.target.value)} rows={2} className="font-mono text-xs" />}
         </FormField>
       </div>
-      <FormField label="Nota">
+      <FormField label={t("editKey.note")}>
         {(id) => <Textarea id={id} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} rows={2} />}
       </FormField>
       <fieldset className="grid gap-3">
-        <legend className="text-sm font-semibold">Scope (togli quelli che non servono)</legend>
+        <legend className="text-sm font-semibold">{t("editKey.scopes")}</legend>
         <ScopePicker selected={scopes} onChange={setScopes} allowed={k.scopes} />
       </fieldset>
       <fieldset className="grid gap-3">
-        <legend className="text-sm font-semibold">Limiti giornalieri</legend>
+        <legend className="text-sm font-semibold">{t("editKey.limits")}</legend>
         <QuotaFields value={quotas} max={k.quotas} onChange={setQuotas} />
       </fieldset>
       <FormError error={error} />
       <DialogFooter>
         <DialogClose asChild>
           <Button type="button" variant="outline" className="h-11 md:h-8" disabled={busy}>
-            Annulla
+            {t("editKey.cancel")}
           </Button>
         </DialogClose>
         <Button type="submit" className="h-11 md:h-8" disabled={busy || !name.trim() || scopes.length === 0}>
           {busy && <Loader2 className="animate-spin" aria-hidden />}
-          Salva
+          {t("editKey.save")}
         </Button>
       </DialogFooter>
     </form>

@@ -139,8 +139,9 @@ describe("cleanupApi", () => {
       expect(notify).toHaveBeenCalledTimes(1);
       const p = notify.mock.calls[0][0];
       expect(p.userIds.sort()).toEqual(["admin1", "admin2"]);
-      expect(p.body).toContain("Agente soon");
-      expect(p.body).toContain("5 giorni");
+      expect(p.text!("it").body).toContain("Agente soon");
+      expect(p.text!("it").body).toContain("5 giorni");
+      expect(p.text!("hr").title).not.toBe(p.text!("it").title); // each admin reads their own language
       expect(p.url).toBe("/impostazioni/api");
       expect(db.select().from(apiKey).where(eq(apiKey.id, soon.id)).get()?.expiryWarnedAt).toEqual(now);
       expect((await cleanupApi(db, new Date(now.getTime() + 1000), { notify })).keyWarnings).toBe(0);

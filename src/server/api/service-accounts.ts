@@ -4,10 +4,11 @@ import type { Db } from "@/db/client";
 import { apiAction, user } from "@/db/schema";
 import { slugify } from "@/domain/categories";
 import { personNameSchema } from "@/domain/users";
-import { UserError } from "@/server/errors";
+import messages from "@/i18n/messages/api-settings";
+import { userError } from "@/server/errors";
 
-export const SERVICE_ACCOUNT_NOT_FOUND = "Account di servizio non trovato";
-export const SERVICE_ACCOUNT_ADMIN_ONLY = "Solo un amministratore gestisce gli account di servizio";
+export const SERVICE_ACCOUNT_NOT_FOUND = messages.it.error.accountNotFound;
+export const SERVICE_ACCOUNT_ADMIN_ONLY = messages.it.error.accountAdminOnly;
 
 /** The email is synthetic (`.invalid` never resolves) and is shown nowhere outside the admin page. */
 export type ServiceAccount = { id: string; name: string; email: string; active: boolean; createdAt: Date };
@@ -20,7 +21,7 @@ function toAccount(r: { id: string; name: string; email: string; banned: boolean
 
 function getAccount(db: Db, id: string): ServiceAccount {
   const r = db.select(cols).from(user).where(and(eq(user.id, id), eq(user.isService, true))).get();
-  if (!r) throw new UserError(SERVICE_ACCOUNT_NOT_FOUND);
+  if (!r) throw userError(messages, "error.accountNotFound");
   return toAccount(r);
 }
 
@@ -38,7 +39,7 @@ function rand4(): string {
  */
 export function createServiceAccount(db: Db, input: { name: string }, byAdminId: string): ServiceAccount {
   const admin = db.select({ role: user.role, isService: user.isService }).from(user).where(eq(user.id, byAdminId)).get();
-  if (!admin || admin.role !== "admin" || admin.isService) throw new UserError(SERVICE_ACCOUNT_ADMIN_ONLY);
+  if (!admin || admin.role !== "admin" || admin.isService) throw userError(messages, "error.accountAdminOnly");
   const name = personNameSchema.parse(input.name);
   const slug = slugify(name).replace(/_/g, "-") || "agente";
   const id = randomUUID();
@@ -68,6 +69,7 @@ export function setServiceAccountActive(db: Db, id: string, active: boolean, now
   getAccount(db, id);
   db.transaction((tx) => {
     tx.update(user)
+      // i18n: data (stored ban reason of a service account, shown nowhere)
       .set(active ? { banned: false, banReason: null, updatedAt: now } : { banned: true, banReason: "Disattivato dall'amministratore", updatedAt: now })
       .where(eq(user.id, id))
       .run();

@@ -5,14 +5,17 @@ import { anchorDayFor, annualCents, BILLING_PERIODS, nextRenewalKey, SERVICE_KIN
 import { effectiveExpiryKey } from "@/domain/domain-expiry";
 import { displayDomainName } from "@/domain/domain-name";
 import { PAYMENT_METHODS, PAYMENT_NOTE_MAX, type PaymentMethod } from "@/domain/payment";
-import { isReminderDays, REMINDER_DAYS_ERROR } from "@/domain/reminder-days";
+import { isReminderDays } from "@/domain/reminder-days";
 import { addDaysKey, isDateKey, romeDateKey } from "@/domain/rome-time";
-import { UserError, userError } from "@/server/errors";
+import { userError } from "@/server/errors";
 import { assertPerson } from "@/server/mail/drafts";
 import type { MailUser } from "@/server/mail/access";
 import { listRenewals, type RenewalItem } from "@/server/renewals";
 import { z } from "@/lib/zod-it";
 import msg from "@/i18n/messages/server-core";
+import servicesExtra from "@/i18n/messages/services-extra";
+import storedMessages from "@/i18n/messages/server-stored";
+import { tFor } from "@/i18n/translate";
 import { vmsg } from "@/i18n/zod";
 import type { Locale } from "@/i18n/locales";
 
@@ -41,7 +44,7 @@ const optMethod = z
   .nullish()
   .transform((v) => (v ? v : null));
 const reminderDays = z
-  .custom<number[]>(isReminderDays, REMINDER_DAYS_ERROR)
+  .custom<number[]>(isReminderDays, vmsg(msg, "services.reminderDays"))
   .nullish()
   .transform((v) => (v ? [...v].sort((a, b) => b - a) : null));
 
@@ -78,13 +81,13 @@ function checkDomain(db: Db, customerId: string, domainId: string | null) {
  */
 function checkParent(db: Db, customerId: string, id: string | null, parentId: string | null, previous: string | null) {
   if (!parentId) return;
-  if (parentId === id) throw new UserError("Un servizio non può essere aggiuntivo di se stesso");
+  if (parentId === id) throw userError(msg, "services.addonSelf");
   const p = db.select().from(service).where(eq(service.id, parentId)).get();
-  if (!p || p.customerId !== customerId) throw new UserError("Il servizio principale scelto non appartiene a questo cliente");
-  if (p.parentServiceId) throw new UserError("Il servizio scelto è già un aggiuntivo: scegli un servizio principale");
-  if (p.cancelledAt && parentId !== previous) throw new UserError("Il servizio principale scelto è cessato");
+  if (!p || p.customerId !== customerId) throw userError(msg, "services.parentOtherCustomer");
+  if (p.parentServiceId) throw userError(msg, "services.parentIsAddon");
+  if (p.cancelledAt && parentId !== previous) throw userError(msg, "services.parentCancelled");
   if (id && db.select({ id: service.id }).from(service).where(eq(service.parentServiceId, id)).get()) {
-    throw new UserError("Questo servizio ha dei servizi aggiuntivi: non può diventare a sua volta un aggiuntivo");
+    throw userError(msg, "services.hasAddons");
   }
 }
 
@@ -238,11 +241,9 @@ export const renewalPaymentInput = z.object({
 });
 export type RenewalPaymentInput = z.input<typeof renewalPaymentInput>;
 
-const STALE_RENEWAL = "La scadenza è cambiata nel frattempo: ricarica la pagina";
-
 function paidDay(paidAt: string | null, now: Date): string {
   const today = romeDateKey(now);
-  if (paidAt && paidAt > today) throw new UserError("La data del pagamento non può essere nel futuro");
+  if (paidAt && paidAt > today) throw userError(msg, "services.paidInFuture");
   return paidAt ?? today;
 }
 
@@ -277,7 +278,7 @@ export function markServiceRenewed(
     if (!s) throw userError(msg, "notFound.service");
     check?.(s);
     if (s.cancelledAt) throw userError(msg, "services.cancelled");
-    if (p?.expectedFrom && p.expectedFrom !== s.nextRenewalAt) throw new UserError(STALE_RENEWAL);
+    if (p?.expectedFrom && p.expectedFrom !== s.nextRenewalAt) throw userError(msg, "services.staleRenewal");
     const to = nextRenewalKey(s.nextRenewalAt, s.period, s.startedAt, s.renewalAnchorDay);
     tx.update(service)
       .set({ nextRenewalAt: to, updatedAt: now, ...(byServiceAccount ? { agentEditedAt: now } : {}) })
@@ -315,10 +316,10 @@ export function markDomainRenewed(
   const p = renewalPaymentInput.parse(payment);
   return db.transaction((tx) => {
     const d = tx.select().from(domainName).where(eq(domainName.id, id)).get();
-    if (!d || !d.managedByUs) throw new UserError("Dominio non trovato");
+    if (!d || !d.managedByUs) throw userError(msg, "notFound.domain");
     const from = effectiveExpiryKey(d);
-    if (!from) throw new UserError("La scadenza del dominio non è nota: inseriscila prima di registrare il rinnovo");
-    if (p.expectedFrom && p.expectedFrom !== from) throw new UserError(STALE_RENEWAL);
+    if (!from) throw userError(msg, "services.domainExpiryUnknown");
+    if (p.expectedFrom && p.expectedFrom !== from) throw userError(msg, "services.staleRenewal");
     const to = nextRenewalKey(from, "annuale");
     tx.update(domainName).set({ expiresAtManual: to, updatedAt: now }).where(eq(domainName.id, id)).run();
     tx.insert(renewalLog)
@@ -356,7 +357,7 @@ export function markRenewalPaid(db: Db, logId: string, input: MarkPaidInput, byU
     })
     .where(and(eq(renewalLog.id, logId), eq(renewalLog.paymentStatus, "da_incassare")))
     .run().changes;
-  if (!Number(changes)) throw new UserError("Questo rinnovo non risulta da incassare");
+  if (!Number(changes)) throw userError(msg, "services.notToCollect");
 }
 
 export type UnpaidRenewal = {
@@ -375,7 +376,8 @@ export type UnpaidRenewal = {
 };
 
 /** Every renewal recorded as «da incassare», oldest first. */
-export function listUnpaidRenewals(db: Db): UnpaidRenewal[] {
+export function listUnpaidRenewals(db: Db, locale: Locale = "it"): UnpaidRenewal[] {
+  const t = tFor(servicesExtra, locale);
   const logs = db.select().from(renewalLog).where(eq(renewalLog.paymentStatus, "da_incassare")).orderBy(renewalLog.at).all();
   if (!logs.length) return [];
   const customers = new Map(db.select().from(customer).all().map((c) => [c.id, c]));
@@ -386,16 +388,16 @@ export function listUnpaidRenewals(db: Db): UnpaidRenewal[] {
     const domain = domains.get(l.itemId);
     const label =
       l.itemKind === "servizio"
-        ? (services.get(l.itemId) ?? "Servizio eliminato")
+        ? (services.get(l.itemId) ?? t("renewals.deletedService"))
         : domain
-          ? `Dominio ${displayDomainName(domain)}`
-          : "Dominio eliminato";
+          ? tFor(storedMessages, locale)("renewal.domain", { name: displayDomainName(domain) })
+          : t("renewals.deletedDomain");
     return {
       id: l.id,
       itemKind: l.itemKind,
       itemId: l.itemId,
       customerId: l.customerId,
-      customerLabel: c ? (c.kind === "azienda" && c.companyName ? c.companyName : c.name) : "Cliente eliminato",
+      customerLabel: c ? (c.kind === "azienda" && c.companyName ? c.companyName : c.name) : t("renewals.deletedCustomer"),
       label,
       fromDate: l.fromDate,
       toDate: l.toDate,
