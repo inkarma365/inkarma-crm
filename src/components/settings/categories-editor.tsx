@@ -379,7 +379,8 @@ function InlineName({
     );
   }
   return (
-    <form onSubmit={submit} className="flex min-w-0 flex-[1_1_14rem] items-center gap-1" onKeyDown={(e) => e.key === "Escape" && close()}>
+    // phones: a whole row of the (flex-wrap) parent, otherwise flex-1 + min-w-0 squeezes the field to nothing
+    <form onSubmit={submit} className="flex min-w-full flex-1 items-center gap-1 md:min-w-0" onKeyDown={(e) => e.key === "Escape" && close()}>
       <Input
         autoFocus
         className="h-11 md:h-9"
