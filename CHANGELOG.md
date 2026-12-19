@@ -65,8 +65,9 @@ dalla modifica. Senza cliente nessuno riceve l'avviso di scadenza. Novità 17 (l
   finestra e copriva «Elimina nota».
 - **Testi**: catalogo `notes` (italiano e croato), voce `nav.notes` in `shell-nav`. **Novità**: 16 = Note.
 - **Test**: `tests/unit/user-notes.test.ts`, `tests/e2e/notes.spec.ts` (desktop).
-- **Questione aperta, non legata alle note**: `tests/unit/mail-send.test.ts` › «deletes drafts finished more than a week ago
-  and orphaned folders» fallisce anche su `main` pulito (19/12/2026), la cartella orfana non viene rimossa.
+- **Test corretto, non legato alle note**: `tests/unit/mail-send.test.ts` › «deletes drafts finished more than a week ago
+  and orphaned folders» falliva dal 10/12/2026: dava alla cartella orfana una data reale (`Date.now()`) ma puliva con
+  l'orologio fisso del test (`NOW`). Ora la data è relativa a `NOW`.
 
 ### Unione dei rami (servizi aggiuntivi, croato, API esterna, assistenza)
 

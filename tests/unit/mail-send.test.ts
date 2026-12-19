@@ -301,7 +301,7 @@ describe("cleanup", () => {
     const orphan = compose(kit, "nuova");
     await saveUpload(kit.db, operator, orphan.id, { name: "a.txt", data: Buffer.from("a") });
     kit.db.delete(mailDraft).where(eq(mailDraft.id, orphan.id)).run();
-    const old = new Date(Date.now() - 2 * DAY);
+    const old = new Date(NOW.getTime() - 2 * DAY); // the test clock, not the real one
     utimesSync(draftUploadsDir(orphan.id), old, old);
 
     expect(await purgeOldDrafts(kit.db, later(6 * DAY))).toBe(0);
