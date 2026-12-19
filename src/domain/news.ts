@@ -27,6 +27,16 @@ export type NewsRelease = {
 /** Newest first. */
 export const NEWS: readonly NewsRelease[] = [
   {
+    n: 18,
+    date: "2026-12-19",
+    title: "Il nuovo logo di inKarma",
+    items: [
+      { title: "Lo stesso logo del sito", text: "Il CRM ora mostra il logo di inkarma.it: nel menu a sinistra, nella barra in alto sul telefono, nella pagina di accesso e nella schermata che compare quando apri l'app installata sul telefono." },
+      { title: "Anche per i clienti", text: "Le email ai clienti, i preventivi, i documenti PDF e le pagine che i clienti aprono dai link portano in alto il logo inKarma al posto del solo nome." },
+      { title: "Dove cambiarlo", text: "Il logo per i clienti si cambia o si toglie da Impostazioni › Logo.", adminOnly: true },
+    ],
+  },
+  {
     n: 17,
     date: "2026-12-19",
     title: "Domini anche senza cliente",

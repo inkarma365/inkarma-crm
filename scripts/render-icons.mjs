@@ -18,6 +18,8 @@ const only = process.argv[2];
 // Every icon is built from the official inKarma mark (assets/brand/mark.svg, viewBox 48x52): its
 // inner markup is embedded, scaled by height and centred. No other colours are involved.
 const MARK = readFileSync(path.join(ROOT, "assets/brand/mark.svg"), "utf8");
+// The "inkarma" wordmark of the inkarma.it logo, outlined by scripts/render-wordmark.mjs.
+const WORDMARK = readFileSync(path.join(ROOT, "assets/brand/wordmark.svg"), "utf8");
 const MARK_W = 48;
 const MARK_H = 52;
 const MARK_INNER = MARK.replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>[\s\S]*$/, "").trim();
@@ -83,16 +85,16 @@ async function render(page, svg, size) {
 
 /** Launch screen: app background (globals.css --background), the icon and the name, centered. */
 const SPLASH_COLORS = {
-  light: { bg: "#ffffff", fg: "#171717" },
+  light: { bg: "#ffffff", fg: "#30131c" }, // ink of the inkarma.it wordmark
   dark: { bg: "#0a0a0a", fg: "#fafafa" }, // .dark --background (src/lib/theme-colors.ts THEME_DARK)
 };
 function splashHtml(device, scheme) {
   const { bg, fg } = SPLASH_COLORS[scheme];
   const icon = iconSvg({ size: 112, radius: 112 * 0.22 });
+  const wordmark = WORDMARK.replace("<svg ", `<svg height="30" fill="${fg}" `);
   return `<!doctype html><html><body style="margin:0;width:${device.width}px;height:${device.height}px;background:${bg};
-    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;
-    font:600 26px/1 -apple-system,'Segoe UI',system-ui,sans-serif;color:${fg};letter-spacing:-0.01em">
-    ${icon}<div>inKarma</div></body></html>`;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px">
+    ${icon}${wordmark}</body></html>`;
 }
 
 const browser = await chromium.launch();

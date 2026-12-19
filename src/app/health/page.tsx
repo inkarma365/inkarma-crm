@@ -1,6 +1,7 @@
 import { Check, X } from "lucide-react";
 import type { Metadata } from "next";
 import type { CSSProperties } from "react";
+import { Wordmark } from "@/components/brand/wordmark";
 import { getDb } from "@/db/client";
 import { CERT_WARN_DAYS, formatMinutes, nonUpRuns, type HealthState, type StateRun } from "@/domain/health";
 import { CUSTOMER_PAGE_METADATA } from "@/lib/customer-page-metadata";
@@ -234,7 +235,7 @@ export default async function HealthPage() {
           <p className={css.brand}>
             {/* eslint-disable-next-line @next/next/no-img-element -- static SVG mark */}
             <img src="/icons/mark.svg" alt="" width={20} height={22} className={css.mark} />
-            inKarma
+            <Wordmark className={css.wordmark} />
           </p>
           <p className={css.checked}>
             {data.lastCheckAt ? `Ultimo controllo alle ${formatTime(data.lastCheckAt)}` : "Nessun controllo eseguito"}
