@@ -2,7 +2,8 @@ import { expect, test } from "@playwright/test";
 import { ADMIN, login, OPERATOR, uid } from "./helpers";
 
 test.describe("Note", () => {
-  test("create, preview on hover, copy, edit and delete a personal note", async ({ page, context }) => {
+  test("create, preview on hover, copy, edit and delete a personal note", async ({ page, context, isMobile }) => {
+    test.skip(isMobile, "hover preview and clipboard permissions: desktop chromium only");
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const name = `Nota ${uid()}`;
     const body = "Prima riga\nSeconda riga con dettagli";
@@ -59,5 +60,26 @@ test.describe("Note", () => {
     await page.getByRole("alertdialog").getByRole("button", { name: "Elimina nota" }).click();
     await expect(page.getByText("Nota eliminata")).toBeVisible();
     await expect(card).toHaveCount(0);
+  });
+
+  test("on a phone a tap opens the note: no hover preview needed", async ({ page, isMobile }) => {
+    test.skip(!isMobile, "touch layout");
+    const name = `Nota tel ${uid()}`;
+    await login(page, OPERATOR);
+    await page.goto("/note");
+    await page.getByRole("button", { name: "Nuova nota" }).click();
+    const editor = page.getByRole("dialog", { name: "Nuova nota" });
+    await editor.getByLabel("Nome").fill(name);
+    await editor.getByLabel("Testo").fill("Testo da telefono");
+    await editor.getByRole("button", { name: "Salva" }).click();
+    await expect(editor).toBeHidden();
+
+    await page.getByRole("button", { name: `Apri la nota «${name}»` }).tap();
+    const edit = page.getByRole("dialog", { name: "Modifica nota" });
+    await expect(edit.getByLabel("Testo")).toHaveValue("Testo da telefono");
+    await expect(edit.getByRole("button", { name: "Copia" })).toBeVisible();
+    await edit.getByRole("button", { name: "Elimina" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Elimina nota" }).click();
+    await expect(page.getByText("Nota eliminata")).toBeVisible();
   });
 });
