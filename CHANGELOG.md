@@ -13,6 +13,12 @@ Regole:
 
 ## Non ancora pubblicato
 
+### e2e Posta: attesa della pagina dopo «Crea casella»
+
+- `tests/e2e/posta.spec.ts` `addMailbox`: oltre all'URL aspetta il titolo della casella appena creata. Il `page.goto`
+  successivo partiva mentre la navigazione client del wizard era ancora in corso e a volte falliva con
+  `net::ERR_ABORTED` (2 esecuzioni CI su 3 il 19/12).
+
 ### Logo di inkarma.it
 
 Il marchio era già quello del sito; ora c'è anche la scritta «inkarma» (DM Sans 550, tracking -2px a 44px, inchiostro

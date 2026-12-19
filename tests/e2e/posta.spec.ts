@@ -38,6 +38,10 @@ async function addMailbox(page: Page, o: { email: string; name: string; operator
   if (o.operator) await page.getByRole("checkbox", { name: "Operatore Test" }).check();
   await page.getByRole("button", { name: "Crea casella" }).click();
   await expect(page).toHaveURL(/\/posta\/impostazioni\/caselle\/[^/]+$/, { timeout: 20_000 });
+  // the client navigation of the wizard must finish rendering: a goto while it is still in flight
+  // aborts with net::ERR_ABORTED
+  await expect(page.getByRole("heading", { name: o.name, level: 2 })).toBeVisible({ timeout: 20_000 });
+  await hydrated(page);
 }
 
 const composer = (page: Page) => page.getByRole("region", { name: /^Scrittura:/ });
