@@ -74,8 +74,7 @@ export default async function DominioPage({ params }: { params: Promise<{ id: st
   const today = romeDateKey(now);
   const d = getDomain(db, id, today);
   if (!d) notFound();
-  const c = db.select().from(customer).where(eq(customer.id, d.customerId)).get();
-  if (!c) notFound();
+  const c = d.customerId ? (db.select().from(customer).where(eq(customer.id, d.customerId)).get() ?? null) : null;
   const up = domainUptime(db, id, now);
   const site = siteState(d, locale);
   const shown = displayDomainName(d.name);
@@ -96,9 +95,13 @@ export default async function DominioPage({ params }: { params: Promise<{ id: st
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight break-words">{shown}</h1>
           <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-            <Link href={`/clienti/${c.id}`} className="inline-flex min-h-11 items-center underline-offset-4 hover:underline md:min-h-0">
-              {d.customerLabel}
-            </Link>
+            {c ? (
+              <Link href={`/clienti/${c.id}`} className="inline-flex min-h-11 items-center underline-offset-4 hover:underline md:min-h-0">
+                {d.customerLabel}
+              </Link>
+            ) : (
+              <span className="inline-flex min-h-11 items-center md:min-h-0">{t("noCustomer")}</span>
+            )}
             <SiteStatusDot domain={d} locale={locale} />
           </p>
         </div>
@@ -255,10 +258,10 @@ export default async function DominioPage({ params }: { params: Promise<{ id: st
                 {d.renewalPriceCents === null ? none : t("detail.row.priceWithVat", { amount: formatEuro(d.renewalPriceCents, locale) })}
               </Row>
               <Row label={t("detail.row.reminder")}>
-                {d.reminderEnabled ? t("detail.row.reminderOn") : t("detail.row.reminderOff")}
+                {!c ? t("detail.row.reminderNoCustomer") : d.reminderEnabled ? t("detail.row.reminderOn") : t("detail.row.reminderOff")}
                 {d.agentEditedAt && (
                   <span className="mt-1 block">
-                    <AgentEditNotice kind="dominio" id={d.id} customerId={d.customerId} />
+                    <AgentEditNotice kind="dominio" id={d.id} customerId={c?.id} />
                   </span>
                 )}
               </Row>

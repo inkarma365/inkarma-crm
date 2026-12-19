@@ -143,7 +143,7 @@ export default async function DominiPage({ searchParams }: { searchParams: Promi
                     <span className="min-w-0 truncate font-medium">{displayDomainName(d.name)}</span>
                     <SiteStatusDot domain={d} locale={locale} />
                   </span>
-                  <span className="block truncate text-sm text-muted-foreground">{d.customerLabel}</span>
+                  <span className="block truncate text-sm text-muted-foreground">{d.customerLabel ?? t("noCustomer")}</span>
                   <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                     <ExpiryBadge expiryKey={d.expiryKey} daysLeft={d.daysLeft} locale={locale} />
                     {!d.managedByUs && <span className="text-xs text-muted-foreground">{t("list.unmanaged")}</span>}
@@ -183,9 +183,13 @@ export default async function DominiPage({ searchParams }: { searchParams: Promi
                       {!d.managedByUs && <span className="ml-2 text-xs text-muted-foreground">{t("list.unmanagedShort")}</span>}
                     </TableCell>
                     <TableCell className="max-w-48 truncate">
-                      <Link href={`/clienti/${d.customerId}`} className="relative z-10 underline-offset-4 hover:underline">
-                        {d.customerLabel}
-                      </Link>
+                      {d.customerId ? (
+                        <Link href={`/clienti/${d.customerId}`} className="relative z-10 underline-offset-4 hover:underline">
+                          {d.customerLabel}
+                        </Link>
+                      ) : (
+                        <span className="text-muted-foreground">{t("noCustomer")}</span>
+                      )}
                     </TableCell>
                     <TableCell>
                       <ExpiryBadge expiryKey={d.expiryKey} daysLeft={d.daysLeft} locale={locale} />

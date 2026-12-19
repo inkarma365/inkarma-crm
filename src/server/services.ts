@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull } from "drizzle-orm";
 import type { Db } from "@/db/client";
 import { customer, domainName, renewalLog, renewalReminder, service, type ReminderStatus } from "@/db/schema";
 import { anchorDayFor, annualCents, BILLING_PERIODS, nextRenewalKey, SERVICE_KINDS } from "@/domain/billing-period";
@@ -317,6 +317,8 @@ export function markDomainRenewed(
   return db.transaction((tx) => {
     const d = tx.select().from(domainName).where(eq(domainName.id, id)).get();
     if (!d || !d.managedByUs) throw userError(msg, "notFound.domain");
+    const customerId = d.customerId;
+    if (!customerId) throw userError(msg, "services.domainNoCustomer");
     const from = effectiveExpiryKey(d);
     if (!from) throw userError(msg, "services.domainExpiryUnknown");
     if (p.expectedFrom && p.expectedFrom !== from) throw userError(msg, "services.staleRenewal");
@@ -327,7 +329,7 @@ export function markDomainRenewed(
         id: crypto.randomUUID(),
         itemKind: "dominio",
         itemId: id,
-        customerId: d.customerId,
+        customerId,
         fromDate: from,
         toDate: to,
         amountCents: p.amountCents ?? d.renewalPriceCents,
@@ -529,7 +531,7 @@ export function renewalsOverview(db: Db, { days, todayKey, locale }: { days: num
   const domainPrices = db
     .select({ p: domainName.renewalPriceCents })
     .from(domainName)
-    .where(eq(domainName.managedByUs, true))
+    .where(and(eq(domainName.managedByUs, true), isNotNull(domainName.customerId))) // nobody pays for a domain without customer
     .all();
   const annualRecurringCents =
     activeServices.reduce((n, s) => n + annualCents(s.priceCents, s.period), 0) + domainPrices.reduce((n, d) => n + (d.p ?? 0), 0);

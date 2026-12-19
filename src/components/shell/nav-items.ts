@@ -8,6 +8,7 @@ import {
   LifeBuoy,
   Mail,
   MailCheck,
+  NotebookPen,
   Settings,
   ShieldCheck,
   Users,
@@ -28,6 +29,7 @@ export type NavLabelKey =
   | "nav.renewals"
   | "nav.files"
   | "nav.filesShort"
+  | "nav.notes"
   | "nav.emailLog"
   | "nav.emailLogShort"
   | "nav.settings";
@@ -61,6 +63,7 @@ export const SECONDARY_NAV: NavItem[] = [
   { href: "/domini", labelKey: "nav.domains", shortLabelKey: "nav.domains", icon: Globe },
   { href: "/rinnovi", labelKey: "nav.renewals", shortLabelKey: "nav.renewals", icon: CalendarClock },
   { href: "/file", labelKey: "nav.files", shortLabelKey: "nav.filesShort", icon: FolderOpen },
+  { href: "/note", labelKey: "nav.notes", shortLabelKey: "nav.notes", icon: NotebookPen },
   { href: "/email", labelKey: "nav.emailLog", shortLabelKey: "nav.emailLogShort", icon: MailCheck, adminOnly: true },
   { href: "/impostazioni", labelKey: "nav.settings", shortLabelKey: "nav.settings", icon: Settings, adminOnly: true },
 ];

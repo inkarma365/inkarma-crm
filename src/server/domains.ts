@@ -42,6 +42,10 @@ const httpUrl = z
     }
   }, vmsg(msg, "domains.urlCredentials"));
 
+/**
+ * The customer is optional: empty or null = a domain of nobody. Without a customer no reminder can
+ * go out, so `reminderEnabled` is forced to false (whatever was sent).
+ */
 export const domainInput = z.object({
   name: z
     .string()
@@ -52,7 +56,11 @@ export const domainInput = z.object({
       if (!n) ctx.issues.push({ code: "custom", message: INVALID_NAME, input: v });
       return n ?? "";
     }),
-  customerId: z.string().trim().min(1, vmsg(msg, "domains.customerRequired")),
+  customerId: z
+    .string()
+    .trim()
+    .nullish()
+    .transform((v) => (v ? v : null)),
   managedByUs: z.boolean().default(true),
   /** Cents; null = not set. The action converts the typed euros with parseEuro. */
   renewalPriceCents: z
@@ -81,7 +89,7 @@ export const domainInput = z.object({
     .max(2000, vmsg(msg, "validation.notesTooLong"))
     .default("")
     .transform((v) => (v === "" ? null : v)),
-});
+}).transform((i) => (i.customerId === null ? { ...i, reminderEnabled: false } : i));
 export type DomainInput = z.input<typeof domainInput>;
 
 /** A domain clash (name already registered, services of the current customer linked): typed so callers need not parse the message. */
@@ -97,21 +105,21 @@ function domainConflict(kind: DomainConflictError["kind"], key: TextKey<typeof m
   return new DomainConflictError(renderRef(reference, "it"), kind, reference);
 }
 
-/** The clash message when `name` is already registered (for the customer who owns it). */
+/** The clash message when `name` is already registered (for the customer who owns it, if any). */
 function duplicateError(db: Db, name: string): UserError {
-  const owner = db
-    .select({ kind: customer.kind, name: customer.name, companyName: customer.companyName })
+  const found = db
+    .select({ customerId: domainName.customerId, c: { kind: customer.kind, name: customer.name, companyName: customer.companyName } })
     .from(domainName)
-    .innerJoin(customer, eq(customer.id, domainName.customerId))
+    .leftJoin(customer, eq(customer.id, domainName.customerId))
     .where(eq(domainName.name, name))
     .get();
-  return owner
-    ? domainConflict("duplicate", "domains.duplicate", { name, owner: customerLabel(owner) })
-    : domainConflict("duplicate", "domains.duplicateUnknown", { name });
+  if (found?.c) return domainConflict("duplicate", "domains.duplicate", { name, owner: customerLabel(found.c) });
+  if (found && found.customerId === null) return domainConflict("duplicate", "domains.duplicateNoCustomer", { name });
+  return domainConflict("duplicate", "domains.duplicateUnknown", { name });
 }
 
-function assertCustomer(db: Db, customerId: string) {
-  if (!db.select({ id: customer.id }).from(customer).where(eq(customer.id, customerId)).get()) {
+function assertCustomer(db: Db, customerId: string | null) {
+  if (customerId !== null && !db.select({ id: customer.id }).from(customer).where(eq(customer.id, customerId)).get()) {
     throw userError(msg, "notFound.customer");
   }
 }
@@ -193,8 +201,9 @@ function writeDomain(db: Db, id: string, i: z.output<typeof domainInput>, now: D
     throw duplicateError(db, i.name);
   }
   if (prev.customerId !== i.customerId) {
+    // services always belong to a customer: without one, every linked service is of another customer
     const linked = db.select({ id: service.id }).from(service)
-      .where(and(eq(service.domainId, id), ne(service.customerId, i.customerId))).all().length;
+      .where(and(eq(service.domainId, id), i.customerId === null ? undefined : ne(service.customerId, i.customerId))).all().length;
     if (linked > 0) {
       throw linked === 1
         ? domainConflict("linked_services", "domains.linkedOne")
@@ -246,9 +255,10 @@ export function deleteDomain(db: Db, id: string): void {
   db.delete(domainName).where(eq(domainName.id, id)).run();
 }
 
+/** `customerName` / `customerLabel` are null for a domain without customer. */
 export type DomainDetail = DomainRow & {
-  customerName: string;
-  customerLabel: string;
+  customerName: string | null;
+  customerLabel: string | null;
   expiryKey: string | null;
 };
 
@@ -256,15 +266,15 @@ export function getDomain(db: Db, id: string, todayKey?: string): (DomainDetail 
   const r = db
     .select({ d: domainName, c: customer })
     .from(domainName)
-    .innerJoin(customer, eq(customer.id, domainName.customerId))
+    .leftJoin(customer, eq(customer.id, domainName.customerId))
     .where(eq(domainName.id, id))
     .get();
   if (!r) return null;
   const expiryKey = effectiveExpiryKey(r.d);
   return {
     ...r.d,
-    customerName: r.c.name,
-    customerLabel: customerLabel(r.c),
+    customerName: r.c?.name ?? null,
+    customerLabel: r.c ? customerLabel(r.c) : null,
     expiryKey,
     daysLeft: expiryKey && todayKey ? daysBetweenKeys(todayKey, expiryKey) : null,
   };
@@ -317,7 +327,7 @@ export function listDomains(
   const rows = db
     .select({ d: domainName, c: customer })
     .from(domainName)
-    .innerJoin(customer, eq(customer.id, domainName.customerId))
+    .leftJoin(customer, eq(customer.id, domainName.customerId))
     .where(and(...conds))
     .orderBy(asc(domainName.name))
     .all();
@@ -326,8 +336,8 @@ export function listDomains(
     const expiryKey = effectiveExpiryKey(d);
     return {
       ...d,
-      customerName: c.name,
-      customerLabel: customerLabel(c),
+      customerName: c?.name ?? null,
+      customerLabel: c ? customerLabel(c) : null,
       expiryKey,
       daysLeft: expiryKey ? daysBetweenKeys(todayKey, expiryKey) : null,
       hasProblem: hasSiteProblem(d),

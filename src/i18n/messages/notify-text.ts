@@ -73,6 +73,7 @@ const it = {
     downFallback: "Il sito non risponde",
     client: "cliente {name}",
     clientUnknown: "sconosciuto",
+    noClient: "nessun cliente",
     atLeast: "almeno {duration}",
   },
   duration: {
@@ -182,6 +183,7 @@ export default defineMessages("notify-text", it, {
     downFallback: "Web stranica ne odgovara",
     client: "klijent {name}",
     clientUnknown: "nepoznat",
+    noClient: "bez klijenta",
     atLeast: "najmanje {duration}",
   },
   duration: {

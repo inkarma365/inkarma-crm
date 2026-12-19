@@ -27,6 +27,25 @@ export type NewsRelease = {
 /** Newest first. */
 export const NEWS: readonly NewsRelease[] = [
   {
+    n: 17,
+    date: "2026-12-19",
+    title: "Domini anche senza cliente",
+    items: [
+      { title: "Il cliente non è più obbligatorio", text: "Quando aggiungi o modifichi un dominio puoi lasciare vuoto il cliente: per esempio per i domini dell'agenzia o per quelli che non hai ancora assegnato. Il dominio viene controllato lo stesso: scadenza, DNS e stato del sito come sempre." },
+      { title: "Senza cliente nessun avviso", text: "Se il dominio non ha un cliente, nessuno riceve l'avviso di scadenza e l'interruttore «Email di promemoria al cliente» resta spento. Il dominio non compare nemmeno nella pagina «Rinnovi»: la sua scadenza la vedi nella pagina «Domini»." },
+      { title: "Collegarlo dopo", text: "Puoi collegare un cliente quando vuoi con «Modifica» nella pagina del dominio, e poi accendere l'avviso se serve. Allo stesso modo puoi togliere il cliente da un dominio, purché nessun suo servizio sia collegato a quel dominio." },
+    ],
+  },
+  {
+    n: 16,
+    date: "2026-12-19",
+    title: "Note: i tuoi appunti sempre a portata di mano",
+    items: [
+      { title: "Nuova voce «Note»", text: "Nel menu c'è la voce «Note»: qui scrivi tutti i testi che vuoi tenere a portata di mano, per esempio risposte che usi spesso. Con «Nuova nota» dai un nome alla nota e scrivi il testo. Le tue note le vedi solo tu." },
+      { title: "Anteprima e copia", text: "Passa il mouse su una nota per leggerla tutta senza aprirla, e premi «Copia» per copiarne il testo. Cliccando la nota la modifichi o la elimini; in alto puoi cercare tra le note per nome o per testo." },
+    ],
+  },
+  {
     n: 15,
     date: "2026-12-08",
     title: "Agenti AI esterni: un agente può lavorare nel CRM con una chiave tutta sua",
