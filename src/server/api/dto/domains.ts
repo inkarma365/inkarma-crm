@@ -7,9 +7,10 @@ import { centsSchema, dateKeySchema, iso, isoOrNull } from "./common";
 export const domainSchema = z.object({
   id: z.string(),
   name: z.string(),
-  customerId: z.string(),
-  /** Only with customers:read. */
-  customerLabel: z.string().optional(),
+  /** null: a domain without customer. */
+  customerId: z.string().nullable(),
+  /** Only with customers:read; null without customer. */
+  customerLabel: z.string().nullable().optional(),
   managedByUs: z.boolean(),
   renewalPriceCents: centsSchema.nullable(),
   reminderEnabled: z.boolean(),
@@ -68,7 +69,7 @@ export function stripUserinfo(url: string | null): string | null {
 }
 
 /** Explicit allowlist: `createdById` and the failure counters are internal. */
-export function toDomainDto(d: DomainRow, opts: { customerLabel?: string } = {}): DomainDto {
+export function toDomainDto(d: DomainRow, opts: { customerLabel?: string | null } = {}): DomainDto {
   return {
     id: d.id,
     name: d.name,

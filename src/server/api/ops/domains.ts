@@ -50,9 +50,10 @@ const fields = {
   notes: text(2000).nullable(),
 };
 
+/** `customerId` absent or null: a domain without customer (`reminderEnabled` is then always false). */
 const createBody = z.strictObject({
   name: fields.name,
-  customerId: fields.customerId,
+  customerId: fields.customerId.nullable().optional(),
   managedByUs: fields.managedByUs.optional(),
   renewalPriceCents: fields.renewalPriceCents.optional(),
   reminderEnabled: fields.reminderEnabled.optional(),
@@ -66,7 +67,7 @@ const createBody = z.strictObject({
 const patchBody = z
   .strictObject({
     name: fields.name.optional(),
-    customerId: fields.customerId.optional(),
+    customerId: fields.customerId.nullable().optional(),
     managedByUs: fields.managedByUs.optional(),
     renewalPriceCents: fields.renewalPriceCents.optional(),
     reminderEnabled: fields.reminderEnabled.optional(),
@@ -83,7 +84,7 @@ type PatchBody = z.output<typeof patchBody>;
 /** The service's input: `null` becomes the empty string its schema clears with. */
 const toCreateInput = (b: CreateBody): DomainInput => ({
   name: b.name,
-  customerId: b.customerId,
+  customerId: b.customerId ?? null,
   managedByUs: b.managedByUs,
   renewalPriceCents: b.renewalPriceCents,
   reminderEnabled: b.reminderEnabled,
@@ -102,7 +103,7 @@ type Stored = NonNullable<ReturnType<typeof getDomain>>;
 function toUpdateInput(cur: Stored, b: PatchBody): DomainInput {
   return {
     name: b.name ?? cur.name,
-    customerId: b.customerId ?? cur.customerId,
+    customerId: b.customerId === undefined ? cur.customerId : b.customerId,
     managedByUs: b.managedByUs ?? cur.managedByUs,
     renewalPriceCents: b.renewalPriceCents === undefined ? cur.renewalPriceCents : b.renewalPriceCents,
     reminderEnabled: b.reminderEnabled ?? cur.reminderEnabled,
@@ -145,10 +146,10 @@ const load = (ctx: OperationContext, id: string): Stored => {
   return d;
 };
 
-function refresh(ctx: OperationContext, id: string, customerIds: string[]) {
+function refresh(ctx: OperationContext, id: string, customerIds: (string | null)[]) {
   ctx.revalidate("/domini");
   ctx.revalidate(`/domini/${id}`);
-  for (const c of customerIds) ctx.revalidate(`/clienti/${c}`);
+  for (const c of customerIds) if (c) ctx.revalidate(`/clienti/${c}`);
   ctx.revalidate("/rinnovi");
 }
 
@@ -216,7 +217,7 @@ const create = defineOperation({
   audit: { resourceType: "domain", resourceId: (_i, o) => o?.id ?? null },
   summary: "Create a domain",
   description:
-    "Registers a domain of a customer. The WHOIS/DNS lookup (and, with the monitor on, a first uptime check) then runs in the background: read the domain again a few seconds later. This takes 1 unit of the daily `costly` quota, covering both. `monitorUrl` must be http(s) without credentials (422). A name already registered answers 409. Dates are YYYY-MM-DD, amounts integer cents.",
+    "Registers a domain, of a customer or (`customerId` absent or null) of nobody: without a customer `reminderEnabled` is always false and the domain is not a renewal. The WHOIS/DNS lookup (and, with the monitor on, a first uptime check) then runs in the background: read the domain again a few seconds later. This takes 1 unit of the daily `costly` quota, covering both. `monitorUrl` must be http(s) without credentials (422). A name already registered answers 409. Dates are YYYY-MM-DD, amounts integer cents.",
   sample: { body: { name: "esempio.it", customerId: "c1" } },
   async handler(ctx, input) {
     ctx.consumeQuota("costly", 1);
@@ -268,7 +269,7 @@ const patch = defineOperation({
   audit: { resourceType: "domain", resourceId: (i) => i.params.id },
   summary: "Update a domain",
   description:
-    "Partial update; `null` clears an optional field. If-Match is the ETag of GET /domains/{id}. A new name clears what was read for the old one and starts the background WHOIS/DNS lookup again (and the uptime check), taking 1 unit of the daily `costly` quota; a new `monitorUrl` clears the site status until the next check. `monitorUrl` with credentials answers 422. There is no delete in v1.",
+    "Partial update; `null` clears an optional field (`customerId: null` unlinks the customer and turns `reminderEnabled` off). If-Match is the ETag of GET /domains/{id}. A new name clears what was read for the old one and starts the background WHOIS/DNS lookup again (and the uptime check), taking 1 unit of the daily `costly` quota; a new `monitorUrl` clears the site status until the next check. `monitorUrl` with credentials answers 422. There is no delete in v1.",
   sample: { params: { id: "d1" }, body: { notes: "Rinnovo a settembre" } },
   async handler(ctx, input) {
     const cur = load(ctx, input.params.id);

@@ -108,7 +108,8 @@ export async function refreshDomainWhois(db: Db, domainId: string, deps: Refresh
     const { result } = outcome;
     const fromDate = current.expiresAt && romeDateKey(current.expiresAt);
     const toDate = result.expiresAt && romeDateKey(result.expiresAt);
-    if (fromDate && toDate && toDate > fromDate) {
+    // the renewal history is per customer: a domain without customer moves its expiry without a log row
+    if (fromDate && toDate && toDate > fromDate && current.customerId) {
       tx.insert(renewalLog).values({
         id: randomUUID(),
         itemKind: "dominio",

@@ -56,11 +56,12 @@ export type RenewalFilter = {
 const customerLabel = (c: { kind: string; name: string; companyName: string | null }) =>
   c.kind === "azienda" && c.companyName ? c.companyName : c.name;
 
-/** Managed domains with a known expiry and active (not cancelled) services, by due date then label. */
+/** Managed domains of a customer with a known expiry and active (not cancelled) services, by due date then label. */
 export function listRenewals(db: Db, f: RenewalFilter = {}): RenewalItem[] {
   const out: RenewalItem[] = [];
   const inRange = (k: string) => (!f.fromKey || k >= f.fromKey) && (!f.toKey || k <= f.toKey);
 
+  // inner join: a domain without customer is nobody's renewal (no row, no reminder, nothing to collect)
   const domains = db
     .select({ d: domainName, c: customer })
     .from(domainName)

@@ -12,7 +12,8 @@ export const searchSchema = z.object({
   jobs: z
     .array(z.object({ id: z.string(), code: z.string(), title: z.string(), status: z.enum(statusKeys), customerName: z.string().optional() }))
     .optional(),
-  domains: z.array(z.object({ id: z.string(), name: z.string(), customerName: z.string().optional() })).optional(),
+  /** `customerName` null: a domain without customer. */
+  domains: z.array(z.object({ id: z.string(), name: z.string(), customerName: z.string().nullable().optional() })).optional(),
   services: z
     .array(z.object({ id: z.string(), description: z.string(), customerId: z.string(), cancelled: z.boolean(), customerName: z.string().optional() }))
     .optional(),

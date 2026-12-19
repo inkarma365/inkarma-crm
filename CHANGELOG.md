@@ -13,6 +13,42 @@ Regole:
 
 ## Non ancora pubblicato
 
+### Unione note personali e dominio senza cliente
+
+- **Migrazione** `20261219112913_unione_note_domini`: `SELECT 1`, il suo `snapshot.json` riunisce
+  `note_personali` e `dominio_senza_cliente`, nate in parallelo dallo stesso snapshot (`unione_rami`). Stesso schema dei
+  due rami applicati in qualsiasi ordine.
+
+### Dominio senza cliente
+
+Un dominio si può salvare senza cliente (`domain_name.customerId` null); collegarlo, cambiarlo o toglierlo resta possibile
+dalla modifica. Senza cliente nessuno riceve l'avviso di scadenza. Novità 17 (la 16 è «Note»).
+
+- **Migrazione** `20261219111052_dominio_senza_cliente`: ricostruisce `domain_name` (`__new_domain_name`, copia, drop,
+  rename) con `customerId` nullable; FK verso `customer` e indici `domain_name_customerId_idx` / `domain_name_expiresAt_idx`
+  invariati. Il drop non tocca `domain_check` (cascade), `service.domainId` e `job.domainId` (set null) solo perché
+  `runMigrations` spegne le FK attorno all'intera esecuzione: non applicarla con altri strumenti a FK accese. Provato in
+  `tests/unit/migration-dominio-senza-cliente.test.ts`.
+- **Servizio** (`src/server/domains.ts`): `domainInput.customerId` accetta vuoto, null o assente → null; senza cliente
+  `reminderEnabled` è sempre forzato a false (anche via API). `DomainDetail.customerName` / `customerLabel` ora nullable;
+  `getDomain` e `listDomains` usano `leftJoin`. Togliere il cliente è rifiutato se servizi del cliente attuale sono
+  collegati al dominio (stesso controllo del cambio cliente). Doppione di un dominio senza cliente: messaggio
+  `domains.duplicateNoCustomer`. Tolta la chiave `domains.customerRequired` (non più usata).
+- **Rinnovi**: `listRenewals` resta in `innerJoin` col cliente, quindi un dominio senza cliente non è un rinnovo: niente
+  pagina «Rinnovi», promemoria, «Da incassare» né `GET /renewals`; escluso anche dal totale annuo
+  ricorrente (`renewalsOverview`). `markDomainRenewed` lo rifiuta (`services.domainNoCustomer`) perché
+  `renewal_log.customerId` è NOT NULL. La scadenza resta visibile in «Domini».
+- **Trappola corretta**: la lettura WHOIS (`refreshDomainWhois`) scriveva una riga di `renewal_log` col `customerId` del
+  dominio quando la scadenza avanzava: senza cliente avrebbe violato il NOT NULL. Ora la salta se il dominio non ha cliente.
+- **Interfaccia**: nel modulo il cliente è facoltativo (testo d'aiuto); senza cliente l'interruttore del promemoria è spento
+  e disattivato e il valore inviato è false. Elenco, scheda dominio, ricerca globale mostrano «Nessun cliente» senza link.
+  L'avviso «sito offline» al team dice «nessun cliente» (`notify-text` `site.noClient`). `AgentEditNotice.customerId`
+  facoltativo.
+- **API**: `POST /domains` accetta `customerId` assente o null; `PATCH` con `customerId: null` scollega. Nel DTO
+  `customerId` e `customerLabel` sono nullable; nella ricerca `domains[].customerName` può essere null. Ticket e contesto
+  cliente della posta continuano ad abbinare per dominio solo i domini con cliente (`innerJoin`).
+- Servizi e progetti non possono collegarsi a un dominio senza cliente (il dominio deve essere del loro cliente).
+
 ### Note personali
 
 - **Migrazione**: `20261219110640_note_personali` crea la tabella `user_note` (`id`, `userId`, `title`, `body`, `createdAt`,

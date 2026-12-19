@@ -28,6 +28,7 @@ export type DomainFormField =
 /** What the dialog sends (untrusted): only strings and booleans, the price still as typed. */
 export type DomainFormPayload = {
   name: string;
+  /** "" = no customer (then the reminder is forced off by the service). */
   customerId: string;
   managedByUs: boolean;
   renewalPrice: string;

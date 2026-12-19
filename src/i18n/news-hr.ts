@@ -15,6 +15,23 @@ export type NewsTranslation = { title: string; items: { title: string; text: str
 
 /** Croatian text of each release, by release number `n`; items in the same order as `NEWS`. */
 export const NEWS_HR: Readonly<Record<number, NewsTranslation>> = {
+  17: {
+    title: "Domene i bez klijenta",
+    items: [
+      {
+        title: "Klijent više nije obavezan",
+        text: "Kad dodaješ ili uređuješ domenu, polje klijenta možeš ostaviti prazno: na primjer za domene agencije ili one koje još nisu dodijeljene. Domena se i dalje provjerava: istek, DNS i stanje web stranice kao i uvijek.",
+      },
+      {
+        title: "Bez klijenta nema upozorenja",
+        text: "Ako domena nema klijenta, nitko ne dobiva upozorenje o isteku, a prekidač „E-mail s podsjetnikom klijentu“ ostaje isključen. Domena se ne prikazuje ni na stranici „Obnove“: njezin istek vidiš na stranici „Domene“.",
+      },
+      {
+        title: "Poveži ga kasnije",
+        text: "Klijenta možeš povezati kad god želiš putem „Uredi“ na stranici domene, a zatim po potrebi uključiti upozorenje. Isto tako možeš ukloniti klijenta s domene, ako nijedna njegova usluga nije povezana s tom domenom.",
+      },
+    ],
+  },
   16: {
     title: "Bilješke: tvoje zabilješke uvijek pri ruci",
     items: [

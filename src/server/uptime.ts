@@ -347,8 +347,9 @@ export async function checkDomainNow(
             or(isNull(user.banned), eq(user.banned, false)),
             alertUserIds.length ? inArray(user.id, alertUserIds) : eq(user.role, "admin"),
           )).all();
-        const client = tx.select({ name: customer.name, companyName: customer.companyName, kind: customer.kind })
-          .from(customer).where(eq(customer.id, row.customerId)).get();
+        const customerId = row.customerId;
+        const client = customerId === null ? undefined : tx.select({ name: customer.name, companyName: customer.companyName, kind: customer.kind })
+          .from(customer).where(eq(customer.id, customerId)).get();
         const clientName: string | null = (client?.kind === "azienda" && client.companyName) || client?.name || null;
         const domain = displayDomainName(row.name);
         const outage = down ? null : recoveryDuration(tx, row, now);
@@ -356,7 +357,7 @@ export async function checkDomainNow(
           userIds: recipients.map(({ id }) => id),
           text: (locale) => {
             const t = tFor(notifyText, locale);
-            const clientText = t("site.client", { name: clientName ?? t("site.clientUnknown") });
+            const clientText = customerId === null ? t("site.noClient") : t("site.client", { name: clientName ?? t("site.clientUnknown") });
             return {
               title: down ? t("site.downTitle", { domain }) : t("site.upTitle", { domain }),
               // Stored check errors stay Italian; use a localized alert for Croatian recipients.

@@ -19,11 +19,12 @@ export function customerOption(c: typeof customer.$inferSelect): CustomerOption 
   };
 }
 
-export function toEditableDomain(d: DomainRow, c: typeof customer.$inferSelect): EditableDomain {
+/** `c` null: a domain without customer (the form opens with the picker empty). */
+export function toEditableDomain(d: DomainRow, c: typeof customer.$inferSelect | null): EditableDomain {
   return {
     id: d.id,
     name: displayDomainName(d.name),
-    customer: customerOption(c),
+    customer: c ? customerOption(c) : null,
     managedByUs: d.managedByUs,
     renewalPrice: d.renewalPriceCents === null ? "" : centsToInput(d.renewalPriceCents),
     reminderEnabled: d.reminderEnabled,

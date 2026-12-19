@@ -686,7 +686,7 @@ export type WhoisSource = (typeof WHOIS_SOURCES)[number];
 export type DomainDnsSnapshot = { a?: string[]; aaaa?: string[]; mx?: { exchange: string; priority: number }[] };
 
 /**
- * A customer's domain. `name` is the registrable domain, lowercase ASCII (punycode for IDN), no
+ * A domain, of a customer or of nobody (`customerId` null). `name` is the registrable domain, lowercase ASCII (punycode for IDN), no
  * trailing dot, unique. WHOIS/RDAP columns are written only by server/domain-lookup; monitor
  * columns (`site*`, `ssl*`) only by server/uptime. `expiresAtManual` (a Rome day) wins over
  * `expiresAt` when the registry does not answer (see effectiveExpiry in domain/domain-expiry.ts).
@@ -695,9 +695,8 @@ export const domainName = sqliteTable(
   "domain_name",
   {
     id: text("id").primaryKey(),
-    customerId: text("customerId")
-      .notNull()
-      .references(() => customer.id),
+    /** Null = no customer: no reminder to anyone (`reminderEnabled` stays false) and no renewal row. */
+    customerId: text("customerId").references(() => customer.id),
     name: text("name").notNull().unique(),
     /** Registration renewed by us (reminders to the customer, renewal price). */
     managedByUs: integer("managedByUs", { mode: "boolean" }).notNull().default(true),

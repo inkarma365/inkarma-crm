@@ -169,6 +169,20 @@ function fixture(email: string | null = "cliente@example.com") {
 afterEach(() => vi.restoreAllMocks());
 
 describe("runRenewalReminders", () => {
+  it("skips a managed domain without customer, even with the reminder flag set in the database", async () => {
+    const { db, addService, deps, sent, reminders } = fixture();
+    addService("srv");
+    // reminderEnabled true is impossible through the service layer; written raw to prove the renewal list alone excludes it
+    db.insert(domainName).values({
+      id: "orfano", name: "orfano.it", customerId: null, managedByUs: true, reminderEnabled: true, expiresAtManual: dueDate,
+      renewalPriceCents: 2_500, createdById: "operator", createdAt: initialTime, updatedAt: initialTime,
+    }).run();
+    expect(await runRenewalReminders(db, deps)).toEqual({ sent: 1, failed: 0, noEmail: 0 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].text).not.toContain("orfano.it");
+    expect(reminders()).toMatchObject([{ customerId: "customer", itemsKey: "servizio:srv" }]);
+  });
+
   it("sends at sendHour in Rome, groups the managed domain and service, and avoids concurrent duplicates", async () => {
     const { db, addService, deps, sent, advance, reminders } = fixture();
     addService("srv");

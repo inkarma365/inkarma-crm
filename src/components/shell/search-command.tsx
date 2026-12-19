@@ -23,6 +23,7 @@ import { categoryColorClass } from "@/domain/categories";
 import { useT } from "@/i18n/client";
 import shellNav from "@/i18n/messages/shell-nav";
 import labels from "@/i18n/messages/labels";
+import calendarDomain from "@/i18n/messages/calendar-domain";
 
 const OpenSearch = createContext<() => void>(() => {});
 
@@ -61,6 +62,7 @@ export const useOpenSearch = () => useContext(OpenSearch);
 function SearchDialog({ onClose }: { onClose: () => void }) {
   const tx = useT(shellNav);
   const tl = useT(labels);
+  const td = useT(calendarDomain);
   const router = useRouter();
   const [q, setQ] = useState("");
   const [result, setResult] = useState<{ q: string; data: SearchResult }>({ q: "", data: EMPTY });
@@ -168,7 +170,7 @@ function SearchDialog({ onClose }: { onClose: () => void }) {
                   <Globe className="size-4 text-muted-foreground" aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{displayDomainName(d.name)}</span>
-                    <span className="block truncate text-xs text-muted-foreground">{d.customer}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{d.customer ?? td("noCustomer")}</span>
                   </span>
                 </CommandItem>
               ))}
