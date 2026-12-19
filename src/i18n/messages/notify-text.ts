@@ -59,13 +59,6 @@ const it = {
     recoveredTitle: "Server tornato raggiungibile: {label}",
     recoveredBody: "Il server risponde di nuovo",
     outage: "Disservizio durato {duration}",
-    certTitle: "Certificato in scadenza: {label}",
-    certExpired: "Il certificato è scaduto",
-    certToday: "Il certificato scade oggi",
-    certDays: plural({
-      one: "Il certificato scade tra {count} giorni",
-      other: "Il certificato scade tra {count} giorni",
-    }),
   },
   site: {
     downTitle: "Sito non raggiungibile: {domain}",
@@ -168,14 +161,6 @@ export default defineMessages("notify-text", it, {
     recoveredTitle: "Poslužitelj je ponovno dostupan: {label}",
     recoveredBody: "Poslužitelj ponovno odgovara",
     outage: "Prekid je trajao {duration}",
-    certTitle: "Certifikat uskoro istječe: {label}",
-    certExpired: "Certifikat je istekao",
-    certToday: "Certifikat istječe danas",
-    certDays: plural({
-      one: "Certifikat istječe za {count} dan",
-      few: "Certifikat istječe za {count} dana",
-      other: "Certifikat istječe za {count} dana",
-    }),
   },
   site: {
     downTitle: "Web stranica nije dostupna: {domain}",

@@ -27,6 +27,14 @@ export type NewsRelease = {
 /** Newest first. */
 export const NEWS: readonly NewsRelease[] = [
   {
+    n: 19,
+    date: "2026-12-19",
+    title: "Meno email dallo stato dei servizi",
+    items: [
+      { title: "Niente più avvisi per i certificati in scadenza", text: "Quando il certificato di sicurezza di un servizio sta per scadere non arriva più nessuna email né notifica: la scadenza la vedi ancora nella pagina /health e nelle impostazioni dello stato dei servizi. Gli avvisi per un servizio che non risponde, o che torna a rispondere, restano come prima.", adminOnly: true },
+    ],
+  },
+  {
     n: 18,
     date: "2026-12-19",
     title: "Il nuovo logo di inKarma",

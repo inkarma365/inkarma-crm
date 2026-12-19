@@ -79,7 +79,7 @@ export default defineMessages(
       failuresHint:
         "Da 1 a 12: con tutti i controlli falliti per questo numero di giri, il server risulta non raggiungibile e parte l'avviso.",
       recovery: "Avvisa quando il server torna raggiungibile",
-      certNote: "Ogni giorno, finché dura, arriva anche un avviso per i certificati che scadono entro 14 giorni.",
+      certNote: "Per i certificati che scadono entro 14 giorni non arriva nessun avviso: li vedi solo nello stato del server.",
     },
   },
   {
@@ -162,7 +162,7 @@ export default defineMessages(
       failuresHint:
         "Od 1 do 12: kad sve provjere ne uspiju toliko puta zaredom, poslužitelj se smatra nedostupnim i šalje se upozorenje.",
       recovery: "Upozori kad poslužitelj ponovno bude dostupan",
-      certNote: "Svaki dan, dok traje, stiže i upozorenje za certifikate koji istječu u roku od 14 dana.",
+      certNote: "Za certifikate koji istječu u roku od 14 dana ne stiže nikakvo upozorenje: vidiš ih samo u stanju poslužitelja.",
     },
   },
 );
