@@ -13,6 +13,31 @@ Regole:
 
 ## Non ancora pubblicato
 
+### e2e Posta: attesa della pagina dopo «Crea casella»
+
+- `tests/e2e/posta.spec.ts` `addMailbox`: il controllo `toHaveURL(/caselle\/[^/]+$/)` era già vero su
+  `/caselle/nuova`, quindi il test non aspettava la creazione e il `page.goto` successivo a volte interrompeva la
+  navigazione del wizard (`net::ERR_ABORTED`, 2 esecuzioni CI su 3 il 19/12). Ora esclude `nuova` e aspetta il titolo
+  della casella creata.
+
+### Logo di inkarma.it
+
+Il marchio era già quello del sito; ora c'è anche la scritta «inkarma» (DM Sans 550, tracking -2px a 44px, inchiostro
+`#30131c`, come nell'header di inkarma.it). Novità 18.
+
+- **Scritta vettoriale**: `scripts/render-wordmark.mjs <dmsans.woff2> [--png]` (fontkit, già nelle dipendenze) converte il
+  testo in tracciati e scrive `assets/brand/wordmark.svg`, `assets/brand/logo.svg` (marchio + scritta), con `--png`
+  `assets/brand/logo.png` (1254×264, trasparente) e `src/components/brand/wordmark-path.ts`. Nessun web font nel CRM.
+  Il font (OFL) non è nel repository: il sito lo serve in `/assets/fonts/dmsans-latin.woff2`.
+- **`<Wordmark>`** (`src/components/brand/wordmark.tsx`): svg `currentColor`, `role="img"` con nome «inkarma». Sostituisce
+  il testo «inKarma» accanto al marchio in sidebar, barra mobile, `/login` (con «CRM» accanto) e `/health`. Colore
+  `text-brand-ink` (nuovo token `--brand-ink`: `#30131c` in chiaro, `--foreground` in scuro).
+- **Trappola**: `SidebarMenuButton` impone `[&_svg]:size-4` a ogni svg discendente; la scritta usa `h-5! w-auto!`.
+- **Splash iOS**: `scripts/render-icons.mjs` mette la scritta sotto l'icona (inchiostro del sito in chiaro); PNG in
+  `public/splash/` rigenerati con `node scripts/render-icons.mjs splash`.
+- **Logo dell'azienda** (email ai clienti, PDF, pagine pubbliche): è un dato, non codice. In produzione si carica
+  `assets/brand/logo.png` in Impostazioni › Logo (riga `brand_asset`); si toglie da lì.
+
 ### Unione note personali e dominio senza cliente
 
 - **Migrazione** `20261219112913_unione_note_domini`: `SELECT 1`, il suo `snapshot.json` riunisce

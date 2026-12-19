@@ -26,6 +26,7 @@
   --color-ring: var(--ring);
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
+  --color-brand-ink: var(--brand-ink);
   --color-cat-blu: var(--cat-blu);
   --color-cat-viola: var(--cat-viola);
   --color-cat-verde: var(--cat-verde);
@@ -91,6 +92,8 @@
   /* single restrained accent */
   --brand: oklch(0.52 0.095 195);
   --brand-foreground: oklch(0.99 0 0);
+  /* Ink of the inkarma.it wordmark; in dark mode it follows the text colour */
+  --brand-ink: #30131c;
   /* project category palette (domain/categories.ts) */
   --cat-blu: oklch(0.55 0.19 258);
   --cat-viola: oklch(0.55 0.22 300);
@@ -140,6 +143,7 @@
   --chart-5: oklch(0.269 0 0);
   --brand: oklch(0.62 0.1 195);
   --brand-foreground: oklch(0.145 0 0);
+  --brand-ink: var(--foreground);
   /* project category palette (domain/categories.ts) */
   --cat-blu: oklch(0.68 0.16 258);
   --cat-viola: oklch(0.7 0.17 300);

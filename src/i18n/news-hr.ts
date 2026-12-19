@@ -15,6 +15,23 @@ export type NewsTranslation = { title: string; items: { title: string; text: str
 
 /** Croatian text of each release, by release number `n`; items in the same order as `NEWS`. */
 export const NEWS_HR: Readonly<Record<number, NewsTranslation>> = {
+  18: {
+    title: "Novi logotip inKarme",
+    items: [
+      {
+        title: "Isti logotip kao na web stranici",
+        text: "CRM sada prikazuje logotip s inkarma.it: u izborniku lijevo, u gornjoj traci na mobitelu, na stranici za prijavu i na zaslonu koji se pojavi kad otvoriš aplikaciju instaliranu na mobitelu.",
+      },
+      {
+        title: "I za klijente",
+        text: "E-mailovi klijentima, ponude, PDF dokumenti i stranice koje klijenti otvaraju preko poveznica na vrhu imaju logotip inKarme umjesto samo naziva.",
+      },
+      {
+        title: "Gdje ga promijeniti",
+        text: "Logotip za klijente mijenjaš ili uklanjaš u Postavke › Logotip.",
+      },
+    ],
+  },
   17: {
     title: "Domene i bez klijenta",
     items: [

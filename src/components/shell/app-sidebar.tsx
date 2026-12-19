@@ -16,6 +16,7 @@ import {
   SidebarRail,
   SidebarSeparator,
 } from "@/components/ui/sidebar";
+import { BRAND_NAME, Wordmark } from "@/components/brand/wordmark";
 import { useT } from "@/i18n/client";
 import labels from "@/i18n/messages/labels";
 import shellNav from "@/i18n/messages/shell-nav";
@@ -68,13 +69,14 @@ export function AppSidebar({ user, links, features }: { user: ShellUser; links: 
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild size="lg" tooltip="inKarma">
+            <SidebarMenuButton asChild size="lg" tooltip={BRAND_NAME}>
               <Link href="/">
                 <span className="flex aspect-square size-8 items-center justify-center">
                   {/* eslint-disable-next-line @next/next/no-img-element -- static SVG mark */}
                   <img src="/icons/mark.svg" alt="" width={26} height={28} className="h-7 w-auto" />
                 </span>
-                <span className="text-base font-semibold tracking-tight">inKarma</span>
+                {/* "!": SidebarMenuButton sizes every svg inside it as a 16px icon */}
+                <Wordmark className="h-5! w-auto! text-brand-ink" />
               </Link>
             </SidebarMenuButton>
           </SidebarMenuItem>

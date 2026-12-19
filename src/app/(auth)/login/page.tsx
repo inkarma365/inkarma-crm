@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
+import { Wordmark } from "@/components/brand/wordmark";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -61,9 +62,12 @@ export default function LoginPage() {
       <Card className="w-full max-w-sm">
         <form method="post" onSubmit={onSubmit} className="flex flex-col gap-6">
           <CardHeader className="items-center text-center">
-            {/* eslint-disable-next-line @next/next/no-img-element -- static SVG mark */}
-            <img src="/icons/mark.svg" alt="" width={37} height={40} className="mb-2 h-10 w-auto justify-self-center" />
-            <CardTitle className="text-xl">inKarma CRM</CardTitle>
+            <CardTitle className="mb-1 flex items-center justify-center gap-3 text-xl">
+              {/* eslint-disable-next-line @next/next/no-img-element -- static SVG mark */}
+              <img src="/icons/mark.svg" alt="" width={33} height={36} className="h-9 w-auto" />
+              <Wordmark className="h-[27px] w-auto text-brand-ink" />
+              <span className="mb-0.5 self-end text-sm leading-none font-medium text-muted-foreground">CRM</span>
+            </CardTitle>
             <CardDescription>{t("subtitle")}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
