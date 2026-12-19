@@ -6,7 +6,7 @@
 export const HEALTH_STATES = ["up", "degraded", "down"] as const;
 export type HealthState = (typeof HEALTH_STATES)[number];
 
-/** A certificate expiring in fewer days than this makes a server «degraded» (and alerts the team). */
+/** A certificate expiring in fewer days than this makes a server «degraded» (no alert is sent). */
 export const CERT_WARN_DAYS = 14;
 export const HEALTH_RETENTION_DAYS = 30;
 export const TIMELINE_BUCKET_MS = 15 * 60_000;

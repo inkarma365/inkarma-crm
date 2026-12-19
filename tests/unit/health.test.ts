@@ -32,7 +32,6 @@ const env = (net: HealthNet, timeoutMs?: number) => ({ now: () => new Date(start
 afterEach(() => {
   vi.restoreAllMocks();
   (globalThis as { __crmHealthRunning?: boolean }).__crmHealthRunning = undefined;
-  (globalThis as { __crmHealthCertAlerts?: unknown }).__crmHealthCertAlerts = undefined;
   clearPublicHealthCache();
 });
 
@@ -237,20 +236,14 @@ describe("runHealthRound, alerts and public data", () => {
     expect(notified).toHaveLength(1); // recovery disabled
   });
 
-  it("alerts about a certificate expiring in less than 14 days once a day", async () => {
+  it("sends no alert for a certificate expiring soon", async () => {
     const { db, deps, notified, advance } = fixture([target("a", [https])]);
     const net = fakeNet({ httpsGet: vi.fn(async () => ({ status: 200, location: null, certExpiresAt: start + 5 * DAY })) });
     await runHealthRound(db, deps, { net });
-    advance(2);
-    await runHealthRound(db, deps, { net });
-    expect(notified).toHaveLength(1);
-    expect(notified[0]).toMatchObject({ title: "Certificato in scadenza: Server a", body: "Il certificato scade tra 5 giorni" });
     advance(24 * 60);
     await runHealthRound(db, deps, { net });
-    expect(notified).toHaveLength(2);
-    const fine = fixture([target("b", [https])]);
-    await runHealthRound(fine.db, fine.deps, { net: fakeNet() });
-    expect(fine.notified).toHaveLength(0);
+    expect(notified).toHaveLength(0);
+    expect(getPublicHealth(db, deps.now()).targets[0]).toMatchObject({ state: "degraded", certDaysLeft: 4 });
   });
 
   it("builds the public data: states, checks, uptime, timeline, incidents, certificate", async () => {

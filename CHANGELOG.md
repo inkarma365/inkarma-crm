@@ -13,6 +13,19 @@ Regole:
 
 ## Non ancora pubblicato
 
+### Niente avvisi per i certificati in scadenza
+
+Il monitoraggio server non manda più l'avviso giornaliero (notifica ed email) per i certificati che scadono entro
+`CERT_WARN_DAYS` (14) giorni: con più server e più controlli per server le email erano troppe. Novità 19.
+
+- `src/server/health.ts` `alertsFor`: tolto il blocco «certificate» e la mappa in memoria `__crmHealthCertAlerts`
+  (con `romeDay`); `alertsFor` non riceve più `deps`. Restano gli avvisi «down» e «recovered».
+- Il certificato in scadenza continua a rendere il server «degraded» (`roundStates`) su `/health` e nelle impostazioni;
+  un certificato scaduto o non valido fa ancora fallire il controllo, quindi può portare all'avviso «down».
+- Tolte le chiavi `health.certTitle`, `certExpired`, `certToday`, `certDays` da `notify-text`; aggiornato
+  `health.certNote` in `settings-monitoring` (it/hr).
+- Il monitoraggio dei siti dei domini (`src/server/uptime.ts`) non ha mai avvisato per i certificati: invariato.
+
 ### e2e Posta: attesa della pagina dopo «Crea casella»
 
 - `tests/e2e/posta.spec.ts` `addMailbox`: il controllo `toHaveURL(/caselle\/[^/]+$/)` era già vero su

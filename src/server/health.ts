@@ -9,7 +9,6 @@ import type { Db } from "@/db/client";
 import { healthCheck, user } from "@/db/schema";
 import type { HealthCheckConfig, HealthSettings, HealthTarget } from "@/domain/defaults";
 import {
-  CERT_WARN_DAYS,
   certDaysLeft,
   HEALTH_RETENTION_DAYS,
   incidentMinutes,
@@ -505,12 +504,7 @@ export function getAdminDetails(db: Db, settings: HealthSettings = getSettings(d
 
 // ── Rounds and alerts ─────────────────────────────────────────────────────────────────────────
 
-type HealthGlobal = typeof globalThis & {
-  __crmHealthRunning?: boolean;
-  __crmHealthCertAlerts?: Map<string, string>;
-};
-
-const romeDay = (d: Date) => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Rome" }).format(d);
+type HealthGlobal = typeof globalThis & { __crmHealthRunning?: boolean };
 
 function recipients(db: Db, settings: HealthSettings): string[] {
   const { alertUserIds } = settings;
@@ -531,11 +525,12 @@ function failureSummary(target: HealthTarget, results: CheckResult[], locale: Lo
 }
 
 /**
- * Alerts after a round of `target` was stored: «down» when the server enters the down state,
- * «recovered» when it leaves it (if enabled), and «certificate» once a day while one expires soon.
- * The previous state comes from the stored rounds, so a restart does not repeat an alert.
+ * Alerts after a round of `target` was stored: «down» when the server enters the down state and
+ * «recovered» when it leaves it (if enabled). The previous state comes from the stored rounds, so a
+ * restart does not repeat an alert. A certificate expiring soon sends nothing: it only makes the
+ * server «degraded» on the status pages.
  */
-function alertsFor(db: Db, deps: Deps, settings: HealthSettings, target: HealthTarget, at: Date, results: CheckResult[]): NotifyPayload[] {
+function alertsFor(db: Db, settings: HealthSettings, target: HealthTarget, at: Date, results: CheckResult[]): NotifyPayload[] {
   const rounds = loadLastRounds(db, target.id, settings.downAfterFailures + 2);
   const states = roundStates(rounds, settings.downAfterFailures);
   const now = states.at(-1);
@@ -573,31 +568,6 @@ function alertsFor(db: Db, deps: Deps, settings: HealthSettings, target: HealthT
       },
     });
   }
-
-  const cert = results.reduce<number | null>((m, r) => (r.certDaysLeft === null ? m : m === null ? r.certDaysLeft : Math.min(m, r.certDaysLeft)), null);
-  if (cert !== null && cert < CERT_WARN_DAYS) {
-    const g = globalThis as HealthGlobal;
-    const sent = (g.__crmHealthCertAlerts ??= new Map());
-    const day = romeDay(deps.now());
-    if (sent.get(target.id) !== day) {
-      sent.set(target.id, day);
-      out.push({
-        ...base, tag: `health-cert-${target.id}`,
-        text: (locale) => {
-          const t = tFor(notifyText, locale);
-          return {
-            title: t("health.certTitle", { label: target.label }),
-            body:
-              cert < 0
-                ? t("health.certExpired")
-                : cert === 0
-                  ? t("health.certToday")
-                  : t.plural("health.certDays", cert),
-          };
-        },
-      });
-    }
-  }
   return out;
 }
 
@@ -618,7 +588,7 @@ export async function runHealthRound(db: Db, deps: Deps, opts: RunOptions = {}):
       try {
         const { at, results } = await runTarget(target, env);
         recordResults(db, target.id, at, results);
-        for (const notice of alertsFor(db, deps, settings, target, at, results)) fireNotify(deps, notice);
+        for (const notice of alertsFor(db, settings, target, at, results)) fireNotify(deps, notice);
       } catch (e) {
         console.error(`[health] ${target.id}:`, e instanceof Error ? e.message : e);
       }

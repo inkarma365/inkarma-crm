@@ -15,6 +15,15 @@ export type NewsTranslation = { title: string; items: { title: string; text: str
 
 /** Croatian text of each release, by release number `n`; items in the same order as `NEWS`. */
 export const NEWS_HR: Readonly<Record<number, NewsTranslation>> = {
+  19: {
+    title: "Manje e-mailova od stanja usluga",
+    items: [
+      {
+        title: "Nema više upozorenja za certifikate koji uskoro istječu",
+        text: "Kad sigurnosni certifikat neke usluge uskoro istječe, više ne stiže nikakav e-mail ni obavijest: istek i dalje vidiš na stranici /health i u postavkama stanja usluga. Upozorenja za uslugu koja ne odgovara ili ponovno odgovara ostaju kao prije.",
+      },
+    ],
+  },
   18: {
     title: "Novi logotip inKarme",
     items: [
