@@ -12,7 +12,7 @@ import servicesExtra from "@/i18n/messages/services-extra";
  * Shown on a service or domain an agent (external API) created or edited: its renewal reminders
  * stay suspended until a person confirms the data here.
  */
-export function AgentEditNotice({ kind, id, customerId }: { kind: "servizio" | "dominio"; id: string; customerId: string }) {
+export function AgentEditNotice({ kind, id, customerId }: { kind: "servizio" | "dominio"; id: string; customerId?: string }) {
   const tx = useT(servicesExtra);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);

@@ -22,7 +22,8 @@ export type EditableDomain = {
   id: string;
   /** Display (Unicode) form. */
   name: string;
-  customer: CustomerOption;
+  /** null: a domain without customer. */
+  customer: CustomerOption | null;
   managedByUs: boolean;
   renewalPrice: string;
   reminderEnabled: boolean;
@@ -47,8 +48,10 @@ const blank = (customer: CustomerOption | null): Form => ({
 });
 
 /**
- * "Nuovo dominio" / "Modifica dominio". `fixedCustomer`: on the customer page the customer is
- * already chosen and the picker is hidden. A new domain is read (WHOIS, DNS, site) in the
+ * "Nuovo dominio" / "Modifica dominio". The customer is optional: without one the domain is only
+ * monitored and the reminder switch is off and disabled (the server forces it off too). The
+ * switch keeps its own value meanwhile, so picking a customer again shows it as it was.
+ * `fixedCustomer`: on the customer page the customer is already chosen and the picker is hidden. A new domain is read (WHOIS, DNS, site) in the
  * background by the action; from the domains list we then open its page.
  */
 export function DomainFormDialog({
@@ -114,13 +117,13 @@ function DomainForm({ domain, fixedCustomer, onDone }: { domain?: EditableDomain
   function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!f.customer) {
-      setError({ field: "customerId", message: t("form.chooseCustomer") });
-      return;
-    }
     const { customer, ...rest } = f;
     start(async () => {
-      const r = await saveDomainAction(domain?.id ?? null, { ...rest, customerId: customer.id });
+      const r = await saveDomainAction(domain?.id ?? null, {
+        ...rest,
+        customerId: customer?.id ?? "",
+        reminderEnabled: !!customer && rest.reminderEnabled,
+      });
       if (!r.ok) {
         setError({ field: r.field, message: r.error });
         if (r.field) document.getElementById(id(r.field))?.focus();
@@ -132,11 +135,17 @@ function DomainForm({ domain, fixedCustomer, onDone }: { domain?: EditableDomain
     });
   }
 
-  const switchRow = (k: "managedByUs" | "reminderEnabled" | "monitorEnabled", label: string, hint?: string) => (
+  const switchRow = (
+    k: "managedByUs" | "reminderEnabled" | "monitorEnabled",
+    label: string,
+    hint?: string,
+    /** Shown off and not clickable (the reminder without a customer). */
+    locked = false,
+  ) => (
     <div className="flex items-start gap-3">
-      <Switch id={id(k)} checked={f[k]} onCheckedChange={(v) => set(k, v)} disabled={pending} className="mt-0.5" />
-      <div className="grid gap-0.5">
-        <Label htmlFor={id(k)} className="min-h-6 cursor-pointer">
+      <Switch id={id(k)} checked={f[k] && !locked} onCheckedChange={(v) => set(k, v)} disabled={pending || locked} className="mt-0.5" />
+      <div className={locked ? "grid gap-0.5 opacity-60" : "grid gap-0.5"}>
+        <Label htmlFor={id(k)} className={locked ? "min-h-6" : "min-h-6 cursor-pointer"}>
           {label}
         </Label>
         {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
@@ -174,6 +183,7 @@ function DomainForm({ domain, fixedCustomer, onDone }: { domain?: EditableDomain
         <div className="grid gap-2" id={id("customerId")} tabIndex={-1}>
           <Label>{t("form.customer")}</Label>
           <CustomerPicker value={f.customer} onChange={(c) => set("customer", c)} error={error?.field === "customerId" ? error.message : undefined} />
+          <p className="text-xs text-muted-foreground">{t("form.customerHint")}</p>
         </div>
       )}
 
@@ -196,7 +206,9 @@ function DomainForm({ domain, fixedCustomer, onDone }: { domain?: EditableDomain
               />
               {fieldError("renewalPrice")}
             </div>
-            {switchRow("reminderEnabled", t("form.reminder"), t("form.reminderHint"))}
+            {f.customer
+              ? switchRow("reminderEnabled", t("form.reminder"), t("form.reminderHint"))
+              : switchRow("reminderEnabled", t("form.reminder"), t("form.reminderNeedsCustomer"), true)}
           </>
         )}
       </div>

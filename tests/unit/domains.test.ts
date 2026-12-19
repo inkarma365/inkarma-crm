@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { createTestDb } from "../helpers/db";
-import { domainCheck, domainName, service, user } from "@/db/schema";
+import { domainCheck, domainName, renewalLog, service, user } from "@/db/schema";
 import { createCustomer } from "@/server/customers";
 import {
   createDomain,
@@ -13,6 +13,7 @@ import {
   updateDomain,
 } from "@/server/domains";
 import { searchAll } from "@/server/search";
+import { createService, markDomainRenewed } from "@/server/services";
 import { relativeTime } from "@/components/domain/relative-time";
 import { eppStatusLabel } from "@/components/domain/epp-status";
 
@@ -27,7 +28,7 @@ function setup() {
   return { db, mario, ditta };
 }
 
-const input = (customerId: string, name: string, extra: Record<string, unknown> = {}) => ({ name, customerId, ...extra });
+const input = (customerId: string | null, name: string, extra: Record<string, unknown> = {}) => ({ name, customerId, ...extra });
 
 describe("domainInput / createDomain", () => {
   it("normalizes the name and applies defaults", () => {
@@ -310,3 +311,72 @@ describe("small helpers", () => {
   });
 });
 
+
+describe("domain without customer", () => {
+  it("is saved with an empty or null customer, and the reminder is forced off", () => {
+    const { db } = setup();
+    const a = createDomain(db, input("", "a.it", { reminderEnabled: true, renewalPriceCents: 1500 }), "u1", NOW);
+    const b = createDomain(db, { name: "b.it" }, "u1", NOW);
+    const c = createDomain(db, input(null, "c.it"), "u1", NOW);
+    for (const d of [a, b, c]) expect(d).toMatchObject({ customerId: null, reminderEnabled: false, managedByUs: true });
+    expect(a.renewalPriceCents).toBe(1500);
+  });
+
+  it("a customer can be linked later (reminder back on when asked) and removed again", () => {
+    const { db, mario } = setup();
+    const d = createDomain(db, input(null, "esempio.it"), "u1", NOW);
+    const linked = updateDomain(db, d.id, input(mario.id, "esempio.it", { reminderEnabled: true }), NOW);
+    expect(linked).toMatchObject({ customerId: mario.id, reminderEnabled: true });
+    expect(getDomain(db, d.id, TODAY)).toMatchObject({ customerId: mario.id, customerLabel: "Mario Rossi" });
+    const unlinked = updateDomain(db, d.id, input("", "esempio.it", { reminderEnabled: true }), NOW);
+    expect(unlinked).toMatchObject({ customerId: null, reminderEnabled: false });
+  });
+
+  it("removing the customer is refused while services of that customer are linked", () => {
+    const { db, mario } = setup();
+    const d = createDomain(db, input(mario.id, "esempio.it"), "u1", NOW);
+    db.insert(service).values({
+      id: "s1", customerId: mario.id, domainId: d.id, kind: "hosting", description: "Piano", priceCents: 1000,
+      period: "annuale", nextRenewalAt: "2027-01-01", createdById: "u1", createdAt: NOW, updatedAt: NOW,
+    }).run();
+    expect(() => updateDomain(db, d.id, input(null, "esempio.it"), NOW)).toThrow("collegato a un servizio");
+  });
+
+  it("shows in the list, detail and search with no customer", () => {
+    const { db, mario } = setup();
+    const d = createDomain(db, input(null, "orfano.it"), "u1", NOW);
+    createDomain(db, input(mario.id, "mario.it"), "u1", NOW);
+    expect(getDomain(db, d.id, TODAY)).toMatchObject({ customerId: null, customerName: null, customerLabel: null });
+    expect(listDomains(db, {}, TODAY).map((r) => [r.name, r.customerLabel])).toEqual([
+      ["mario.it", "Mario Rossi"],
+      ["orfano.it", null],
+    ]);
+    expect(listDomains(db, { q: "orfano" }, TODAY).map((r) => r.name)).toEqual(["orfano.it"]);
+    expect(listDomains(db, { q: "Rossi" }, TODAY).map((r) => r.name)).toEqual(["mario.it"]);
+    expect(listDomains(db, { customerId: mario.id }, TODAY).map((r) => r.name)).toEqual(["mario.it"]);
+    expect(searchAll(db, "orfano").domains).toEqual([{ id: d.id, name: "orfano.it", customer: null }]);
+  });
+
+  it("a duplicate of a domain without customer says so", () => {
+    const { db, mario } = setup();
+    createDomain(db, input(null, "esempio.it"), "u1", NOW);
+    expect(() => createDomain(db, input(mario.id, "esempio.it"), "u1", NOW)).toThrow("Il dominio esempio.it è già registrato, senza cliente");
+  });
+
+  it("a renewal cannot be recorded without a customer, nor linked to a customer's service", () => {
+    const { db, mario } = setup();
+    const d = createDomain(db, input(null, "esempio.it", { expiresAtManual: "2027-01-31" }), "u1", NOW);
+    expect(() => markDomainRenewed(db, d.id, "u1", { paid: null }, NOW)).toThrow("non è collegato a nessun cliente");
+    expect(db.select().from(renewalLog).all()).toEqual([]);
+    expect(getDomain(db, d.id)?.expiresAtManual).toBe("2027-01-31");
+    const svc = { kind: "hosting", description: "Piano", priceCents: 1000, period: "annuale", nextRenewalAt: "2027-01-01", domainId: d.id } as const;
+    expect(() => createService(db, mario.id, svc, "u1", NOW)).toThrow("non appartiene a questo cliente");
+  });
+
+  it("is deleted like any other domain", () => {
+    const { db } = setup();
+    const d = createDomain(db, input(null, "esempio.it"), "u1", NOW);
+    deleteDomain(db, d.id);
+    expect(getDomain(db, d.id)).toBeNull();
+  });
+});

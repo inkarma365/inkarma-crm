@@ -332,6 +332,38 @@ describe("domains.update", () => {
   });
 });
 
+describe("domains without customer", () => {
+  it("create without customerId (or null): reminder always off, customerId null, customerLabel null with customers:read", async () => {
+    const { api } = fixture(["domains:read", "domains:write", "customers:read"]);
+    vi.mocked(checkDomainNow).mockResolvedValue(null);
+    const a = await api.call("/domains", { method: "POST", body: { name: "orfano.it", reminderEnabled: true } });
+    expect(a.status).toBe(201);
+    expect(a.body).toMatchObject({ customerId: null, customerLabel: null, reminderEnabled: false });
+    const b = await api.call("/domains", { method: "POST", body: { name: "orfano2.it", customerId: null } });
+    expect(b.status).toBe(201);
+    expect(b.body).toMatchObject({ customerId: null, reminderEnabled: false });
+    const list = await api.call("/domains", { query: { q: "orfano" } });
+    expect(list.body.items.map((x: { customerId: string | null }) => x.customerId)).toEqual([null, null]);
+    const found = await api.call("/search", { query: { q: "orfano" } });
+    expect(found.body.domains).toEqual([
+      { id: a.body.id, name: "orfano.it", customerName: null },
+      { id: b.body.id, name: "orfano2.it", customerName: null },
+    ]);
+  });
+
+  it("PATCH customerId null unlinks (reminder off); a customer can be linked again later", async () => {
+    const { api, d, c } = fixture();
+    let tag = (await api.call(`/domains/${d.id}`)).headers.get("etag")!;
+    const off = await api.call(`/domains/${d.id}`, { method: "PATCH", body: { customerId: null }, ifMatch: tag });
+    expect(off.status).toBe(200);
+    expect(off.body).toMatchObject({ customerId: null, reminderEnabled: false, renewalPriceCents: 1500 });
+    tag = off.headers.get("etag")!;
+    const on = await api.call(`/domains/${d.id}`, { method: "PATCH", body: { customerId: c.id, reminderEnabled: true }, ifMatch: tag });
+    expect(on.status).toBe(200);
+    expect(on.body).toMatchObject({ customerId: c.id, reminderEnabled: true });
+  });
+});
+
 describe("domains.whois.refresh", () => {
   it("runs the existing refresh, takes 1 costly unit before it, returns the domain", async () => {
     const { api, db, d } = fixture();

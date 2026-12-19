@@ -64,6 +64,14 @@ it("saves all successful fields and logs a later registry expiry once, on Rome d
   }]);
 });
 
+it("reads a domain without customer: the later expiry is saved, with no renewal log row", async () => {
+  const { db, add } = setup();
+  const { id } = add("example", { customerId: null, expiresAt: new Date("2026-05-10T22:00:00Z") });
+  const result = await refreshDomainWhois(db, id, { now: () => now, fetch, resolver, whoisQuery: async () => found("2027-05-10T22:00:00Z") });
+  expect(result).toMatchObject({ customerId: null, expiresAt: new Date("2027-05-10T22:00:00Z"), whoisError: null });
+  expect(db.select().from(renewalLog).all()).toEqual([]);
+});
+
 it("does not log the first expiry or a change within the same Rome day", async () => {
   const { db, add } = setup();
   const { id } = add("example");

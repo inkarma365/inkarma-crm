@@ -19,7 +19,8 @@ export type SearchJob = {
   /** Project name. */
   title: string;
 };
-export type SearchDomain = { id: string; name: string; customer: string };
+/** `customer` null: a domain without customer. */
+export type SearchDomain = { id: string; name: string; customer: string | null };
 /** Support requests (only for who may use the support desk; added by the route, see `/api/search`). */
 export type SearchTicket = { id: string; code: string; subject: string; requester: string };
 /** `domains` is absent when the query is too short (and for callers that only read `jobs`). */
@@ -152,10 +153,10 @@ function searchDomains(db: Db, q: string): SearchDomain[] {
   return db
     .select({ id: domainName.id, name: domainName.name, c: customer })
     .from(domainName)
-    .innerJoin(customer, eq(customer.id, domainName.customerId))
+    .leftJoin(customer, eq(customer.id, domainName.customerId))
     .where(or(...[...pats].map((p) => like(sql`${domainName.name}`, p))))
     .orderBy(asc(domainName.name))
     .limit(MAX_DOMAINS)
     .all()
-    .map((r) => ({ id: r.id, name: r.name, customer: r.c.kind === "azienda" && r.c.companyName ? r.c.companyName : r.c.name }));
+    .map((r) => ({ id: r.id, name: r.name, customer: r.c ? (r.c.kind === "azienda" && r.c.companyName ? r.c.companyName : r.c.name) : null }));
 }

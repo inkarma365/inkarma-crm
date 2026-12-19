@@ -22,7 +22,7 @@ const svc = (o: Partial<ServiceInput> = {}): ServiceInput => ({
   nextRenewalAt: "2026-12-20",
   ...o,
 });
-function addDomain(db: ReturnType<typeof createTestDb>, customerId: string, name: string, o: Partial<typeof domainName.$inferInsert> = {}) {
+function addDomain(db: ReturnType<typeof createTestDb>, customerId: string | null, name: string, o: Partial<typeof domainName.$inferInsert> = {}) {
   const id = crypto.randomUUID();
   db.insert(domainName).values({ id, customerId, name, createdById: "u1", createdAt: NOW, updatedAt: NOW, ...o }).run();
   return id;
@@ -43,6 +43,16 @@ describe("listRenewals", () => {
       ["dominio", "2026-12-10"],
       ["servizio", "2026-12-20"],
     ]);
+  });
+
+  it("leaves out a domain without customer (nobody to remind or to bill)", () => {
+    const { db, mario } = setup();
+    addDomain(db, mario.id, "mio.it", { expiresAtManual: "2026-12-10", renewalPriceCents: 1500 });
+    addDomain(db, null, "orfano.it", { expiresAtManual: "2026-12-11", renewalPriceCents: 9900 });
+    expect(listRenewals(db, { fromKey: TODAY, toKey: "2027-01-31" }).map((x) => x.label)).toEqual(["Dominio mio.it"]);
+    const o = renewalsOverview(db, { days: 60, todayKey: TODAY });
+    expect(o.kpi.annualRecurringCents).toBe(1500);
+    expect(o.months.flatMap((m) => m.items).map((i) => i.id)).toHaveLength(1);
   });
 });
 
