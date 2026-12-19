@@ -13,6 +13,25 @@ Regole:
 
 ## Non ancora pubblicato
 
+### Note personali
+
+- **Migrazione**: `20261219110640_note_personali` crea la tabella `user_note` (`id`, `userId`, `title`, `body`, `createdAt`,
+  `updatedAt`, indice su `userId, updatedAt`). Nessuna chiave esterna verso `user`, come `todo_pin`: gli utenti non si
+  eliminano, si disattivano.
+- **Pagina** `/note` (voce «Note» nel menu secondario, icona `NotebookPen`): note di testo con un nome, **private** di chi le
+  scrive (nemmeno gli admin vedono quelle degli altri). Servizio `src/server/user-notes.ts`: ogni funzione prende l'id del
+  proprietario e filtra su quello, un id altrui risponde «non trovata». Limiti in `src/domain/user-notes.ts`: nome 120
+  caratteri, testo 50.000, 2000 note per account.
+- **Interfaccia**: `components/notes/notes-board.tsx` (schede, ricerca lato client su nome e testo, anteprima completa al
+  passaggio del mouse con «Copia», tramite il nuovo `components/ui/hover-card.tsx` di Radix) e `note-editor-dialog.tsx`
+  (crea, modifica, copia, elimina; Ctrl/⌘+Invio salva). Su touch l'anteprima non c'è: il tocco apre l'editor, che copia.
+- **Trappola**: l'anteprima (HoverCard) è controllata e si chiude quando si apre l'editor; altrimenti restava sopra la
+  finestra e copriva «Elimina nota».
+- **Testi**: catalogo `notes` (italiano e croato), voce `nav.notes` in `shell-nav`. **Novità**: 16 = Note.
+- **Test**: `tests/unit/user-notes.test.ts`, `tests/e2e/notes.spec.ts` (desktop).
+- **Questione aperta, non legata alle note**: `tests/unit/mail-send.test.ts` › «deletes drafts finished more than a week ago
+  and orphaned folders» fallisce anche su `main` pulito (19/12/2026), la cartella orfana non viene rimossa.
+
 ### Unione dei rami (servizi aggiuntivi, croato, API esterna, assistenza)
 
 - **Migrazioni**: `20261208232829_unione_rami` non cambia il database (`SELECT 1`): il suo `snapshot.json` riunisce i rami, così

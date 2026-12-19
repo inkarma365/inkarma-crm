@@ -15,6 +15,19 @@ export type NewsTranslation = { title: string; items: { title: string; text: str
 
 /** Croatian text of each release, by release number `n`; items in the same order as `NEWS`. */
 export const NEWS_HR: Readonly<Record<number, NewsTranslation>> = {
+  16: {
+    title: "Bilješke: tvoje zabilješke uvijek pri ruci",
+    items: [
+      {
+        title: "Nova stavka „Bilješke“",
+        text: "U izborniku je stavka „Bilješke“: ovdje zapisuješ sve tekstove koje želiš imati pri ruci, na primjer odgovore koje često koristiš. Gumbom „Nova bilješka“ daješ bilješci naziv i upisuješ tekst. Svoje bilješke vidiš samo ti.",
+      },
+      {
+        title: "Pregled i kopiranje",
+        text: "Prijeđi mišem preko bilješke da je pročitaš cijelu bez otvaranja i pritisni „Kopiraj“ da kopiraš njezin tekst. Klikom na bilješku je uređuješ ili brišeš; na vrhu možeš pretraživati bilješke po nazivu ili tekstu.",
+      },
+    ],
+  },
   15: {
     title: "Vanjski AI agenti: agent može raditi u CRM-u s vlastitim ključem",
     items: [

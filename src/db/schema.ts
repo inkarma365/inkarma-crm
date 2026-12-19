@@ -474,6 +474,20 @@ export const todoOrder = sqliteTable(
   (t) => [primaryKey({ columns: [t.userId, t.kind, t.refId] })],
 );
 
+/** "Note": a user's own text notes, each with a name. Private: only the author sees them. */
+export const userNote = sqliteTable(
+  "user_note",
+  {
+    id: text("id").primaryKey(),
+    userId: text("userId").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    createdAt: ts("createdAt").notNull(),
+    updatedAt: ts("updatedAt").notNull(),
+  },
+  (t) => [index("user_note_user_updated_idx").on(t.userId, t.updatedAt)],
+);
+
 /** The last "Novità" release (src/domain/news.ts) each account has read. No row: none yet. */
 export const newsSeen = sqliteTable("news_seen", {
   userId: text("userId").primaryKey(),
