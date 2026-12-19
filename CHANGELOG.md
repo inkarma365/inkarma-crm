@@ -15,9 +15,10 @@ Regole:
 
 ### e2e Posta: attesa della pagina dopo «Crea casella»
 
-- `tests/e2e/posta.spec.ts` `addMailbox`: oltre all'URL aspetta il titolo della casella appena creata. Il `page.goto`
-  successivo partiva mentre la navigazione client del wizard era ancora in corso e a volte falliva con
-  `net::ERR_ABORTED` (2 esecuzioni CI su 3 il 19/12).
+- `tests/e2e/posta.spec.ts` `addMailbox`: il controllo `toHaveURL(/caselle\/[^/]+$/)` era già vero su
+  `/caselle/nuova`, quindi il test non aspettava la creazione e il `page.goto` successivo a volte interrompeva la
+  navigazione del wizard (`net::ERR_ABORTED`, 2 esecuzioni CI su 3 il 19/12). Ora esclude `nuova` e aspetta il titolo
+  della casella creata.
 
 ### Logo di inkarma.it
 

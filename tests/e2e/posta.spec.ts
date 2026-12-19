@@ -37,9 +37,10 @@ async function addMailbox(page: Page, o: { email: string; name: string; operator
   await page.getByLabel("Scopo della casella").fill(`Casella di prova ${o.name}.`);
   if (o.operator) await page.getByRole("checkbox", { name: "Operatore Test" }).check();
   await page.getByRole("button", { name: "Crea casella" }).click();
-  await expect(page).toHaveURL(/\/posta\/impostazioni\/caselle\/[^/]+$/, { timeout: 20_000 });
-  // the client navigation of the wizard must finish rendering: a goto while it is still in flight
-  // aborts with net::ERR_ABORTED
+  // not "nuova": the wizard's own address matched the old pattern, so nothing was awaited
+  await expect(page).toHaveURL(/\/posta\/impostazioni\/caselle\/(?!nuova$)[^/]+$/, { timeout: 20_000 });
+  // and the client navigation must finish rendering: a goto while it is still in flight aborts with
+  // net::ERR_ABORTED
   await expect(page.getByRole("heading", { name: o.name, level: 2 })).toBeVisible({ timeout: 20_000 });
   await hydrated(page);
 }
